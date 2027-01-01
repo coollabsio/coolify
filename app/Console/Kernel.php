@@ -2,7 +2,10 @@
 
 namespace App\Console;
 
+use App\Actions\Node\CleanupOperations;
 use App\Jobs\ApiTokenExpirationWarningJob;
+use App\Jobs\AutoUpgradeSentinelJob;
+use App\Jobs\CheckClusterMoveForwardsJob;
 use App\Jobs\CheckForUpdatesJob;
 use App\Jobs\CheckHelperImageJob;
 use App\Jobs\CheckMissingDatabaseBackupsJob;
@@ -12,10 +15,21 @@ use App\Jobs\CleanupLivewireTemporaryUploads;
 use App\Jobs\CleanupOrphanedPreviewContainersJob;
 use App\Jobs\CleanupStaleMultiplexedConnections;
 use App\Jobs\CleanupUnusedSshKeys;
+use App\Jobs\DeleteExpiredNodeVolumeCopiesJob;
+use App\Jobs\DeployNodeStackJob;
+use App\Jobs\DistributeFluxTrustBundleJob;
+use App\Jobs\InspectNodeClusterNetworksJob;
+use App\Jobs\NotifyNodeHealthJob;
+use App\Jobs\ProcessNodeBuildQueueJob;
 use App\Jobs\PullChangelog;
 use App\Jobs\PullTemplatesFromCDN;
+use App\Jobs\PurgeMovedV4ResourcesJob;
 use App\Jobs\ReconcileGithubRunnersJob;
+use App\Jobs\RecoverStaleNodeOperationsJob;
+use App\Jobs\RefreshConnectedNodesJob;
 use App\Jobs\RegenerateSslCertJob;
+use App\Jobs\RemoveClosedNodePreviewsJob;
+use App\Jobs\RenewNodeDatabaseSslCertificatesJob;
 use App\Jobs\RevalidateUnusableS3StoragesJob;
 use App\Jobs\ScheduledJobManager;
 use App\Jobs\ServerManagerJob;
@@ -63,6 +77,68 @@ class Kernel extends ConsoleKernel
             ->name('cleanup:ssh-mux')
             ->hourly()
             ->when(fn () => config('constants.ssh.mux_enabled'));
+        $this->scheduleInstance->command('flux:renew-certificate')->daily()->onOneServer()->withoutOverlapping(30)
+            ->when(fn () => nodesInUse());
+        // Retries trust bundle delivery to connected Nodes that missed a CA rotation step.
+        $this->scheduleInstance->job(new DistributeFluxTrustBundleJob)
+            ->everyFiveMinutes()
+            ->onOneServer()
+            ->when(fn () => nodesInUse());
+        $this->scheduleInstance->call(fn () => CleanupOperations::run())
+            ->name('cleanup:node-operations')
+            ->daily()
+            ->onOneServer()
+            ->withoutOverlapping(30);
+        $this->scheduleInstance->job(new RefreshConnectedNodesJob)
+            ->everyMinute()
+            ->onOneServer()
+            ->when(fn () => nodesInUse());
+        $this->scheduleInstance->job(new NotifyNodeHealthJob)
+            ->everyMinute()
+            ->onOneServer()
+            ->when(fn () => nodesInUse());
+        $this->scheduleInstance->job(new RecoverStaleNodeOperationsJob)
+            ->everyFiveMinutes()
+            ->onOneServer()
+            ->when(fn () => nodesInUse());
+        // A push stored during a stack deploy whose deferred deploy a dead worker lost.
+        $this->scheduleInstance->call(fn () => DeployNodeStackJob::deployPendingCommits())
+            ->name('nodes:deploy-pending-stack-commits')
+            ->everyFiveMinutes()
+            ->onOneServer()
+            ->when(fn () => nodesInUse());
+        $this->scheduleInstance->job(new ProcessNodeBuildQueueJob)
+            ->everyMinute()
+            ->onOneServer()
+            ->when(fn () => nodesInUse());
+        $this->scheduleInstance->job(new DeleteExpiredNodeVolumeCopiesJob)
+            ->hourly()
+            ->onOneServer()
+            ->when(fn () => nodesInUse());
+        $this->scheduleInstance->job(new RemoveClosedNodePreviewsJob)
+            ->daily()
+            ->onOneServer()
+            ->when(fn () => nodesInUse());
+        // The stopped v4 resources of moves to a cluster, 7 days after the move (decision 0041).
+        $this->scheduleInstance->job(new PurgeMovedV4ResourcesJob)
+            ->hourly()
+            ->onOneServer()
+            ->when(fn () => nodesInUse());
+        // The forward from the v4 proxy after a move, until DNS points to the cluster (decision 0041).
+        $this->scheduleInstance->job(new CheckClusterMoveForwardsJob)
+            ->everyTenMinutes()
+            ->onOneServer()
+            ->when(fn () => nodesInUse());
+        // Host Sentinel follows the sentinel-host release of versions.json (the CDN), like the v4 Sentinel.
+        $this->scheduleInstance->job(new AutoUpgradeSentinelJob)
+            ->hourly()
+            ->onOneServer()
+            ->when(fn () => nodesInUse());
+        $this->scheduleInstance->job(new InspectNodeClusterNetworksJob)
+            ->everyMinute()
+            ->onOneServer()
+            ->withoutOverlapping(10)
+            ->when(fn () => nodesInUse());
         // Every cloud node reads its own versions.json, so each node refreshes it (no onOneServer).
         $this->scheduleInstance->call(fn () => refresh_versions_file())
             ->name('versions:refresh-local')
@@ -117,6 +193,7 @@ class Kernel extends ConsoleKernel
             $this->scheduleInstance->job(new ServerManagerJob)->everyMinute()->onOneServer();
 
             $this->scheduleInstance->job(new RegenerateSslCertJob)->twiceDaily()->onOneServer();
+            $this->scheduleInstance->job(new RenewNodeDatabaseSslCertificatesJob)->twiceDaily()->onOneServer()->when(fn () => nodesInUse());
 
             $this->scheduleInstance->command('cleanup:database --yes')->daily();
 

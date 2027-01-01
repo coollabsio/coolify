@@ -1,7 +1,6 @@
 <div>
     @php
         $canUpdate = auth()->user()->can('update', $application);
-        $labelsManagedByCoolify = $application->settings->is_container_label_readonly_enabled;
         // Use model UUIDs: Livewire update requests do not carry page route params.
         $generalRouteParameters = [
             'project_uuid' => data_get($application, 'environment.project.uuid'),
@@ -229,56 +228,14 @@
             @endif
         </x-application.settings-section>
 
-        <x-application.settings-section id="advanced-proxy-section" title="Proxy"
-            helper="How the proxy serves traffic for this application.">
-            @if ($labelsManagedByCoolify)
-                <div class="grid w-full gap-4 sm:grid-cols-2">
-                    <x-forms.listbox id="isGzipEnabled" label="Gzip compression" onChange="instantSave"
-                        helper="Some services compress data by default. In that case you do not need this."
-                        :options="[
-                            ['value' => true, 'label' => 'Enabled'],
-                            ['value' => false, 'label' => 'Disabled'],
-                        ]" :disabled="! $canUpdate" />
-                    <x-forms.listbox id="isStripprefixEnabled" label="Path prefixes" onChange="instantSave"
-                        helper="Strip Prefix removes prefixes from paths, like /api/ to /."
-                        :options="[
-                            ['value' => true, 'label' => 'Strip prefixes'],
-                            ['value' => false, 'label' => 'Keep paths as-is'],
-                        ]" :disabled="! $canUpdate" />
-                    @if ($isTraefikProxy)
-                        <x-forms.listbox id="certificateResolverMode" label="Certificate resolver"
-                            onChange="saveCertificateResolverMode"
-                            helper="Traefik certificate resolver for this application's HTTPS routes. Choose <span class='font-bold'>None</span> for domains that use certificates from Traefik's dynamic configuration (for example Cloudflare Origin CA certificates). Redeploy the application to apply the change."
-                            :options="[
-                                ['value' => 'server', 'label' => 'Server setting ('.$serverCertificateResolver.')'],
-                                ['value' => 'none', 'label' => 'None (use your own certificates)'],
-                                ['value' => 'custom', 'label' => 'Custom resolver'],
-                            ]" :disabled="! $canUpdate" />
-                        @if ($certificateResolverMode === 'custom')
-                            <form wire:submit="saveCertificateResolver" class="w-full">
-                                <x-unsaved-bar action="saveCertificateResolver" targets="certificateResolverName" />
-                                <x-forms.input id="certificateResolverName" label="Resolver name" placeholder="cloudflare"
-                                    required
-                                    helper="Name of a certificate resolver defined in your Traefik configuration. Letters, numbers, hyphens, and underscores only."
-                                    canGate="update" :canResource="$application" />
-                            </form>
-                        @endif
-                    @endif
-                </div>
-            @else
-                <x-empty size="sm" title="Proxy behavior is managed through labels"
-                    description="Container labels are managed manually for this application. Switch label management back to Coolify to configure the proxy here."
-                    icon-name="globe">
-                    <x-slot:contents>
-                        <a class="button"
-                            href="{{ route('project.application.configuration', $generalRouteParameters) }}#container-labels-section"
-                            {{ wireNavigate() }}>
-                            Go to Container labels
-                        </a>
-                    </x-slot:contents>
-                </x-empty>
-            @endif
-        </x-application.settings-section>
+        <x-callout type="info" title="Ingress options">
+            Basic auth, the IP allowlist, compression, path prefixes, and the certificate resolver are now in Ingress options on the Domains page.
+            <a class="mt-2 block font-medium underline"
+                href="{{ route('project.application.domains', $generalRouteParameters) }}#application-ingress-options"
+                {{ wireNavigate() }}>
+                Go to Ingress options
+            </a>
+        </x-callout>
 
     </div>
 </div>

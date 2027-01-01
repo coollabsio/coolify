@@ -1,5 +1,6 @@
 import { listenTeamEvent } from '@/components/server/api';
 import { livePoll } from '@/lib/livePoll';
+import { sendJson } from '@/lib/http';
 
 /**
  * The active deployments of the session team (Web\ShellController::deployments()), shared by both copies of
@@ -26,25 +27,26 @@ let subscribers = 0;
 let currentTeamId: number | undefined;
 let stopPolling: (() => void) | null = null;
 let controller: AbortController | null = null;
+let loadAgain = false;
 
 async function load(): Promise<void> {
-    controller?.abort();
+    // Wait for a slow answer: a poll that cancels the open request would never show a list.
+    if (controller) {
+        loadAgain = true;
+        return;
+    }
     const current = new AbortController();
     controller = current;
-    try {
-        const response = await fetch(URL, {
-            headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-            signal: current.signal,
-        });
-        if (response.ok) {
-            const body = (await response.json()) as { deployments: ActiveDeployment[] };
-            activeDeployments.list = body.deployments;
-        }
-    } catch {
-        // Aborted or offline: keep the last list, as a failed Livewire poll does.
-    } finally {
-        if (controller === current) {
-            controller = null;
+    const { ok, body } = await sendJson<{ deployments: ActiveDeployment[] }>(URL, { signal: current.signal });
+    // Aborted or offline: keep the last list, as a failed Livewire poll does.
+    if (ok && body) {
+        activeDeployments.list = body.deployments;
+    }
+    if (controller === current) {
+        controller = null;
+        if (loadAgain) {
+            loadAgain = false;
+            void load();
         }
     }
 }
@@ -67,6 +69,7 @@ function stop(): void {
     document.removeEventListener('visibilitychange', onVisibilityChange);
     stopPolling?.();
     stopPolling = null;
+    loadAgain = false;
     controller?.abort();
     controller = null;
 }

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\GithubRunnerStatus;
+use App\Models\Scopes\VisibleThroughAccessGrants;
 use App\Traits\Auditable;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Support\Facades\DB;
@@ -62,26 +63,29 @@ class GithubApp extends BaseModel
     ];
 
     /**
-     * Installation token kept in memory, so one job does not request a new token for each GitHub call.
+     * Installation tokens kept in memory, so one job does not request a new token for each GitHub call.
+     * The key holds the credentials and the permissions of the token.
      *
-     * @var array{credentials: string, token: string, expires_at: int}|null
+     * @var array<string, array{token: string, expires_at: int}>
      */
-    private ?array $installationTokenInMemory = null;
+    private array $installationTokensInMemory = [];
 
-    public function installationToken(?int $timeout = null): string
+    /**
+     * @param  array<string, string>  $permissions  Permissions of the token. Empty gives every permission of the App.
+     */
+    public function installationToken(?int $timeout = null, array $permissions = []): string
     {
-        $credentials = implode('|', [$this->api_url, $this->app_id, $this->installation_id, $this->private_key_id]);
-        $cached = $this->installationTokenInMemory;
+        $key = implode('|', [$this->api_url, $this->app_id, $this->installation_id, $this->private_key_id, json_encode($permissions)]);
+        $cached = $this->installationTokensInMemory[$key] ?? null;
 
-        if ($cached && $cached['credentials'] === $credentials && $cached['expires_at'] > now()->getTimestamp()) {
+        if ($cached && $cached['expires_at'] > now()->getTimestamp()) {
             return $cached['token'];
         }
 
-        $token = generateGithubToken($this, 'installation', $timeout);
+        $token = generateGithubToken($this, 'installation', $timeout, $permissions);
 
         // GitHub installation tokens expire after one hour; renew them well before that.
-        $this->installationTokenInMemory = [
-            'credentials' => $credentials,
+        $this->installationTokensInMemory[$key] = [
             'token' => $token,
             'expires_at' => now()->addMinutes(50)->getTimestamp(),
         ];
@@ -100,7 +104,7 @@ class GithubApp extends BaseModel
         static::deleted(fn (GithubApp $github_app) => PrivateKey::forgetTeamHasWeakKeys($github_app->team_id));
 
         static::deleting(function (GithubApp $github_app) {
-            $applications_count = $github_app->applications()->count();
+            $applications_count = $github_app->applications()->count() + $github_app->nodeWorkloads()->withoutGlobalScope(VisibleThroughAccessGrants::class)->count() + $github_app->nodeStacks()->withoutGlobalScope(VisibleThroughAccessGrants::class)->count();
             if ($applications_count > 0) {
                 throw new \Exception('You cannot delete this GitHub App because it is in use by '.$applications_count.' application(s). Delete them first.');
             }
@@ -148,6 +152,16 @@ class GithubApp extends BaseModel
     public function applications()
     {
         return $this->morphMany(Application::class, 'source');
+    }
+
+    public function nodeWorkloads()
+    {
+        return $this->hasMany(NodeWorkload::class);
+    }
+
+    public function nodeStacks()
+    {
+        return $this->hasMany(NodeStack::class);
     }
 
     public function privateKey()

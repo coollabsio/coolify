@@ -108,7 +108,7 @@
                                 <path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" stroke-width="1.7"
                                     stroke-linecap="round" />
                             </svg>
-                            <span class="truncate" x-text="activeFilterCount > 0 ? filterButtonText : 'Filter'">Filter</span>
+                            <span class="truncate normal-case" x-text="activeFilterCount > 0 ? filterButtonText : 'Filter'">Filter</span>
                             <span x-show="activeFilterCount > 0" x-cloak
                                 class="shrink-0 rounded-full bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-500 dark:bg-white/[0.07] dark:text-fg-dim"
                                 x-text="activeFilterCount"></span>
@@ -188,7 +188,7 @@
                     <x-table.sort-header label="Type" asc="type-asc" desc="type-desc" then="page = 1" class="resource-type" />
                     <x-table.sort-header label="Status" asc="status-asc" desc="status-desc" then="page = 1" />
                     <x-table.sort-header label="Domain" asc="domain-asc" desc="domain-desc" then="page = 1" class="resource-domain" />
-                    <x-table.sort-header label="Server" asc="server-asc" desc="server-desc" then="page = 1" class="resource-server" />
+                    <x-table.sort-header label="Target" asc="server-asc" desc="server-desc" then="page = 1" class="resource-server" />
                     <div class="resource-tags">Tags</div>
                 </div>
 
@@ -237,7 +237,7 @@
 
                         <div class="min-w-0">
                             <x-status-badge dynamic as="button" class="table-filter-value table-filter-badge"
-                                x-on:click="toggleFilter('statusFilters', statusState(item))"
+                                x-on:click="toggleFilter('statusFilters', statusLabel(item))"
                                 x-bind:title="`${statusTitle(item)} · Filter by ${statusLabel(item)}`">
                                 <span class="size-1.5 shrink-0 rounded-full"
                                     x-bind:class="statusDotClass(item)"></span>
@@ -372,6 +372,7 @@
             pageSize: 10,
             resources: [
                 ...@js($applicationsJs),
+                ...@js($nodeWorkloadsJs),
                 ...@js($postgresqlsJs),
                 ...@js($redisJs),
                 ...@js($mongodbsJs),
@@ -402,7 +403,7 @@
                     },
                     {
                         key: 'serverFilters',
-                        label: 'Servers',
+                        label: 'Targets',
                         options: this.uniqueOptions(this.resources.map((item) => ({
                             value: item.destination?.server?.name || 'Unknown',
                             label: item.destination?.server?.name || 'Unknown',
@@ -412,7 +413,7 @@
                         key: 'statusFilters',
                         label: 'Statuses',
                         options: this.uniqueOptions(this.resources.map((item) => ({
-                            value: this.statusState(item),
+                            value: this.statusLabel(item),
                             label: this.statusLabel(item),
                         }))),
                     },
@@ -456,7 +457,7 @@
                         .some((tag) => this.tagFilters.includes(tag.name));
                     const serverName = item.destination?.server?.name || 'Unknown';
                     const matchesServer = this.serverFilters.length === 0 || this.serverFilters.includes(serverName);
-                    const matchesStatus = this.statusFilters.length === 0 || this.statusFilters.includes(this.statusState(item));
+                    const matchesStatus = this.statusFilters.length === 0 || this.statusFilters.includes(this.statusLabel(item));
                     const searchable = [
                         item.name,
                         item.fqdn,
@@ -536,20 +537,19 @@
                 this.page = 1;
                 this.$wire.saveListView('environment', mode);
             },
-            statusState(item) {
-                if (item.restartLimitReached) {
-                    return 'restart-limit';
-                }
-
-                return String(item.status || 'unknown').split(':')[0].toLowerCase();
+            // The state and the health of the status. statusLabel() and statusTone() of environment-canvas.js have the same rule.
+            statusParts(item) {
+                return String(item.status || 'unknown').trim().replace(/\)$/, '').split(/\s*[:(]\s*/);
             },
             statusLabel(item) {
                 if (item.restartLimitReached) {
                     return 'Restart limit reached';
                 }
 
-                const state = this.statusState(item);
-                return state.charAt(0).toUpperCase() + state.slice(1);
+                const [state, health] = this.statusParts(item);
+                const word = state.charAt(0).toUpperCase() + state.slice(1).replace(/_/g, ' ');
+
+                return health ? `${word} (${health})` : word;
             },
             statusTitle(item) {
                 if (item.restartLimitReached) {
@@ -563,15 +563,19 @@
                     return 'warning';
                 }
 
-                const state = this.statusState(item);
-                if (state === 'running') {
-                    return 'success';
-                }
-                if (['starting', 'restarting', 'degraded'].includes(state)) {
+                const [state, health] = this.statusParts(item).map((part) => part.toLowerCase());
+                const busy = ['starting', 'restarting', 'created', 'removing', 'in_progress', 'queued', 'deploying', 'building'];
+                if (busy.includes(state) || health === 'starting') {
                     return 'warning';
                 }
-                if (['exited', 'stopped', 'failed'].includes(state)) {
+                if (['exited', 'stopped', 'dead', 'failed', 'error', 'server offline'].includes(state)) {
                     return 'error';
+                }
+                if (state === 'degraded') {
+                    return 'warning';
+                }
+                if (['running', 'healthy'].includes(state)) {
+                    return health === 'unhealthy' ? 'warning' : 'success';
                 }
 
                 return 'neutral';

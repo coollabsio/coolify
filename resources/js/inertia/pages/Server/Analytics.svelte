@@ -27,7 +27,6 @@
     // of this server (components/analytics/TrafficAnalytics.svelte with scopedServerUuid). The settings post to the
     // server, which answers with the page; the traffic is a deferred prop while the server collects it (lazy).
     import { Deferred, router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import AnalyticsPlaceholder from '@/components/analytics/AnalyticsPlaceholder.svelte';
     import TrafficAnalytics from '@/components/analytics/TrafficAnalytics.svelte';
     import type { AnalyticsState } from '@/components/analytics/types';
@@ -41,6 +40,8 @@
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
+    import { formState } from '@/lib/formState.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     let { serverLayout, settings, trafficEnabled, dataUrl, analytics }: {
         serverLayout: ServerLayoutData;
@@ -54,30 +55,22 @@
         trafficTopn: null, trafficSampleThreshold: null, trafficRetention1hDays: null, trafficRetention1dDays: null,
         isGeoipEnabled: false, geoipRefreshDays: null, geoipMaxmindLicenseKey: null, trafficIpMode: 'full',
     };
-    let form = $state<TrafficSettingsForm>({ ...emptyForm });
-    // The values the server last saw (the Livewire snapshot that wire:dirty compares with).
-    let snapshot = $state<TrafficSettingsForm>({ ...emptyForm });
+    const { form, isDirty, isFormDirty, load, markSaved } = formState(() => settings?.form ?? emptyForm);
     let saving = $state(false);
 
-    $effect.pre(() => {
-        const next = settings?.form;
-        untrack(() => {
-            if (next) {
-                form = { ...next };
-                snapshot = { ...next };
-            }
-        });
+    onPropReload('settings', () => {
+        if (settings) {
+            load();
+        }
     });
 
-    const isDirty = (field: keyof TrafficSettingsForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
-    const formDirty = $derived((Object.keys(form) as (keyof TrafficSettingsForm)[]).some(isDirty));
 
     function save(): Promise<void> {
         if (!settings) {
             return Promise.resolve();
         }
         const sent = { ...form };
-        snapshot = sent;
+        markSaved();
         saving = true;
         return new Promise((resolve) => {
             router.post(settings.urls.save, sent, {
@@ -108,7 +101,7 @@
             <div class="application-settings-form flex w-full flex-col gap-6">
                 <form onsubmit={(event) => { event.preventDefault(); save(); }} class="contents">
                     {#if settings.enabled}
-                        <UnsavedBar dirty={formDirty} {saving} onsave={save} />
+                        <UnsavedBar dirty={isFormDirty()} {saving} onsave={save} />
                     {/if}
 
                     <SettingsSection id="server-traffic-analytics-settings-section" title="Traffic analytics"

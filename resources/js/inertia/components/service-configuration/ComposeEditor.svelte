@@ -20,6 +20,7 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import Textarea from '@/components/ui/Textarea.svelte';
     import { sectionRequest } from '@/components/resource/section';
+    import { onPropReload } from '@/lib/propReload';
 
     let { compose, urls, onsave }: {
         compose: ServiceCompose;
@@ -45,8 +46,8 @@
             lastRaw = compose.raw;
             raw = compose.raw ?? '';
         }
-        escapeLabels = compose.isContainerLabelEscapeEnabled;
     });
+    onPropReload('sectionProps', () => (escapeLabels = compose.isContainerLabelEscapeEnabled));
 
     async function validate(): Promise<void> {
         validating = true;

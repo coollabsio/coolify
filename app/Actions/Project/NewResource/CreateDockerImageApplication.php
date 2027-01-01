@@ -20,20 +20,9 @@ class CreateDockerImageApplication
 
     public function handle(string $imageName, string $imageTag, string $imageSha256, Environment $environment, StandaloneDocker|SwarmDocker $destination): Application
     {
-        // Build the full Docker image string
-        if ($imageSha256) {
-            // Strip 'sha256:' prefix if user pasted it
-            $sha256Hash = preg_replace('/^sha256:/i', '', trim($imageSha256));
-            $dockerImage = $imageName.'@sha256:'.$sha256Hash;
-        } elseif ($imageTag) {
-            $dockerImage = $imageName.':'.$imageTag;
-        } else {
-            $dockerImage = $imageName.':latest';
-        }
-
         // Parse using DockerImageParser to normalize the image reference
         $parser = new DockerImageParser;
-        $parser->parse($dockerImage);
+        $parser->parse(self::imageReference($imageName, $imageTag, $imageSha256));
 
         // Append @sha256 to image name if using digest and not already present
         $registryImageName = $parser->getFullImageNameWithoutTag();
@@ -68,6 +57,19 @@ class CreateDockerImageApplication
         app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
 
         return $application;
+    }
+
+    /**
+     * The complete image reference of the form fields: the digest wins over the tag, and the default tag is latest.
+     */
+    public static function imageReference(string $imageName, string $imageTag, string $imageSha256): string
+    {
+        if ($imageSha256) {
+            // Strip 'sha256:' prefix if user pasted it
+            return $imageName.'@sha256:'.preg_replace('/^sha256:/i', '', trim($imageSha256));
+        }
+
+        return $imageName.':'.($imageTag ?: 'latest');
     }
 
     /**

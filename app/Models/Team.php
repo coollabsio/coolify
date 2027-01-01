@@ -459,6 +459,7 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsGotify, Sends
         return array_filter([
             'projects' => $this->projects()->count(),
             'servers' => $this->servers()->count(),
+            'nodes' => Node::query()->where('team_id', $this->id)->count(),
             'sources' => GithubApp::query()->where('team_id', $this->id)->where('is_system_wide', false)->count()
                 + GitlabApp::query()->where('team_id', $this->id)->where('is_system_wide', false)->count()
                 + GiteaApp::query()->where('team_id', $this->id)->where('is_system_wide', false)->count(),

@@ -29,7 +29,8 @@ export default defineConfig({
     use: {
         baseURL: env.baseURL,
         actionTimeout: 15_000,
-        navigationTimeout: 30_000,
+        // UI_PARITY_NAVIGATION_TIMEOUT: more milliseconds, when parallel parity runs share one instance.
+        navigationTimeout: Number(process.env.UI_PARITY_NAVIGATION_TIMEOUT ?? 30_000),
         trace: 'on-first-retry',
         screenshot: 'only-on-failure',
     },

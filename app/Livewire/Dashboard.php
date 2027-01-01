@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use App\Actions\Dashboard\LoadDashboard;
+use App\Livewire\Dashboard\ClusterMap;
 use App\Models\PrivateKey;
 use App\Models\Server;
 use App\Models\TeamInvitation;
@@ -65,6 +66,7 @@ class Dashboard extends Component
         $dashboardServers = $this->sortedServers()->take(self::ITEM_LIMIT);
 
         return view('livewire.dashboard', [
+            'clusterMapAvailable' => ClusterMap::isAvailableForCurrentTeam(),
             'pendingInvitations' => $this->pendingInvitations(),
             'starredResources' => $this->starredResources(),
             'dashboardServers' => $dashboardServers,
@@ -124,7 +126,7 @@ class Dashboard extends Component
      * Unexpired invitations for the user's email to teams the user has not joined yet.
      *
      * Uses hasExpired() instead of isValid() so rendering never deletes invitations or users.
-     * An account that an invitation created sees none: it accepts only with the link that the invitation sent.
+     * A user who needs the link of an invitation sees none.
      *
      * @return Collection<int, TeamInvitation>
      */

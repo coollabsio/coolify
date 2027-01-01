@@ -3,6 +3,7 @@
 namespace App\Livewire\Server\Security;
 
 use App\Actions\Server\Patching\SaveServerPatchSettings;
+use App\Actions\Server\RebootServer;
 use App\Jobs\ServerPatchCheckJob;
 use App\Livewire\Concerns\ManagesServerPackageUpdates;
 use App\Models\Server;
@@ -35,6 +36,9 @@ class Patches extends Component
 
     #[Locked]
     public bool $checking = false;
+
+    #[Locked]
+    public bool $rebooting = false;
 
     public string $patchCheckFrequency = '';
 
@@ -97,6 +101,7 @@ class Patches extends Component
         $this->result = $this->server->settings->patch_check_result;
         $this->error = $this->server->settings->patch_check_error;
         $this->checking = Cache::has(ServerPatchCheckJob::runningCacheKey($this->server));
+        $this->rebooting = RebootServer::isRebooting($this->server);
         $this->selectedPackages = array_values(array_intersect($this->selectedPackages, $this->savedPackages()));
     }
 

@@ -183,7 +183,8 @@ test('the S3 storage list is not loaded for a user who lost access to the databa
     $this->resourceTeam->members()->detach($this->user->id);
     $this->user->refresh();
 
+    // A user who left the team does not see its database any more, so the open form has no storages.
     $component
         ->call('loadAvailableS3Storages')
-        ->assertForbidden();
+        ->assertSet('availableS3Storages', []);
 });

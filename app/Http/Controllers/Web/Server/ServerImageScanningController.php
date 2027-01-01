@@ -327,6 +327,7 @@ class ServerImageScanningController extends Controller
             'scannedAt' => $hostScan?->scanned_at ? ['human' => $hostScan->scanned_at->diffForHumans(), 'title' => $hostScan->scanned_at->toDateTimeString()] : null,
             'findingsTruncated' => (bool) $hostScan?->findings_truncated,
             'hasResult' => (bool) $result,
+            'rebooting' => \App\Actions\Server\RebootServer::isRebooting($server),
             'rebootRequired' => data_get($result, 'reboot_required') === true,
             'fixedAfterRebootCount' => (int) ($data['kernelStatusCounts']['fixed_after_reboot'] ?? 0),
             'runningKernel' => $data['runningKernel'],

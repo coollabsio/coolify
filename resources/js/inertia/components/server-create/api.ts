@@ -1,6 +1,6 @@
 import { router } from '@inertiajs/svelte';
-import { showToasts, type ServerToast } from '@/components/server/api';
-import { toast } from '@/lib/toast';
+import { sendJson, showAnswer } from '@/lib/http';
+import { showAnswerToasts, type ServerToast } from '@/lib/toast';
 
 /** The answer of a ServerCreateController JSON endpoint. */
 export type CreateAnswer<T = Record<string, unknown>> = T & {
@@ -17,29 +17,13 @@ export type CreateAnswer<T = Record<string, unknown>> = T & {
  * Returns the answer, or null when the request failed (an error toast is shown).
  */
 export async function requestCreate<T = Record<string, unknown>>(url: string, { method = 'POST', data }: { method?: 'GET' | 'POST'; data?: Record<string, unknown> } = {}): Promise<CreateAnswer<T> | null> {
-    let response: Response;
-    try {
-        response = await fetch(url, {
-            method,
-            credentials: 'same-origin',
-            headers: {
-                Accept: 'application/json',
-                ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }),
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-            },
-            body: method === 'GET' ? undefined : JSON.stringify(data ?? {}),
-        });
-    } catch {
-        toast('error', 'Error', 'Something went wrong.');
+    const answer = await sendJson<CreateAnswer<T>>(url, { method, data: method === 'GET' ? undefined : (data ?? {}) });
+    if (!answer.ok && answer.status !== 422) {
+        showAnswer(answer);
         return null;
     }
-    const body = (await response.json().catch(() => ({}))) as CreateAnswer<T> & { message?: string };
-    if (!response.ok && response.status !== 422) {
-        toast('error', 'Error', body.message || 'Something went wrong.');
-        return null;
-    }
-    showToasts(body.toasts);
+    const body = answer.body ?? ({} as CreateAnswer<T>);
+    showAnswerToasts(body);
     if (body.redirect) {
         router.visit(body.redirect);
     }

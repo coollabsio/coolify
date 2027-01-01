@@ -22,8 +22,8 @@
     // of a row of the list. The controller answers with the list; a saved token keeps the dialog open, like Livewire.
     import { router, useForm } from '@inertiajs/svelte';
     import Button from '@/components/ui/Button.svelte';
-    import Checkbox from '@/components/ui/Checkbox.svelte';
     import DnsProviderTokenHelp from './DnsProviderTokenHelp.svelte';
+    import DnsTokenSettings from './DnsTokenSettings.svelte';
     import Input from '@/components/ui/Input.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import type { ConfirmationPayload } from '@/lib/confirmation';
@@ -53,15 +53,6 @@
 
     const zoneCount = $derived(token.zones.length);
     const plural = (count: number, word: string): string => (count === 1 ? word : `${word}s`);
-
-    // Livewire updatedCapabilities(): Tunnel also selects DNS.
-    function toggleCapability(capability: string, checked: boolean): void {
-        const next = checked ? [...form.capabilities.filter((value) => value !== capability), capability] : form.capabilities.filter((value) => value !== capability);
-        if (next.includes('tunnel') && !next.includes('dns')) {
-            next.push('dns');
-        }
-        form.capabilities = next;
-    }
 
     function setMetadata(key: keyof Metadata, value: string): void {
         form.metadata = { ...form.metadata, [key]: value };
@@ -142,49 +133,10 @@
             </div>
         {/if}
 
-        {#if token.provider === 'cloudflare'}
-            <fieldset>
-                <legend class="text-sm font-medium text-black dark:text-fg">Capabilities</legend>
-                <div class="mt-3 rounded-lg border border-neutral-200 p-1 dark:border-white/[0.08]">
-                    <Checkbox id="edit-dns-capability" label="DNS" domValue="dns" fullWidth disabled={form.capabilities.includes('tunnel')}
-                        checked={form.capabilities.includes('dns')} onchange={(checked) => toggleCapability('dns', checked)} />
-                    <p class="px-2.5 pb-2 text-[11px] text-neutral-500 dark:text-fg-dim">
-                        Manage Cloudflare DNS records.
-                    </p>
-                    <Checkbox id="edit-tunnel-capability" label="Cloudflare Tunnel" domValue="tunnel" fullWidth
-                        checked={form.capabilities.includes('tunnel')} onchange={(checked) => toggleCapability('tunnel', checked)} />
-                    <p class="px-2.5 pb-2 text-[11px] text-neutral-500 dark:text-fg-dim">
-                        Create and manage tunnels for server SSH. Needs DNS.
-                    </p>
-                </div>
-                {#if errors.capabilities}
-                    <span class="text-xs text-red-500">{errors.capabilities}</span>
-                {/if}
-            </fieldset>
-        {:else if token.isDnsProvider}
-            <div class="rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-[11px] leading-5 text-neutral-600 dark:border-white/[0.08] dark:bg-white/[0.025] dark:text-fg-dim">
-                <div class="font-medium text-black dark:text-fg">Capability: DNS</div>
-                <p>Manage {token.providerName} records.</p>
-            </div>
-        {/if}
-
         {#if token.isDnsProvider}
-            <div class="rounded-lg border border-neutral-200 p-1 dark:border-white/[0.08]">
-                <Checkbox id="edit-automatic-dns" label="Automatically configure DNS" fullWidth disabled={!token.canUpdate}
-                    bind:checked={form.automaticDns} />
-                <p class="px-2.5 pb-2 text-[11px] text-neutral-500 dark:text-fg-dim">
-                    Create DNS records automatically when a new domain has one unambiguous matching credential.
-                </p>
-            </div>
-            {#if token.provider === 'cloudflare'}
-                <div class="rounded-lg border border-neutral-200 p-1 dark:border-white/[0.08]">
-                    <Checkbox id="edit-proxied-dns" label="Proxy DNS records through Cloudflare" fullWidth disabled={!token.canUpdate}
-                        bind:checked={form.proxiedDns} />
-                    <p class="px-2.5 pb-2 text-[11px] text-neutral-500 dark:text-fg-dim">
-                        Create new DNS records with the Cloudflare proxy on (orange cloud), so the server IP is not public. Existing records keep their proxy status.
-                    </p>
-                </div>
-            {/if}
+            <DnsTokenSettings provider={token.provider} providerName={token.providerName}
+                bind:capabilities={form.capabilities} bind:automaticDns={form.automaticDns} bind:proxiedDns={form.proxiedDns}
+                capabilitiesError={errors.capabilities} idPrefix="edit-" disabled={!token.canUpdate} />
         {:else}
             <div class="rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-[11px] leading-5 text-neutral-600 dark:border-white/[0.08] dark:bg-white/[0.025] dark:text-fg-dim">
                 <div class="font-medium text-black dark:text-fg">Capability: Secrets (read-only)</div>

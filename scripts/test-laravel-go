@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Run all Go tests with the race detector, and compare both runtimes on synthetic
+# data without touching the development database. test-laravel-go-extended has the
+# other read routes.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source scripts/laravel-go-containers.sh
+export LARAVEL_GO_COOLIFY="$work/coolify"
+(
+    cd backend
+    go test -race -count=1 ./...
+    go build -o "$LARAVEL_GO_COOLIFY" ./cmd/coolify
+)
+vendor/bin/pest -c phpunit.pgsql.xml --compact tests/Feature/LaravelGoApiParityTest.php tests/Feature/ApiTokenFailureNotificationTest.php \
+    tests/Feature/LaravelGoProjectPatchTest.php tests/Feature/LaravelGoProjectCrudTest.php \
+    tests/Feature/LaravelGoMcpMetadataTest.php tests/Feature/LaravelGoRouteAbilitiesTest.php \
+    tests/Feature/LaravelGoQueuesTest.php

@@ -27,12 +27,16 @@ use App\Models\SwarmDocker;
 use App\Notifications\Application\DeploymentFailed;
 use App\Notifications\Application\DeploymentSuccess;
 use App\Notifications\Application\PreviewApprovalRequired;
+use App\Services\Access\AccessResolver;
+use App\Services\Access\BuildServerAccess;
+use App\Services\ComposeBuildPaths;
 use App\Services\ComposeIncludeFlattener;
 use App\Services\DeploymentConfiguration\ApplicationConfigurationSnapshot;
 use App\Services\ImageScan\DeploymentImageScan;
 use App\Services\ImageScan\ResourceScans;
 use App\Services\ProjectConfig\UnlinkedConfigFileHint;
 use App\Support\DockerBuildOptions;
+use App\Support\HealthCheckCommand;
 use App\Support\RemoteSecretReferences;
 use App\Support\RemoteSecretValueFormatter;
 use App\Support\StaticSiteArchive;
@@ -47,6 +51,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\MaxAttemptsExceededException;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Queue\TimeoutExceededException;
 use Illuminate\Support\Arr;
@@ -60,6 +65,7 @@ use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use JsonException;
 use Spatie\Url\Url;
+use Symfony\Component\Yaml\Exception\ParseException;
 use Symfony\Component\Yaml\Yaml;
 use Throwable;
 
@@ -192,6 +198,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     private Server $build_server;
 
     private bool $use_build_server = false;
+
+    /** @var array<string, mixed>|null kept when a member without access to the whole team can change the build settings */
+    private ?array $configurationAtStart = null;
 
     private Server $mainServer;
 
@@ -423,7 +432,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         $this->configuration_dir = $this->application->deploymentWorkdir($this->pull_request_id);
         $this->is_debug_enabled = $this->application->settings->is_debug_enabled;
 
-        $this->container_name = generateApplicationContainerName($this->application, $this->pull_request_id);
+        $this->container_name = generateApplicationContainerName($this->application, $this->pull_request_id, $this->server->isSwarm());
 
         $this->saved_outputs = collect();
 
@@ -575,6 +584,10 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             ['repository' => $this->customRepository, 'port' => $this->customPort] = $this->application->customRepository();
 
             $this->selectBuildServer();
+            if (! $this->use_build_server && $this->application_deployment_queue->build_server_id !== null) {
+                // The reserved build server builds nothing, so this deployment must not use its build slot or approve build settings for it.
+                $this->application_deployment_queue->update(['build_server_id' => null]);
+            }
             $this->addHosts = $this->networkHostFlags();
             $this->detectBuildKitCapabilities();
             $this->decide_what_to_do();
@@ -676,6 +689,16 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             $this->application_deployment_queue->addLogEntry('No suitable build server found. Using the deployment server.');
 
             return;
+        }
+
+        // Before the check, so that a change between both does not count as deployed.
+        if (app(AccessResolver::class)->hasLimitedWriter($this->application)) {
+            $this->configurationAtStart = $this->application->deploymentConfigurationSnapshot();
+        }
+        // The build settings can change while the deployment waits in the queue.
+        $refusal = BuildServerAccess::buildRefusal($this->application, $this->application_deployment_queue);
+        if ($refusal !== null) {
+            throw new DeploymentException($refusal);
         }
 
         // Admission reserved a build server with a free build slot. A forced start reserved none, and
@@ -1281,6 +1304,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     private function build_docker_compose_images(mixed $composeFile, ?Collection $buildEnvironment): void
     {
         $this->ensure_compose_build_contexts_inside_repository($composeFile);
+        $this->ensureForkBuildPathsInsideRepository();
         // Modify Dockerfiles for ARGs and build secrets
         $this->modify_dockerfiles_for_compose($composeFile);
         // Build new container to limit downtime.
@@ -2383,8 +2407,13 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             // Do not return here: a restart starts its build only in decide_what_to_do() below.
             $hasRemoteBuildSecrets = $this->has_remote_buildtime_secret_references();
             $configurationDiff = $hasRemoteBuildSecrets ? null : $this->application->pendingDeploymentConfigurationDiff();
+            $outdatedImageReason = $configurationDiff?->requiresBuild() === false
+                ? $this->application->outdatedImageReason($this->commit, $this->mainServer->id)
+                : null;
             if ($hasRemoteBuildSecrets) {
                 $this->application_deployment_queue->addLogEntry('Remote build-time secrets are configured. Running the build to check for updated values.');
+            } elseif ($outdatedImageReason !== null) {
+                $this->application_deployment_queue->addLogEntry(ucfirst($outdatedImageReason).'. Rebuilding image.');
             } elseif (! $configurationDiff->requiresBuild()) {
                 $sameCommit = $this->application->dockerfile ? '' : ' with the same Git Commit SHA';
                 $this->application_deployment_queue->addLogEntry("No build configuration changed & image found ({$this->production_image_name}){$sameCommit}. Build step skipped.");
@@ -2645,11 +2674,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
      */
     private function ensureComposeFileReadsNoServiceFilesFromPullRequest(): void
     {
-        try {
-            $compose = Yaml::parse((string) $this->application->docker_compose_raw, Yaml::PARSE_CUSTOM_TAGS);
-        } catch (Throwable) {
-            return;
-        }
+        $compose = $this->loadedComposeFile();
         foreach (is_array($compose['services'] ?? null) ? $compose['services'] : [] as $name => $service) {
             $key = match (true) {
                 ! is_array($service) => null,
@@ -2661,6 +2686,64 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 $this->stopComposeDeployment("the service {$name} in the Docker Compose file of the {$this->application->git_branch} branch uses {$key}. Docker Compose would read that file from the pull request, which can come from a fork. Define the service and its labels in the Docker Compose file itself.");
             }
         }
+    }
+
+    /**
+     * The Compose file that this deployment loaded, as Docker Compose reads it. The fork checks read it, so a file
+     * that Coolify cannot read stops the deployment instead of passing the checks as an empty file.
+     *
+     * @return array<mixed>
+     *
+     * @throws DeploymentException
+     */
+    private function loadedComposeFile(): array
+    {
+        try {
+            $compose = withoutComposeTags(parseDockerComposeYaml((string) $this->application->docker_compose_raw, Yaml::PARSE_CUSTOM_TAGS));
+        } catch (ParseException $e) {
+            $this->stopComposeDeployment("Coolify cannot read the Docker Compose file, so it cannot check the files that a pull request from a fork supplies. {$e->getMessage()}", $e);
+        }
+        if (! is_array($compose)) {
+            $this->stopComposeDeployment('the Docker Compose file has no content that Coolify can check. A pull request that can come from a fork needs this check.');
+        }
+        $unreadablePart = ComposeIncludeFlattener::unreadablePart($compose);
+        if ($unreadablePart !== null) {
+            $this->stopComposeDeployment("the Docker Compose file has \"{$unreadablePart}\", which Coolify cannot check. A pull request that can come from a fork needs this check. Write the key as plain text.");
+        }
+
+        return $compose;
+    }
+
+    /**
+     * Stops a preview that can come from a fork when a path of a build leaves the checkout, for example through a
+     * symbolic link. The build would read files of the deployment helper or of another repository.
+     *
+     * @throws DeploymentException
+     */
+    private function ensureForkBuildPathsInsideRepository(): void
+    {
+        if (! $this->previewMayComeFromFork()) {
+            return;
+        }
+        $paths = ComposeBuildPaths::of($this->loadedComposeFile());
+        if ($paths === []) {
+            return;
+        }
+        $outside = collect($paths)->first(fn (string $path): bool => str_contains($path, '$'));
+        if ($outside === null) {
+            $this->execute_remote_command([
+                executeInDocker($this->deployment_uuid, ComposeBuildPaths::outsideScript($this->basedir, $this->workdir, $paths)),
+                'hidden' => true,
+                'ignore_errors' => true,
+                'save' => 'build_paths_location',
+            ]);
+            $location = trim((string) $this->saved_outputs->get('build_paths_location'));
+            if ($location === 'inside') {
+                return;
+            }
+            $outside = str($location)->after('outside ')->after("{$this->basedir}/")->value() ?: 'of a service';
+        }
+        $this->stopComposeDeployment("the build path {$outside} in the Docker Compose file leads to a place outside of the repository, or it cannot be resolved. A pull request that can come from a fork builds only from paths inside the repository.");
     }
 
     /**
@@ -6416,10 +6499,8 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
     {
         // Handle CMD type healthcheck
         if ($this->application->health_check_type === 'cmd' && ! empty($this->application->health_check_command)) {
-            $command = str_replace(["\r\n", "\r", "\n"], ' ', $this->application->health_check_command);
-
-            // Defense in depth: validate command at runtime (matches input validation regex)
-            if (! preg_match('/^[a-zA-Z0-9 \-_.\/:=@,+]+$/', $command) || strlen($command) > 1000) {
+            $command = HealthCheckCommand::command($this->application->health_check_command);
+            if ($command === null) {
                 $this->application_deployment_queue->addLogEntry('Warning: Health check command contains invalid characters or exceeds max length. Falling back to HTTP healthcheck.');
             } else {
                 $this->full_healthcheck_url = $command;
@@ -6442,64 +6523,19 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
             $health_check_port = 80;
         }
 
-        $method = $this->sanitizeHealthCheckValue($this->application->health_check_method, '/^[A-Z]+$/', 'GET');
-        $scheme = $this->sanitizeHealthCheckValue($this->application->health_check_scheme, '/^https?$/', 'http');
-        $host = ValidationPatterns::isValidHealthCheckHost($this->application->health_check_host)
-            ? formatHostForUrl($this->application->health_check_host)
-            : 'localhost';
-        $path = $this->application->health_check_path
-            ? $this->sanitizeHealthCheckValue($this->application->health_check_path, '#^[a-zA-Z0-9/\-_.~%,;]+$#', '/')
-            : null;
+        $method = preg_match('/^[A-Z]+$/', (string) $this->application->health_check_method) ? $this->application->health_check_method : 'GET';
+        $check = HealthCheckCommand::http(
+            $method,
+            $this->application->health_check_scheme,
+            $this->application->health_check_host,
+            $health_check_port,
+            $this->application->health_check_path,
+            $this->expectedHealthCheckErrorCode(),
+            $this->expectedHealthCheckResponseText($method),
+        );
+        $this->full_healthcheck_url = $check['description'];
 
-        $url = escapeshellarg("{$scheme}://{$host}:{$health_check_port}".($path ?? '/'));
-        // curl -X HEAD waits for a response body that never comes, so HEAD needs -I.
-        $curlOptions = $method === 'HEAD' ? ' -I' : ' -X '.escapeshellarg($method);
-        // The wget fallback always sends GET. Existing apps whose endpoint rejects the configured
-        // method pass only through this GET, and BusyBox wget cannot send most other methods.
-        $wgetOptions = '';
-        // The check runs inside the container, where apps often serve HTTPS with a self-signed certificate.
-        if ($scheme === 'https') {
-            $curlOptions .= ' -k';
-            $wgetOptions .= ' --no-check-certificate';
-        }
-
-        if ($path) {
-            $this->full_healthcheck_url = "{$method}: {$scheme}://{$host}:{$health_check_port}{$path}";
-        } else {
-            $this->full_healthcheck_url = "{$method}: {$scheme}://{$host}:{$health_check_port}/";
-        }
-
-        $statusCheck = "curl -s{$curlOptions} -f {$url} > /dev/null || wget -q{$wgetOptions} -O- {$url} > /dev/null";
-
-        $expectedErrorCode = $this->expectedHealthCheckErrorCode();
-        if ($expectedErrorCode !== null) {
-            $this->full_healthcheck_url .= " (or HTTP {$expectedErrorCode})";
-
-            // curl does not follow redirects, so its code is the final one. wget follows redirects,
-            // so the code must be in the last response: a 3xx response is never the last one.
-            $statusCheck = "curl -s -o /dev/null -w '%{http_code}'{$curlOptions} {$url} | grep -qxE '[23][0-9][0-9]|{$expectedErrorCode}'"
-                ." || wget -S{$wgetOptions} -O /dev/null {$url} 2>&1 | grep -qE 'HTTP/[0-9.]+ (2[0-9][0-9]|{$expectedErrorCode})'";
-        }
-
-        $expectedText = $this->expectedHealthCheckResponseText($method);
-        if ($expectedText === null) {
-            return "{$statusCheck} || exit 1";
-        }
-
-        // The text can contain credentials, so the deployment log does not show it.
-        $this->full_healthcheck_url .= ', and the response must contain the expected text';
-
-        // Docker Compose interpolates $ in the healthcheck, so $$ keeps a literal $.
-        $grepText = str_replace('$', '$$', escapeshellarg($expectedText));
-        $textCheck = "curl -s{$curlOptions} {$url} | grep -qF -- {$grepText}"
-            ." || wget -q{$wgetOptions} -O- {$url} 2>/dev/null | grep -qF -- {$grepText}";
-        if ($expectedErrorCode !== null) {
-            // wget writes the body of a 4xx or 5xx response only with --content-on-error. BusyBox wget
-            // rejects that option, so it is a separate fallback after the plain wget.
-            $textCheck .= " || wget -q{$wgetOptions} --content-on-error -O- {$url} 2>/dev/null | grep -qF -- {$grepText}";
-        }
-
-        return "{ {$statusCheck}; } && { {$textCheck}; } || exit 1";
+        return $check['command'];
     }
 
     /**
@@ -6538,15 +6574,6 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
         $code = (int) $code;
 
         return $code >= 400 && $code <= 599 ? $code : null;
-    }
-
-    private function sanitizeHealthCheckValue(string $value, string $pattern, string $default): string
-    {
-        if (preg_match($pattern, $value)) {
-            return $value;
-        }
-
-        return $default;
     }
 
     /**
@@ -7494,6 +7521,31 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
         return $instructions;
     }
 
+    /**
+     * With "# check=error=true", BuildKit fails the build for an ARG with a name like a secret. Coolify adds
+     * such ARGs itself, so skip only that check. BuildKit uses the last skip list, so extend each list.
+     *
+     * @param  Collection<int, string>  $dockerfile
+     * @return Collection<int, string>
+     */
+    private function skipSecretArgBuildCheck(Collection $dockerfile): Collection
+    {
+        foreach ($dockerfile as $index => $line) {
+            // Parser directives end at the first line that is not a directive
+            if (preg_match('/^#\s*(syntax|escape|check)\s*=/i', $line, $matches) !== 1) {
+                break;
+            }
+
+            if (strtolower($matches[1]) === 'check' && preg_match('/[=;]\s*error=(1|t|true)\b/i', $line) === 1) {
+                return $dockerfile->put($index, str_contains($line, 'skip=')
+                    ? preg_replace('/\bskip=(?!all\b)/', 'skip=SecretsUsedInArgOrEnv,', $line)
+                    : preg_replace('/=\s*/', '$0skip=SecretsUsedInArgOrEnv;', $line, 1));
+            }
+        }
+
+        return $dockerfile;
+    }
+
     private function add_build_env_variables_to_dockerfile()
     {
         if ($this->dockerSecretsSupported) {
@@ -7593,6 +7645,7 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
 
         // Insert ARGs after each FROM instruction (in reverse order to maintain correct line numbers)
         if ($argsToInsert->isNotEmpty()) {
+            $dockerfile = $this->skipSecretArgBuildCheck($dockerfile);
             foreach (array_reverse($fromLines) as $fromLineIndex) {
                 // Insert all ARGs after this FROM instruction
                 foreach ($argsToInsert->reverse() as $arg) {
@@ -7656,8 +7709,11 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
 
         $dockerfile = str($this->saved_outputs->get('dockerfile_content'))->trim()->explode("\n");
 
-        // Add BuildKit syntax directive if not present
-        if (! str_starts_with($dockerfile->first(), '# syntax=')) {
+        // Add BuildKit syntax directive if not present. BuildKit rejects a second one.
+        $hasSyntaxDirective = $dockerfile
+            ->takeWhile(fn (string $line): bool => str_starts_with($line, '#'))
+            ->contains(fn (string $line): bool => preg_match('/^#\s*syntax\s*=/i', $line) === 1);
+        if (! $hasSyntaxDirective) {
             $dockerfile->prepend('# syntax=docker/dockerfile:1');
         }
 
@@ -7871,6 +7927,7 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
             }
 
             if ($totalAdded > 0) {
+                $dockerfile_lines = $this->skipSecretArgBuildCheck($dockerfile_lines);
                 $dockerfile_base64 = base64_encode($dockerfile_lines->implode("\n"));
                 $this->execute_remote_command([
                     executeInDocker($this->deployment_uuid, "echo '{$dockerfile_base64}' | base64 -d | tee {$fullDockerfilePath} > /dev/null"),
@@ -8436,7 +8493,7 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
         }
 
         try {
-            $this->application->markDeploymentConfigurationApplied($this->application_deployment_queue);
+            $this->application->markDeploymentConfigurationApplied($this->application_deployment_queue, $this->configurationAtStart);
         } catch (Exception $e) {
             \Log::warning('Failed to mark configuration as applied for deployment '.$this->deployment_uuid.': '.$e->getMessage());
         }
@@ -8556,6 +8613,12 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
 
     public function failed(Throwable $exception): void
     {
+        // The start of Coolify ended the deployment of a stopped worker, with the reason in its log.
+        $workerStopped = $exception instanceof MaxAttemptsExceededException && ! $exception instanceof TimeoutExceededException;
+        if ($workerStopped && ! in_array($this->application_deployment_queue->status, [ApplicationDeploymentStatus::QUEUED->value, ApplicationDeploymentStatus::IN_PROGRESS->value], true)) {
+            return;
+        }
+
         $this->failDeployment();
         // A failed remote command can store the failed status with a query update, which fires no model event.
         try {

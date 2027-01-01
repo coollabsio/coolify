@@ -137,6 +137,7 @@ class ReadApplicationGeneralSettings
         if (! $application->settings->use_build_secrets) {
             $buildTimeEnvs = $application->environment_variables()
                 ->where('is_buildtime', true)
+                ->orderBy('id')
                 ->get();
 
             if ($buildTimeEnvs->isNotEmpty()) {

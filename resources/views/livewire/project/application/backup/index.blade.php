@@ -109,19 +109,21 @@
             <div class="application-settings-form flex min-w-0 flex-col gap-6">
             <x-application.settings-section title="{{ $application->build_pack === 'dockercompose' ? 'Backups' : 'Storage backups' }}"
                 helper="{{ $application->build_pack === 'dockercompose' ? 'Schedule backups for the databases, persistent volumes, and directory mounts of this application.' : 'Schedule backups for persistent volumes and directory mounts attached to this application.' }}">
-                @can('manageBackups', $application)
+                @if (($hasBackupTargets || $databaseTargets->isNotEmpty()) && auth()->user()?->can('manageBackups', $application))
                     <x-slot:actions>
-                        <x-modal-input title="New scheduled backup" :wireIgnore="false">
-                            <x-slot:content>
-                                <button type="button"
-                                    class="button button-highlighted">
-                                    <x-reicon name="plus" class="size-3.5" />
-                                    Add
-                                </button>
-                            </x-slot:content>
-                            <livewire:project.application.backup.create :application="$application"
-                                wire:key="create-volume-backup-{{ $application->id }}" />
-                        </x-modal-input>
+                        @if ($hasBackupTargets)
+                            <x-modal-input title="New scheduled backup" :wireIgnore="false">
+                                <x-slot:content>
+                                    <button type="button"
+                                        class="button button-highlighted">
+                                        <x-reicon name="plus" class="size-3.5" />
+                                        Add
+                                    </button>
+                                </x-slot:content>
+                                <livewire:project.application.backup.create :application="$application"
+                                    wire:key="create-volume-backup-{{ $application->id }}" />
+                            </x-modal-input>
+                        @endif
                         @if ($databaseTargets->isNotEmpty())
                             <x-modal-input title="New database backup" :wireIgnore="false">
                                 <x-slot:content>
@@ -135,7 +137,7 @@
                             </x-modal-input>
                         @endif
                     </x-slot:actions>
-                @endcan
+                @endif
 
                 <div class="grid gap-4 sm:grid-cols-3">
                     <div>
@@ -280,6 +282,16 @@
                             </a>
                         @endforeach
                     </div>
+                @elseif (! $hasBackupTargets && $databaseTargets->isEmpty())
+                    <x-empty size="sm" title="No volume to back up"
+                        description="Backups copy the volumes and directory mounts of this application. Add one in Persistent Storage first."
+                        icon-name="storages">
+                        <x-slot:contents>
+                            <a href="{{ route('project.application.persistent-storage', $parameters) }}" {{ wireNavigate() }} class="button">
+                                Open Persistent Storage
+                            </a>
+                        </x-slot:contents>
+                    </x-empty>
                 @else
                     <x-empty size="sm" title="No scheduled backups"
                         description="Add a database, persistent volume, or directory backup schedule to protect application data."

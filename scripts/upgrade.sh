@@ -127,6 +127,13 @@ log "Downloading docker-compose.yml from ${CDN}/docker-compose.yml"
 curl -fsSL -L $CDN/docker-compose.yml -o /data/coolify/source/docker-compose.yml
 log "Downloading docker-compose.prod.yml from ${CDN}/docker-compose.prod.yml"
 curl -fsSL -L $CDN/docker-compose.prod.yml -o /data/coolify/source/docker-compose.prod.yml
+# An installation with SQLite has no PostgreSQL and no Redis container
+SQLITE=false
+if grep -q '^DB_CONNECTION=sqlite$' "$ENV_FILE" 2>/dev/null; then
+    SQLITE=true
+    log "Downloading docker-compose.sqlite.yml from ${CDN}/docker-compose.sqlite.yml"
+    curl -fsSL -L $CDN/docker-compose.sqlite.yml -o /data/coolify/source/docker-compose.sqlite.yml
+fi
 log "Downloading .env.production from ${CDN}/.env.production"
 curl -fsSL -L $CDN/.env.production -o /data/coolify/source/.env.production
 log "Downloading upgrade-postgres.sh from ${CDN}/upgrade-postgres.sh"
@@ -138,6 +145,9 @@ echo "     Done."
 # Extract all images from docker-compose configuration
 log "Extracting all images from docker-compose configuration..."
 COMPOSE_FILES="-f /data/coolify/source/docker-compose.yml -f /data/coolify/source/docker-compose.prod.yml"
+if [ "$SQLITE" = true ]; then
+    COMPOSE_FILES="$COMPOSE_FILES -f /data/coolify/source/docker-compose.sqlite.yml"
+fi
 
 # Check if custom compose file exists
 if [ -f /data/coolify/source/docker-compose.custom.yml ]; then
@@ -250,6 +260,45 @@ quote_root_user_env_values() {
     done
 }
 
+# Whether a program listens on this TCP port of the host, on any address.
+host_port_in_use() {
+    local port="$1"
+
+    if command -v ss >/dev/null 2>&1; then
+        [ -n "$(ss -Hltn "sport = :${port}" 2>/dev/null)" ]
+    else
+        (exec 3<>"/dev/tcp/127.0.0.1/${port}") 2>/dev/null
+    fi
+}
+
+# Whether the running Coolify container is the program that publishes this host port.
+coolify_publishes_port() {
+    docker port coolify 2>/dev/null | grep -q ":${1}\$"
+}
+
+# Docker Compose publishes Flux, the connection service of Nodes, on host port FLUX_PORT (default 7443).
+# When another program uses port 7443, the Coolify container cannot start. Use the next free port then.
+ensure_flux_port() {
+    local default_port=7443 port
+
+    if grep -q "^FLUX_PORT=." "$ENV_FILE"; then
+        return 0
+    fi
+    if ! host_port_in_use "$default_port" || coolify_publishes_port "$default_port"; then
+        return 0
+    fi
+    for port in $(seq $((default_port + 1)) $((default_port + 100))); do
+        if ! host_port_in_use "$port"; then
+            update_env_var "FLUX_PORT" "$port"
+            log "Port ${default_port} is in use by another program. Set FLUX_PORT=${port}"
+            echo "     NOTICE: Port ${default_port} is in use by another program. Coolify publishes Flux (Nodes) on port ${port} instead (FLUX_PORT in ${ENV_FILE})."
+            return 0
+        fi
+    done
+    log "WARNING: Port ${default_port} is in use and no free port was found for FLUX_PORT"
+    echo "     WARNING: Port ${default_port} is in use by another program. Set FLUX_PORT in ${ENV_FILE} to a free port."
+}
+
 log "Checking environment variables..."
 quote_root_user_env_values
 set_env_var "REGISTRY_URL" "$REGISTRY_URL"
@@ -261,6 +310,7 @@ update_env_var "PUSHER_BACKEND_PORT" "6001"
 if grep -q '^PUSHER_BACKEND_HOST=coolify-realtime$' "$ENV_FILE"; then
     set_env_var "PUSHER_BACKEND_HOST" "127.0.0.1"
 fi
+ensure_flux_port
 log "Environment variables check complete"
 echo "     Done."
 
@@ -322,6 +372,15 @@ for IMAGE in $IMAGES; do
     fi
 done
 
+# The image with PHP cannot open a SQLite database, so keep the running version.
+if [ "$SQLITE" = true ] && VARIANT=$(docker image inspect --format '{{index .Config.Labels "io.coolify.image.variant"}}' "${REGISTRY_URL:-docker.io}/coollabsio/coolify:${LATEST_IMAGE}" 2>/dev/null) && [ "$VARIANT" != "go" ]; then
+    MESSAGE="Coolify ${LATEST_IMAGE} does not support SQLite. Only the image without PHP does, for example the tag go."
+    log "ERROR: ${MESSAGE}"
+    write_status "error" "$MESSAGE"
+    echo "     ERROR: ${MESSAGE} Aborting upgrade."
+    exit 1
+fi
+
 log "All images pulled successfully"
 echo "     All images pulled successfully."
 
@@ -379,6 +438,10 @@ nohup bash -c "
     write_status '5' 'Starting new containers'
 
     COMPOSE_FILES='-f /data/coolify/source/docker-compose.yml -f /data/coolify/source/docker-compose.prod.yml'
+    if [ '$SQLITE' = true ]; then
+        log 'Using SQLite, without a PostgreSQL and a Redis container'
+        COMPOSE_FILES=\"\$COMPOSE_FILES -f /data/coolify/source/docker-compose.sqlite.yml\"
+    fi
     if [ -f /data/coolify/source/docker-compose.custom.yml ]; then
         log 'Using custom docker-compose.yml'
         COMPOSE_FILES=\"\$COMPOSE_FILES -f /data/coolify/source/docker-compose.custom.yml\"

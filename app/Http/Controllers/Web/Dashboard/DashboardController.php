@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Web\Dashboard;
 
+use App\Actions\Dashboard\LoadAttentionItems;
+use App\Actions\Dashboard\LoadClusterMap;
 use App\Actions\Dashboard\LoadDashboard;
 use App\Actions\Dashboard\LoadDashboardDeployments;
 use App\Actions\Dashboard\LoadDashboardTraffic;
@@ -14,7 +16,6 @@ use App\Models\Service;
 use App\Models\TeamInvitation;
 use App\Services\Access\AccessResolver;
 use App\Services\Dashboard\AttentionItem;
-use App\Services\Dashboard\CheckProviders;
 use App\Services\Dashboard\DashboardTabs;
 use App\Support\RemembersCanvasView;
 use Illuminate\Http\JsonResponse;
@@ -59,7 +60,7 @@ class DashboardController extends Controller
         return Inertia::render('Dashboard/Index', [
             'title' => 'Dashboard | Coolify',
             'dashboardTabs' => DashboardTabs::for($user, $team),
-            'attention' => app(CheckProviders::class)->urgent($user, $team, LoadDashboard::ATTENTION_LIMIT)
+            'attention' => LoadAttentionItems::run($user, $team)
                 ->map(fn (AttentionItem $item): array => self::attentionItem($item))
                 ->values(),
             'invitations' => $dashboard->pendingInvitations($user)->map(fn (TeamInvitation $invitation): array => [
@@ -95,6 +96,11 @@ class DashboardController extends Controller
                 'metricsUrl' => $server->isMetricsEnabled() ? route('server.dashboard-metrics', ['uuid' => $server->uuid], absolute: false) : null,
             ])->values(),
             'serverOrders' => $this->orders(self::SERVER_SORTS, fn (string $sort): Collection => LoadDashboard::sortServers($servers, $sort, fn (Server $server): string => $statuses[$server->id][0])),
+            // Polled every 15 s with a partial reload while the map is in the viewport (Livewire\Dashboard\ClusterMap).
+            'clusterMap' => fn (): ?array => $showsTeamSections && nodesEnabled()
+                // A poll of an open map that lost its last cluster still gets its Docker servers.
+                && ($request->hasHeader('X-Inertia-Partial-Data') || LoadClusterMap::isAvailableForCurrentTeam())
+                    ? LoadClusterMap::run($team->id) : null,
             'serverViewMode' => $this->listView('dashboard_servers', 'table'),
             'hasPrivateKeys' => $showsTeamSections && PrivateKey::ownedByCurrentTeamCached()->isNotEmpty(),
             'hasTrafficAnalytics' => $servers->contains(fn (Server $server): bool => $server->isTrafficAnalyticsEnabled()),

@@ -208,6 +208,8 @@ class GithubPrivateRepository extends Component
                 'docker_compose_location' => $this->docker_compose_location,
                 'base_directory' => $this->base_directory,
                 'publish_directory' => $this->publish_directory,
+                'build_pack' => $this->build_pack,
+                'port' => $this->port,
             ], [
                 'selected_repository_owner' => 'required|string|regex:/^[a-zA-Z0-9\-_]+$/',
                 'selected_repository_repo' => 'required|string|regex:/^[a-zA-Z0-9\-_\.]+$/',
@@ -215,6 +217,7 @@ class GithubPrivateRepository extends Component
                 'docker_compose_location' => ValidationPatterns::filePathRules(),
                 'base_directory' => ValidationPatterns::directoryPathRules(),
                 'publish_directory' => ValidationPatterns::directoryPathRules(),
+                ...ValidationPatterns::newGitApplicationRules(),
             ]);
 
             if ($validator->fails()) {

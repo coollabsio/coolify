@@ -224,7 +224,7 @@ class ServersController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid(request()->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (is_null($server)) {
             return response()->json(['message' => 'Server not found.'], 404);
         }
@@ -306,10 +306,11 @@ class ServersController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid(request()->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (is_null($server)) {
             return response()->json(['message' => 'Server not found.'], 404);
         }
+        // Preserve the resource type order and stabilize imported IDs within each type.
         $server['resources'] = $server->definedResources()->map(function ($resource) {
             $payload = [
                 'id' => $resource->id,
@@ -322,7 +323,7 @@ class ServersController extends Controller
             $payload['status'] = $resource->status;
 
             return $payload;
-        });
+        })->groupBy('type')->flatMap(fn ($items) => $items->sortBy('id')->values());
         $server = $this->removeSensitiveData($server);
 
         return response()->json(serializeApiResponse(data_get($server, 'resources')));
@@ -822,7 +823,7 @@ class ServersController extends Controller
                 'errors' => $errors,
             ], 422);
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
         }
@@ -1044,10 +1045,10 @@ class ServersController extends Controller
             return invalidTokenResponse();
         }
 
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'Uuid is required.'], 422);
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
 
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
@@ -1227,10 +1228,10 @@ class ServersController extends Controller
             return invalidTokenResponse();
         }
 
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'Uuid is required.'], 422);
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
 
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
@@ -1344,7 +1345,7 @@ class ServersController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
         }
@@ -1397,6 +1398,98 @@ class ServersController extends Controller
             'message' => 'Host key reset.',
             'ssh_host_key_fingerprints' => ServerSetting::sshHostKeyFingerprints($sshHostKey),
         ]);
+    }
+
+    #[OA\Post(
+        summary: 'Restore previous IP',
+        description: 'Put back the IP address that Coolify replaced with a placeholder because the server stayed unreachable, then start a validation. Fails when the IP is not a placeholder, when there is no previous IP, or when another server uses the previous IP and SSH port.',
+        path: '/servers/{uuid}/previous-ip/restore',
+        operationId: 'restore-server-previous-ip-by-uuid',
+        security: [
+            ['bearerAuth' => []],
+        ],
+        tags: ['Servers'],
+        parameters: [
+            new OA\Parameter(name: 'uuid', in: 'path', required: true, description: 'Server UUID', schema: new OA\Schema(type: 'string')),
+        ],
+        responses: [
+            new OA\Response(
+                response: 200,
+                description: 'Previous IP restored and validation started.',
+                content: [
+                    new OA\MediaType(
+                        mediaType: 'application/json',
+                        schema: new OA\Schema(
+                            type: 'object',
+                            properties: [
+                                'message' => ['type' => 'string', 'example' => 'Previous IP address restored. Validation started.'],
+                            ]
+                        )
+                    ),
+                ]),
+            new OA\Response(
+                response: 401,
+                ref: '#/components/responses/401',
+            ),
+            new OA\Response(
+                response: 403,
+                description: 'Only team admins and owners can restore the previous IP.',
+            ),
+            new OA\Response(
+                response: 400,
+                ref: '#/components/responses/400',
+            ),
+            new OA\Response(
+                response: 404,
+                ref: '#/components/responses/404',
+            ),
+            new OA\Response(
+                response: 422,
+                description: 'The previous IP cannot be restored.',
+                content: [
+                    new OA\MediaType(
+                        mediaType: 'application/json',
+                        schema: new OA\Schema(
+                            type: 'object',
+                            properties: [
+                                'message' => ['type' => 'string', 'example' => 'The previous IP address cannot be restored. Set the IP address manually.'],
+                            ]
+                        )
+                    ),
+                ]),
+        ]
+    )]
+    public function restore_previous_ip(Request $request): JsonResponse
+    {
+        $teamId = getTeamIdFromToken();
+        if (is_null($teamId)) {
+            return invalidTokenResponse();
+        }
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
+        if (! $server) {
+            return response()->json(['message' => 'Server not found.'], 404);
+        }
+        $this->authorize('update', $server);
+
+        $previousIp = $server->restorablePreviousIp();
+        if ($previousIp !== null) {
+            // Checked before the write, so a refused validation does not leave a restored IP that nobody checked.
+            ModelsServer::throttleValidation($teamId, $previousIp);
+        }
+        if (! $server->restorePreviousIp()) {
+            return response()->json([
+                'message' => 'The previous IP address cannot be restored. Set the IP address manually.',
+            ], 422);
+        }
+        ValidateServer::dispatch($server);
+
+        auditLog('api.server.previous_ip_restored', [
+            'team_id' => $teamId,
+            'server_uuid' => $server->uuid,
+            'server_name' => $server->name,
+        ]);
+
+        return response()->json(['message' => 'Previous IP address restored. Validation started.']);
     }
 
     /**

@@ -2,8 +2,7 @@
     // livewire/project/application/domains.blade.php (Sections\DomainsSection): the domains of an application, their
     // redirects, DNS checks, and DNS records. The endpoints run the domain actions (app/Actions/Domains) that the
     // Livewire component runs; the browser keeps the form and dialog state and sends confirmations as flags.
-    import { page } from '@inertiajs/svelte';
-    import { onDestroy, tick, untrack } from 'svelte';
+    import { tick } from 'svelte';
     import DomainConflictModal from '@/components/shared/DomainConflictModal.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
@@ -14,26 +13,16 @@
     import ModalInput from '@/components/ui/ModalInput.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
-    import { sectionRequest, type SectionResource } from '../section';
+    import type { SectionResource } from '../section';
     import { DomainsClient } from './domains/client.svelte';
     import DnsDialogs from './domains/DnsDialogs.svelte';
     import DnsMenu from './domains/DnsMenu.svelte';
+    import IngressOptions from './domains/IngressOptions.svelte';
     import Dialog from './domains/Dialog.svelte';
     import DomainRow from './domains/DomainRow.svelte';
-    import { emptyParts, partsForServer, partsUrl, serviceRedirectWireKey, type DomainsSectionProps, type DomainRow as Row } from './domains/types';
-    import { getEcho } from '@/lib/echo';
+    import { emptyParts, partsForServer, partsUrl, serviceRedirectWireKey, type DomainAnswer, type DomainRow as Row, type DomainSaveAnswer, type DomainsSectionProps } from './domains/types';
 
     let { sectionProps }: { resource: SectionResource; sectionProps: DomainsSectionProps } = $props();
-
-    // svelte-ignore state_referenced_locally
-    let view = $state(sectionProps.view);
-
-    $effect.pre(() => {
-        const next = sectionProps;
-        untrack(() => {
-            view = next.view;
-        });
-    });
 
     let domainSearch = $state('');
 
@@ -65,14 +54,15 @@
     let unrecognizedPort = $state<number | null>(null);
 
     const client = new DomainsClient(
-        () => sectionProps.urls,
+        () => sectionProps,
         () => [partsUrl(addParts), editOpen ? partsUrl(edit.parts) : ''].filter(Boolean),
+        applySave,
     );
+    const view = $derived(client.view);
     const busy = $derived(client.busy);
 
     const canUpdate = $derived(view.canUpdate);
     const hasRows = $derived(view.rows.length > 0);
-    const hasDnsChecksInProgress = $derived(view.rows.some((row) => row.dnsStatus === 'checking'));
     const hasHttpsDomains = $derived(view.rows.some((row) => row.url.toLowerCase().startsWith('https://')));
 
     const matchesDomainSearch = (value: string): boolean =>
@@ -95,10 +85,7 @@
         return order.map((name) => ({ name, rows: grouped.get(name) ?? [] }));
     });
 
-    type SaveAnswer = { portWarning?: number | null };
-
-    /** The parts of a save answer that only this section has: field errors, closed dialogs, the port dialog. */
-    function applySave(answer: (SaveAnswer & { errors: Record<string, string>; events: string[] }) | null): void {
+    function applySave(answer: (DomainAnswer & DomainSaveAnswer) | null): void {
         if (!answer) {
             return;
         }
@@ -117,39 +104,18 @@
         }
     }
 
-    const addData = (): Record<string, unknown> => ({ parts: partsForServer(addParts), partsChanged: addPartsChanged, service: addService });
-
     async function addDomain(): Promise<void> {
-        applySave(await client.save<SaveAnswer>('addDomain', sectionProps.urls.add, addData()));
+        await client.save('addDomain', sectionProps.urls.add, { parts: partsForServer(addParts), partsChanged: addPartsChanged, service: addService });
     }
 
     async function generateDomain(): Promise<void> {
         applySave(await client.send('generateDomain', sectionProps.urls.generate, { service: addService }));
     }
 
-    async function updateDomain(): Promise<void> {
-        applySave(await client.save<SaveAnswer>('updateDomain', sectionProps.urls.update, {
-            domainKey: edit.domainKey,
-            parts: partsForServer(edit.parts),
-            partsChanged: edit.partsChanged,
-            indexing: edit.indexing,
-            redirect: edit.redirect,
-            originalRedirect: edit.originalRedirect,
-            wasRegenerated: edit.wasRegenerated,
-            generatedHost: edit.generatedHost,
-        }));
-    }
+    const updateDomain = (): Promise<void> => client.update(edit);
 
     async function regenerateHost(): Promise<void> {
-        const answer = await client.send<{ generatedHost: string | null; host: string | null }>('regenerateEditingDomain', sectionProps.urls.regenerate, {
-            domainKey: edit.domainKey,
-            host: String(edit.parts.host ?? ''),
-        });
-        if (answer?.generatedHost) {
-            edit.generatedHost = answer.generatedHost;
-            edit.parts = { ...edit.parts, host: answer.host ?? answer.generatedHost };
-            edit.partsChanged = true;
-            edit.wasRegenerated = true;
+        if (await client.regenerateHost(edit)) {
             editError = undefined;
         }
     }
@@ -174,76 +140,12 @@
         setTimeout(() => document.getElementById('editingDomainParts-host')?.focus?.(), 20);
     }
 
-    const checkDns = (row: Row | null): Promise<unknown> =>
-        client.send(row ? `checkDomainDns-${row.domainKey}` : 'checkAllDns', sectionProps.urls.checkDns, { domainKey: row?.domainKey ?? null });
-
     const setting = (name: 'isForceHttpsEnabled' | 'isPermanentRedirectEnabled', enabled: boolean): Promise<unknown> =>
         client.send(name, sectionProps.urls.setting, { setting: name, enabled });
 
-    // wire:poll.2000ms="pollDnsChecks" while a DNS check runs.
-    let polling = false;
-    $effect(() => {
-        if (!hasDnsChecksInProgress) {
-            return;
-        }
-        const timer = setInterval(() => {
-            // One poll at a time, and none while an action runs.
-            if (client.busy !== null || polling) {
-                return;
-            }
-            polling = true;
-            const checking = view.rows.filter((row) => row.dnsStatus === 'checking').map((row) => row.domainKey);
-            void client.enqueue(async () => {
-                try {
-                    const result = await sectionRequest<{ rows: Row[] }>(sectionProps.urls.poll, { checking }, { reload: [] });
-                    if (result.ok && result.body?.rows) {
-                        view.rows = result.body.rows;
-                    }
-                } finally {
-                    polling = false;
-                }
-            });
-        }, 2000);
-
-        return () => clearInterval(timer);
-    });
-
-    // Livewire DnsRecordConfigurationFinished listener (echo-private:team.{id}): the browser passes the payload on.
-    // Members without update access also receive the event and ignore it, as dnsRecordConfigurationFinished() does.
-    const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
-    const echo = getEcho();
-    if (teamId !== undefined && echo) {
-        const channel = echo.private(`team.${teamId}`);
-        const listener = (event: unknown): void => {
-            if (canUpdate) {
-                void client.dnsRecordConfigurationFinished(event);
-            }
-        };
-        channel.listen('DnsRecordConfigurationFinished', listener);
-        onDestroy(() => channel.stopListening('DnsRecordConfigurationFinished', listener));
-    }
-
-    // Proceed sends the save again with `force`; Cancel and Escape forget it (updatedShowDomainConflictModal).
-    let confirmingConflict = false;
-    $effect(() => {
-        if (client.conflictOpen) {
-            return;
-        }
-        untrack(() => {
-            if (confirmingConflict) {
-                confirmingConflict = false;
-                client.conflicts = [];
-                void client.confirm<SaveAnswer>({ force: true }).then(applySave);
-            } else if (client.conflicts.length > 0) {
-                client.conflicts = [];
-                client.cancel();
-            }
-        });
-    });
-
     function confirmPort(): void {
         unrecognizedPort = null;
-        void client.confirm<SaveAnswer>({ forcePort: true }).then(applySave);
+        void client.confirm({ forcePort: true });
     }
 
     function cancelPort(): void {
@@ -261,9 +163,9 @@
         {#if matchesDomainSearch(`${item.service ?? ''} ${item.url}`)}
             <DomainRow row={item} {canUpdate} labelsAreWritable={view.labelsAreWritable}
                 checking={busy === `checkDomainDns-${item.domainKey}` || busy === 'checkAllDns'}
-                oncheck={() => checkDns(item)}
+                oncheck={() => client.checkDns(item.domainKey)}
                 onedit={() => openEdit(item)}
-                onremove={async (payload) => { await client.send('removeDomainByKey', sectionProps.urls.remove, { domainKey: item.domainKey, selectedActions: payload.selectedActions }); return true; }}
+                onremove={(payload) => client.remove(item.domainKey, payload.selectedActions)}
                 onopendnsrecords={() => (client.recordsOpen = true)} />
         {/if}
     {/snippet}
@@ -307,7 +209,7 @@
                     <div class="relative shrink-0">
                         <DnsMenu showCheckAllDns={hasRows} domainConnectAvailable={view.domainConnectAvailable}
                             checking={busy === 'checkAllDns' || (busy ?? '').startsWith('checkDomainDns')}
-                            oncheckall={() => checkDns(null)} oncloudflare={() => client.openCloudflare()}
+                            oncheckall={() => client.checkDns(null)} oncloudflare={() => client.openCloudflare()}
                             onmanual={() => client.openManualDnsRecords()} />
                     </div>
                     {#if !view.labelsAreWritable && (!view.isCompose || view.composeServices.length > 0)}
@@ -380,11 +282,10 @@
                         </section>
                     {/if}
                 {/each}
-                {#if domainSearch.trim() && !composeGroups.some((group) => matchesDomainSearch(`${group.name} ${group.rows.map((item) => item.url).join(' ')}`))}
-                    <div class="px-4 py-8">
-                        <Empty size="sm" title="No domains found" description="No service or domain matches your search." iconName="search" />
-                    </div>
-                {/if}
+                <!-- Always in the DOM, like x-show: the last group keeps its bottom border. -->
+                <div class="px-4 py-8" style:display={domainSearch.trim() && !composeGroups.some((group) => matchesDomainSearch(`${group.name} ${group.rows.map((item) => item.url).join(' ')}`)) ? null : 'none'}>
+                    <Empty size="sm" title="No domains found" description="No service or domain matches your search." iconName="search" />
+                </div>
             </div>
         {:else}
             <div class="data-table w-full">
@@ -419,6 +320,12 @@
         </SettingsSection>
     {/if}
 
+    {#if sectionProps.ingress}
+        <IngressOptions ingress={sectionProps.ingress} labelsUrl={sectionProps.labelsUrl} />
+    {/if}
+
+    <!-- The dialog wrapper of the Blade view: an empty last row of the column, with its gap. -->
+    <div class="relative h-auto w-auto"></div>
     <!-- One dialog for address edits and automatically saved domain settings. -->
     <Dialog open={editOpen} title="Domain settings" onclose={() => (editOpen = false)}
         class="flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden lg:w-auto lg:min-w-2xl lg:max-w-4xl">
@@ -464,7 +371,7 @@
         </div>
     </Dialog>
 
-    <DomainConflictModal conflicts={client.conflicts} bind:open={client.conflictOpen} onconfirm={() => (confirmingConflict = true)} />
+    <DomainConflictModal conflicts={client.conflicts} bind:open={client.conflictOpen} onconfirm={client.proceed} />
 
     <Dialog open={unrecognizedPort !== null} title="Use a different port?" centered headerClass=""
         class="w-full lg:min-w-[36rem] lg:max-w-2xl" onclose={cancelPort}>

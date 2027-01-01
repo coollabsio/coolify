@@ -30,7 +30,7 @@ class AddEnvironmentVariable
             return ['error', 'Environment variable already exists.'];
         }
 
-        $maxOrder = $resource->environment_variables()->max('order') ?? 0;
+        $maxOrder = (($data['is_preview'] ?? false) ? $resource->environment_variables_preview() : $resource->environment_variables())->max('order') ?? 0;
 
         $environment = new EnvironmentVariable;
         $environment->key = $data['key'];

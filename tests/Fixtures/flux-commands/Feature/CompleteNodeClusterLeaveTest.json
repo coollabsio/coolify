@@ -1,0 +1,31 @@
+{
+    "source": "tests/Feature/CompleteNodeClusterLeaveTest.php",
+    "recordings": [
+        {
+            "tests": [
+                "it sends the deferred leave and clears the pending leave",
+                "it keeps the pending leave for a retry when Flux fails",
+                "it keeps the pending leave when Flux reports an incomplete cleanup with ('wireguard_removed')",
+                "it keeps the pending leave when Flux reports an incomplete cleanup with ('firewall_removed')",
+                "it keeps the pending leave when Flux reports an incomplete cleanup with ('discovery_removed')",
+                "it keeps the pending leave when Flux reports an incomplete cleanup with ('resolver_reverted')",
+                "it keeps the pending leave when the result belongs to another command"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.cluster.leave",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "interface": "coolify0",
+                        "owner_node_ip": "10.240.0.9",
+                        "workload_cidrs": [
+                            "100.64.0.0/24"
+                        ]
+                    }
+                }
+            ]
+        }
+    ]
+}

@@ -1,0 +1,33 @@
+{
+    "source": "tests/Feature/ScheduledNodeInventoryTest.php",
+    "recordings": [
+        {
+            "tests": [
+                "it refreshes resource information for one Node"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/system.info",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it refreshes the complete container inventory for one Node"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        }
+    ]
+}

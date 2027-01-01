@@ -6,7 +6,7 @@
     import type { HTMLAnchorAttributes } from 'svelte/elements';
     import { visit } from '@/lib/shell.svelte';
 
-    let { href, navigate = true, children, ...rest }: HTMLAnchorAttributes & { href: string; navigate?: boolean; children?: Snippet } = $props();
+    let { href, navigate = true, children, ...rest }: HTMLAnchorAttributes & { href: string | null; navigate?: boolean; children?: Snippet } = $props();
 </script>
 
 <a {href} use:visit={navigate} {...rest}>{@render children?.()}</a>

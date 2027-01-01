@@ -4,6 +4,7 @@ namespace App\Actions\ScheduledTask;
 
 use App\Jobs\ScheduledTaskJob;
 use App\Models\Application;
+use App\Models\NodeWorkload;
 use App\Models\ScheduledTask;
 use App\Models\Service;
 use Lorisleiva\Actions\Concerns\AsAction;
@@ -17,7 +18,7 @@ class ExecuteScheduledTask
 {
     use AsAction;
 
-    public function handle(Application|Service $resource, ScheduledTask $task): void
+    public function handle(Application|Service|NodeWorkload $resource, ScheduledTask $task): void
     {
         ScheduledTaskJob::dispatch($task);
         auditLog('ui.scheduled_task.executed', [

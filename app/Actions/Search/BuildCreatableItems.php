@@ -3,7 +3,9 @@
 namespace App\Actions\Search;
 
 use App\Models\GithubApp;
+use App\Models\Node;
 use App\Models\User;
+use App\Services\Access\AccessResolver;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
@@ -45,6 +47,17 @@ class BuildCreatableItems
                 'type' => 'server',
                 'category' => 'Quick Actions',
                 'component' => 'server.create',
+            ]);
+        }
+
+        if (nodesEnabled() && $user->can('create', Node::class) && app(AccessResolver::class)->coversWholeTeam($user, $user->currentTeam()->id)) {
+            $items->push([
+                'name' => 'Cluster Server',
+                'description' => 'Add a server to a cluster to run cluster applications',
+                'quickcommand' => '(type: new cluster server)',
+                'type' => 'cluster-server',
+                'category' => 'Quick Actions',
+                'route' => 'node.onboarding',
             ]);
         }
 

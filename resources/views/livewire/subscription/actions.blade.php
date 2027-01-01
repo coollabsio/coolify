@@ -3,15 +3,26 @@
     get current() { return $wire.server_limits; },
     activeServers: {{ currentTeam()->managedServers()->count() }},
     preview: @js($pricePreview),
+    previewError: null,
     loading: false,
     showModal: false,
     async fetchPreview() {
         if (this.qty < 2 || this.qty > 100 || this.qty === this.current) { return; }
+        const quantity = this.qty;
         this.loading = true;
         this.preview = null;
-        await $wire.loadPricePreview(this.qty);
-        this.preview = $wire.pricePreview;
-        this.loading = false;
+        this.previewError = null;
+        try {
+            const error = await window.callLivewire($wire, 'loadPricePreview', quantity);
+            if (this.qty === quantity) {
+                this.preview = $wire.pricePreview;
+                this.previewError = error;
+            }
+        } catch {
+            this.previewError = 'Could not load price preview. Refresh the page and try again.';
+        } finally {
+            this.loading = false;
+        }
     },
     fmt(cents) {
         if (!this.preview) return '';
@@ -28,6 +39,7 @@
         this.showModal = false;
         this.qty = this.current;
         this.preview = null;
+        this.previewError = null;
     }
 }" @success.window="preview = null; showModal = false; qty = $wire.server_limits"
     @keydown.escape.window="if (showModal) { closeAdjust(); }">
@@ -119,8 +131,8 @@
                                     <div class="flex items-center gap-3">
                                         <input id="{{ $this->getId() }}-paid-servers" type="number" min="{{ $minServerLimit }}" max="{{ $maxServerLimit }}" step="1"
                                             x-model.number="qty"
-                                            @input="preview = null"
-                                            @change="qty = Math.min({{ $maxServerLimit }}, Math.max({{ $minServerLimit }}, qty || {{ $minServerLimit }}))"
+                                            @input="preview = null; previewError = null"
+                                            @change="qty = Math.min({{ $maxServerLimit }}, Math.max({{ $minServerLimit }}, Math.trunc(qty) || {{ $minServerLimit }}))"
                                             class="h-8! w-24 rounded-lg! border-neutral-200! bg-white! px-2! py-0! text-center! text-[13px]! font-semibold! shadow-none! focus:ring-0! dark:border-white/[0.08]! dark:bg-white/[0.04]! dark:text-fg!">
                                         <x-forms.button
                                             isHighlighted
@@ -135,6 +147,12 @@
                                 <div x-show="loading" x-cloak>
                                     <x-loading text="Loading price preview..." />
                                 </div>
+
+                                {{-- Error --}}
+                                <p x-show="!loading && previewError" x-cloak role="alert" class="text-sm text-error">
+                                    <span x-text="previewError"></span>
+                                    If this happens again, please <a href="{{ config('constants.urls.contact') }}" target="_blank" class="underline">contact us</a>.
+                                </p>
 
                                 {{-- Price Preview --}}
                                 <div class="space-y-4" x-show="!loading && hasPreview" x-cloak>

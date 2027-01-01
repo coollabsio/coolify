@@ -15,14 +15,16 @@
     // livewire/server/docker-cleanup-executions.blade.php (Livewire\Server\DockerCleanupExecutions): the list reloads
     // every 5 seconds and on DockerCleanupDone; an opened execution that runs reloads every second.
     import { keepSvelteUi } from '@/lib/shell.svelte';
-    import { page } from '@inertiajs/svelte';
     import { untrack } from 'svelte';
     import Button from '@/components/ui/Button.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import Loading from '@/components/ui/Loading.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import { livePoll } from '@/lib/livePoll';
-    import { listenTeamEvent, requestJson } from '../api';
+    import { onPropReload } from '@/lib/propReload';
+    import { listenTeamEvent } from '../api';
+    import { requestJson } from '@/lib/http';
+    import { currentTeamId } from '@/lib/realtime';
 
     type SelectedExecution = { id: number; status: string; message: string; cleanupLog: { command: string; output: string }[] };
 
@@ -40,12 +42,9 @@
     let loadingKey = $state<number | null>(null);
     let currentPage = $state(1);
 
-    $effect.pre(() => {
-        const next = initialExecutions;
-        untrack(() => (executions = next));
-    });
+    onPropReload('executions', () => (executions = initialExecutions));
 
-    const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
+    const teamId = $derived(currentTeamId());
     const pollingActive = $derived(selected !== null && selected.status === 'running');
     const lines = $derived(selected === null ? [] : selected.message === '' ? ['Waiting for execution output...'] : selected.message.split('\n'));
     const shownLines = $derived(lines.slice(0, currentPage * LOGS_PER_PAGE));
@@ -55,6 +54,7 @@
         const body = await requestJson<{ executions: DockerCleanupExecutionRow[]; selected: SelectedExecution | null }>(urls.executions, {
             method: 'POST',
             data: key === null ? {} : { selected: key },
+            quiet: true,
         });
         if (!body) {
             return;
@@ -99,11 +99,9 @@
 
     // isPollingActive: the opened execution runs.
     $effect(() => {
-        if (!pollingActive) {
-            return;
+        if (pollingActive) {
+            return livePoll({ refresh: () => refresh(), interval: 1000, keepPolling: () => true });
         }
-        const timer = setInterval(() => refresh(), 1000);
-        return () => clearInterval(timer);
     });
 </script>
 

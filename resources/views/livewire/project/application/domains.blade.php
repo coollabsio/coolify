@@ -4,6 +4,7 @@
     $composeDomainGroups = collect($domainRows)
         ->groupBy(fn ($row) => $row['service'] ?? '__unknown')
         ->filter(fn ($rows) => $rows->contains(fn ($row) => ! ($row['is_suggested'] ?? false)));
+    $hasConfiguredDomains = collect($domainRows)->contains(fn ($row) => ! ($row['is_suggested'] ?? false));
     $hasHttpsDomains = collect($domainRows)->contains(
         fn ($row) => ! ($row['is_suggested'] ?? false) && str_starts_with(strtolower($row['url']), 'https://')
     );
@@ -260,6 +261,11 @@
                     ]" :disabled="! auth()->user()->can('update', $application)" />
             </div>
         </x-application.settings-section>
+    @endif
+
+    @if ($hasConfiguredDomains)
+        <livewire:project.application.ingress-options :application="$application"
+            :key="'application-ingress-options-'.$application->id" />
     @endif
 
     {{-- One dialog for address edits and automatically saved domain settings. --}}

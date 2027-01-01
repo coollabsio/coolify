@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 
 /**
- * One section of the configuration pages of applications, databases, and services in the Svelte UI: the part of
+ * One section of the configuration pages of applications, databases, services, and cluster resources in the Svelte UI: the part of
  * livewire/project/{application,database,service}/configuration.blade.php that one route name renders (for example
  * `project.application.tags` renders `livewire:project.shared.tags`).
  *
@@ -40,6 +40,34 @@ use Illuminate\Http\Request;
  * - The layout (heading status) reloads with the prop `layout`; a section that changes it (for example a domain change)
  *   reloads ['sectionProps', 'layout'].
  *
+ * Cluster types: 'cluster-application' (NodeWorkload: an application, a database, or a service of a stack) and
+ * 'cluster-stack' (NodeStack)
+ * - Everything above applies. The frame (ClusterResourceLayout, components/resource/ClusterResourceLayout.svelte) is the
+ *   part of livewire/project/{cluster-application,cluster-stack}/show.blade.php around the @if of the section: heading,
+ *   actions, sidebars, and the callouts above the section. A section renders only what its @if branch renders. The URLs
+ *   exist already in routes/web.php (Route::ui): a page switches from Livewire to Svelte as soon as a class names its
+ *   route. ClusterResourceLayout::abortUnlessPageExists() has the 404 rules of the Livewire mount().
+ * - Add a section: Sections/Cluster<Name>Section.php with routeNames() ['project.cluster-application.<page>'] and
+ *   component() 'Cluster<Name>', and sections/Cluster<Name>.svelte. If the Livewire page embeds a component that the v4
+ *   pages embed too, add the cluster route name to the section class of that component instead (TagsSection,
+ *   WebhooksSection), and branch on the model only where the Livewire component does.
+ * - Share a section between both types: name the routes of both in routeNames(). ResourceSections::routes($type) calls
+ *   routes() for a cluster type only when routeNames() has a page of that type, so use "project.{$type}.…" as the
+ *   route name, never a fixed type. The parameters are workload_uuid and stack_uuid; build URLs with
+ *   route("project.{$type}.…", $request->route()->parameters()) as TagsSection does.
+ * - The General page of an application and of a database have one route name: use 'project.cluster-application.show' for
+ *   the application, and 'project.cluster-application.show@database' (ResourceSections::DATABASE_SUFFIX) for the database.
+ * - Poll: return 'pollInterval' => <milliseconds> in props(), with the interval of the wire:poll in show.blade.php or
+ *   in the partial, and null while the Livewire page does not poll (for example 2000 while a deployment runs, else
+ *   null). pages/Resource/Configuration.svelte then calls props() again with that interval while the tab is visible
+ *   (ResourceLayoutController::section(), outside the project prefix, so it does not switch the session team) and
+ *   replaces `sectionProps` only when they changed. The status in the heading refreshes with it, and every 10 s without
+ *   it. Rules for a polled section: read the query and the route parameters from $request, not from request() (the
+ *   poll has another URL); return no value that changes on each call, for example a relative time (send the timestamp
+ *   text of Livewire, or format it in the browser); keep unsaved form edits in the component when new props arrive.
+ *   The cluster types only: a section of a v4 resource with 'pollInterval' does not poll.
+ * - Compare with scripts/ui-parity: the prefixes capp-, cdb-, and cstack- in e2e/visual/cluster-routes.ts.
+ *
  * Secrets: props() must not return values that the Livewire section hides from this user (same redaction rules).
  */
 interface ResourceSection
@@ -57,8 +85,8 @@ interface ResourceSection
     public static function component(): string;
 
     /**
-     * The props of the section component (`sectionProps`). $resource is the Application, Service, or standalone database
-     * of the page, with environment.project loaded. Check per-field abilities here (Gate::allows('update', $resource)).
+     * The props of the section component (`sectionProps`). $resource is the Application, Service, standalone
+     * database, NodeWorkload, or NodeStack of the page, with environment.project loaded. Check per-field abilities here (Gate::allows('update', $resource)).
      *
      * @return array<string, mixed>
      */

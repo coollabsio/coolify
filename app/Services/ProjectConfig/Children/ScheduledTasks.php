@@ -32,7 +32,7 @@ class ScheduledTasks implements ChildRecords
             Field::state('consecutive_failures', 'Runtime failure counter.'),
             Field::state('failing_since', 'Runtime failure counter.'),
             Field::state('disabled_reason', 'Runtime failure counter.'),
-        ], ['scheduled_tasks' => ['application_id', 'service_id']]);
+        ], ['scheduled_tasks' => ['application_id', 'service_id', 'node_workload_id']]);
     }
 
     public function read(Model $owner): ?array

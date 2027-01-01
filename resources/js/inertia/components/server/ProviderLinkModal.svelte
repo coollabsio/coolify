@@ -7,7 +7,8 @@
     import ModalInput from '@/components/ui/ModalInput.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
-    import { requestJson, showToasts, type ServerToast } from './api';
+    import { requestJson } from '@/lib/http';
+    import { showToasts, type ServerToast } from '@/lib/toast';
     import type { LinkableProvider } from './types';
 
     type Match = { name: string; id: number | string | null; status: string | null };

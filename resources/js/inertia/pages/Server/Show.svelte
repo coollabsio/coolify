@@ -19,6 +19,7 @@
         isLocalhost: boolean;
         isFunctional: boolean;
         isTransferredAway: boolean;
+        canRestoreIp: boolean;
         canBeValidated: boolean;
         teamId: number;
         forceDisabledCloud: boolean;
@@ -47,7 +48,9 @@
     import TransferFinish from '@/components/server/TransferFinish.svelte';
     import ValidateAndInstall from '@/components/server/ValidateAndInstall.svelte';
     import HtmlSegments, { type HtmlSegment } from '@/components/ui/HtmlSegments.svelte';
-    import { listenTeamEvent, requestJson, showToasts, type ServerToast } from '@/components/server/api';
+    import { listenTeamEvent } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
+    import { showToasts, type ServerToast } from '@/lib/toast';
     import type { LinkableProvider, ServerLayoutData } from '@/components/server/types';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
@@ -60,6 +63,8 @@
     import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { clickOutside, visit } from '@/lib/shell.svelte';
+    import { formState } from '@/lib/formState.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     type Urls = {
         save: string;
@@ -110,11 +115,7 @@
     // The props that an action changes on the server (Livewire refreshServerShow). The form keeps what the user typed.
     const reloadProps = ['server', 'serverLayout', 'serverRole', 'isSwarmWorker', 'isValidating', 'linkableProviders', 'transferFinish'];
 
-    // svelte-ignore state_referenced_locally
-    let form = $state<ServerGeneralForm>({ ...serverForm });
-    // The form as the server last saw it (the Livewire snapshot that wire:dirty compares with).
-    // svelte-ignore state_referenced_locally
-    let snapshot = $state<ServerGeneralForm>({ ...serverForm });
+    const { form, isDirty, isFormDirty, load, markSaved } = formState(() => serverForm);
     // svelte-ignore state_referenced_locally
     let role = $state<ListboxValue>(serverRole);
     let pendingRole: string | null = null;
@@ -133,20 +134,14 @@
         if (uuid !== shownServer) {
             shownServer = uuid;
             untrack(() => {
-                form = { ...serverForm };
-                snapshot = { ...serverForm };
+                load();
                 validationOpen = isValidating && server.canBeValidated;
             });
         }
     });
-    $effect.pre(() => {
-        const next = serverRole;
-        untrack(() => (role = next));
-    });
+    onPropReload('serverRole', () => (role = serverRole));
 
     const fields = Object.keys(untrack(() => serverForm)) as (keyof ServerGeneralForm)[];
-    const isDirty = (field: keyof ServerGeneralForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
-    const formDirty = $derived(fields.some(isDirty));
     const timezoneOptions = $derived(timezones.map((timezone) => ({ value: timezone, label: timezone })));
     const roleOptions = [
         { value: 'deployment', label: 'Deployments only', description: 'Runs your resources. Images are built on a build server.' },
@@ -204,16 +199,16 @@
                     (form as Record<string, unknown>)[field] = answer.form[field];
                 }
             }
-            snapshot = { ...answer.form };
+            markSaved(answer.form);
         } else {
-            form = { ...form, ...(answer.reset ?? {}) };
-            snapshot = { ...sent, ...(answer.reset ?? {}) };
+            markSaved(sent);
+            load(answer.reset ?? {});
         }
     }
 
     async function save(): Promise<void> {
         const sent = { ...form };
-        snapshot = sent;
+        markSaved();
         saving = true;
         const answer = await call<SaveAnswer>('save', urls.save, { form: sent });
         saving = false;
@@ -256,18 +251,25 @@
     }
 
     /** Livewire validateServer(): the dialog opens at once, then the checkpoints start. */
-    async function startValidation(): Promise<void> {
+    async function startValidation(restorePreviousIp = false): Promise<void> {
         validationOpen = true;
-        const answer = await call<{ start: boolean; toasts?: ServerToast[] }>('validate', urls.validate);
-        if (answer?.start) {
-            // validateServer() dispatches init with $install (true), so the tries start at 1.
-            validator?.start(1);
+        const answer = await call<{ start: boolean; restoredIp?: string; toasts?: ServerToast[] }>('validate', urls.validate, { restorePreviousIp });
+        if (!answer?.start) {
+            validationOpen = false;
+            return;
         }
+        if (answer.restoredIp) {
+            form.ip = answer.restoredIp;
+            markSaved({ ...serverForm, ip: answer.restoredIp });
+            reload();
+        }
+        // validateServer() dispatches init with $install (true), so the tries start at 1.
+        validator?.start(1);
     }
 
     async function checkLocalhost(): Promise<void> {
         const sent = { ...form };
-        snapshot = sent;
+        markSaved();
         const answer = await call<SaveAnswer>('checkLocalhost', urls.checkLocalhost, { form: sent });
         applySave(answer, sent);
         reload();
@@ -435,6 +437,12 @@
         <Input id="description" label="Description" disabled={!canUpdate || isValidating} bind:value={form.description} dirty={isDirty('description')} />
     </div>
 
+    {#if canUpdate && server.canRestoreIp}
+        <Callout type="warning" title="IP address replaced" class="mt-4">
+            Coolify replaced the address after the server stopped responding. Restore the previous address or enter the current one.
+            <Button type="button" disabled={isValidating || busy === 'validate' || isFormDirty()} onclick={() => startValidation(true)}>Restore previous IP and validate</Button>
+        </Callout>
+    {/if}
     <div class="mt-4 grid gap-4 lg:grid-cols-3">
         <Input id="ip" type="password" label="IP address or domain" helper="Enter a hostname or IP address without http:// or https://." required
             disabled={!canUpdate || isValidating || (!localhost && server.isTransferredAway)} bind:value={form.ip} dirty={isDirty('ip')} />
@@ -471,7 +479,7 @@
 
         {#if server.isLocalhost}
             <form onsubmit={(event) => { event.preventDefault(); save(); }} class="application-settings-form flex flex-col gap-6">
-                <UnsavedBar dirty={formDirty} {saving} onsave={save} />
+                <UnsavedBar dirty={isFormDirty()} {saving} onsave={save} />
                 <SettingsSection id="server-overview-section" title="Server overview"
                     helper="Operating system and hardware details for the server running this Coolify instance.">
                     {#snippet actions()}
@@ -497,7 +505,7 @@
         {:else}
             <form onsubmit={(event) => { event.preventDefault(); save(); }} class="application-settings-form flex flex-col gap-6">
                 <!-- Server role saves separately; keep dirty tracking on explicit-save fields. -->
-                <UnsavedBar dirty={formDirty} {saving} onsave={save} />
+                <UnsavedBar dirty={isFormDirty()} {saving} onsave={save} />
 
                 <SettingsSection id="server-connection-section" title="Connection" helper="Configure how Coolify identifies, reaches, and validates this server.">
                     {#snippet badges()}
@@ -531,7 +539,7 @@
                                         ask={server.isFunctional && !isValidating} {canUpdate} {dockerMinimumVersion}
                                         onclose={() => (validationOpen = false)} onvalidated={reload} />
                                 {/snippet}
-                                <Button type="button" isHighlighted={!server.isFunctional} loading={busy === 'validate'} onclick={startValidation}>
+                                <Button type="button" isHighlighted={!server.isFunctional} loading={busy === 'validate'} onclick={() => startValidation()}>
                                     <Reicon name={server.isFunctional ? 'refresh' : 'alert-circle'} class="size-3.5" />
                                     {server.isFunctional ? 'Revalidate connection' : 'Validate connection'}
                                 </Button>

@@ -53,12 +53,14 @@ final class CheckProviders
      * The "Needs attention" list of the Overview tab: the urgent items of every provider the user can see, most urgent
      * first, red badges before yellow ones at the same urgency.
      *
+     * @param  ?Collection<int, AttentionItem>  $extra  Items that no provider has, ranked with the others.
      * @return Collection<int, AttentionItem>
      */
-    public function urgent(User $user, Team $team, int $limit): Collection
+    public function urgent(User $user, Team $team, int $limit, ?Collection $extra = null): Collection
     {
         return $this->visible($user, $team)
             ->flatMap(fn (CheckProvider $provider): Collection => $this->attention($provider, $team))
+            ->concat($extra ?? [])
             ->sort(fn (AttentionItem $a, AttentionItem $b): int => ($a->urgency <=> $b->urgency)
                 ?: (self::badgeRank($a) <=> self::badgeRank($b))
                 ?: strnatcasecmp($a->title, $b->title))

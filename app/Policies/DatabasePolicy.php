@@ -25,7 +25,7 @@ class DatabasePolicy
     public function view(User $user, $database): bool
     {
         if ($this->isInstanceDatabase($database)) {
-            return $user->teams->contains('id', 0);
+            return app(AccessResolver::class)->allowsTeamWide($user, AccessLevel::Read, 0);
         }
 
         return $user->canAccess(AccessLevel::Read, $database);

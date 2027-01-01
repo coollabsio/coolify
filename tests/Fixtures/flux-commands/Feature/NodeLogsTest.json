@@ -1,0 +1,73 @@
+{
+    "source": "tests/Feature/NodeLogsTest.php",
+    "recordings": [
+        {
+            "tests": [
+                "it reads Sentinel logs through Flux"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/logs.read",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "source": "sentinel",
+                        "limit": 150
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it falls back to the journal over SSH when Flux cannot serve the request with dataset \"node not connected\"",
+                "it falls back to the journal over SSH when Flux cannot serve the request with dataset \"command not supported\"",
+                "it falls back to the journal over SSH when Flux cannot serve the request with dataset \"flux unreachable\""
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/logs.read",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "source": "corrosion",
+                        "limit": 200
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it reports Flux failures and invalid responses without a silent SSH fallback with dataset \"server error\"",
+                "it reports Flux failures and invalid responses without a silent SSH fallback with dataset \"invalid level\"",
+                "it reports Flux failures and invalid responses without a silent SSH fallback with dataset \"wrong source\""
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/logs.read",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "source": "sentinel",
+                        "limit": 200
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it marks SSH results as truncated when the journal returned the full limit"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/logs.read",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "source": "sentinel",
+                        "limit": 2
+                    }
+                }
+            ]
+        }
+    ]
+}

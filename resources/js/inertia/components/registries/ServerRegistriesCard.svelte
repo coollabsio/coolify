@@ -2,7 +2,7 @@
     // livewire/server/docker-registries/server-registries.blade.php (Livewire\Server\DockerRegistries\ServerRegistries,
     // lazy): the registry logins of one server. The rows load after the page (the Livewire placeholder shows meanwhile)
     // from DockerRegistriesController::rows(), which reads the Docker config over SSH.
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import AppLink from '@/components/ui/AppLink.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import ModalInput from '@/components/ui/ModalInput.svelte';
@@ -12,13 +12,12 @@
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import RowAction from '@/components/ui/table/RowAction.svelte';
     import RowActions from '@/components/ui/table/RowActions.svelte';
-    import { toast, type ToastType } from '@/lib/toast';
+    import { toast, showToast, type FlashToast } from '@/lib/toast';
     import LoginForm from './LoginForm.svelte';
     import { REGISTRY_LOGINS_CHANGED, type RegistryProvider, type RegistryRow, type RegistryServer, type RegistryUser } from './types';
 
     let { server, providers }: { server: RegistryServer; providers: RegistryProvider[] } = $props();
 
-    type JsonToast = { type: ToastType; title: string; description?: string };
 
     let loaded = $state(false);
     let loading = $state(false);
@@ -59,15 +58,9 @@
         return () => window.removeEventListener(REGISTRY_LOGINS_CHANGED, refresh);
     });
 
-    function showToast(item: JsonToast | undefined): void {
-        if (item) {
-            toast(item.type, item.title, item.description ?? '');
-        }
-    }
-
     async function testLogin(registry: string): Promise<void> {
         testing = true;
-        const body = await requestJson<{ registry: string; check: { ok: boolean; message: string } | null; toast?: JsonToast }>(server.urls.test, {
+        const body = await requestJson<{ registry: string; check: { ok: boolean; message: string } | null; toast?: FlashToast }>(server.urls.test, {
             method: 'POST',
             data: { registry },
         });
@@ -79,7 +72,7 @@
     }
 
     async function logout(registry: string): Promise<true> {
-        const body = await requestJson<{ toast?: JsonToast }>(server.urls.logout, { method: 'POST', data: { registry } });
+        const body = await requestJson<{ toast?: FlashToast }>(server.urls.logout, { method: 'POST', data: { registry } });
         showToast(body?.toast);
         if (body?.toast?.type === 'success') {
             await loadRegistries();

@@ -1,5 +1,6 @@
 import type { DomainConflict } from '@/components/shared/DomainConflictModal.svelte';
 import type { DomainParts } from '@/components/ui/DomainInput.svelte';
+import type { StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
 
 /** The values of a domain row that both Domains tables show. */
 export type BaseDomainRow = {
@@ -89,6 +90,8 @@ export type DomainsView = DnsView & {
 
 export type DomainsSectionProps = {
     view: DomainsView;
+    /** The Ingress options card: only an application with a domain has it. */
+    ingress?: import('./IngressOptions.svelte').IngressOptionsProps | null;
     labelsUrl: string;
     urls: DomainUrls;
 };
@@ -126,6 +129,24 @@ export type DomainAnswer = {
     openUrls: string[];
 };
 
+/** The dialog that a save opens for a port that is not the expected one: of an application, or of a service. */
+export type DomainSaveAnswer = {
+    portWarning?: number | null;
+    portRequirement?: { required: number; requested: number | null } | null;
+};
+
+/** The form of the Domain settings dialog that both sections have. */
+export type DomainEdit = {
+    domainKey: string;
+    parts: DomainParts;
+    partsChanged: boolean;
+    indexing: string;
+    redirect: string;
+    originalRedirect: string;
+    wasRegenerated: boolean;
+    generatedHost: string | null;
+};
+
 /** Livewire Domains::serviceRedirectWireKey(). */
 export const serviceRedirectWireKey = (serviceName: string): string => serviceName.replaceAll('.', '__dot__');
 
@@ -149,3 +170,15 @@ export const partsUrl = (parts: DomainParts): string => {
 
     return `${parts.scheme ?? 'https'}://${host}${port}${parts.path ?? ''}`;
 };
+
+/** The badge of a DNS check. */
+export function dnsBadge(status: string): { label: string; type: StatusBadgeType } {
+    const type = ({ ok: 'success', failed: 'error', skipped: 'warning' } as Record<string, StatusBadgeType>)[status] ?? 'neutral';
+    const label = ({ ok: 'DNS matches', failed: 'DNS mismatch', skipped: 'DNS skipped', checking: 'Checking DNS...', pending: 'Not checked' } as Record<string, string>)[status] ?? 'DNS unknown';
+
+    return { label, type };
+}
+
+/** The "Domain redirect" text of a www redirect. */
+export const redirectLabel = (redirect: string): string =>
+    redirect === 'www' ? 'non-www → www' : redirect === 'non-www' ? 'www → non-www' : 'Disabled';

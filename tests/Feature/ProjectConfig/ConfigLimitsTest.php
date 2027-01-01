@@ -114,6 +114,26 @@ it('needs team-wide write to use a team credential in a template', function () {
         ->assertForbidden();
 });
 
+it('lets a member create resources from a template only with a token for the whole team', function (string $level, ?string $tokenScope, int $status, ?string $message) {
+    limitsFile(['db' => ['type' => 'postgresql']]);
+    $member = User::factory()->create();
+    $this->fx['team']->members()->attach($member->id, ['role' => 'member', 'access' => json_encode([['scope' => 'team', 'levels' => [$level]]])]);
+    $token = $member->createToken('m', ['root'], teamId: $this->fx['team']->id);
+    if ($tokenScope !== null) {
+        $token->accessToken->forceFill(['scopes' => [['scope' => $tokenScope, 'uuid' => $this->fx['environment']->uuid]]])->save();
+    }
+    $uri = "/environments/{$this->fx['environment']->uuid}/config/template";
+
+    limitsApi("{$uri}/plan", limitsBody(), $token->plainTextToken)->assertStatus($status === 201 ? 200 : $status);
+    limitsApi($uri, limitsBody(), $token->plainTextToken)->assertStatus($status)->assertJsonPath('message', $message);
+
+    expect(StandalonePostgresql::where('environment_id', $this->fx['environment']->id)->count())->toBe($status === 201 ? 1 : 0);
+})->with([
+    'write on the team' => ['root', null, 201, null],
+    'read on the team' => ['read', null, 403, 'This API token has more access than you have in this team. Revoke it and create a new token.'],
+    'a token for one environment' => ['root', 'environment', 403, 'This API token is limited to selected projects, environments, resources, or servers, so it cannot use this endpoint.'],
+]);
+
 it('does not find the environment of another team', function () {
     limitsFile(['db' => ['type' => 'postgresql']]);
     $other = projectConfigFixture();

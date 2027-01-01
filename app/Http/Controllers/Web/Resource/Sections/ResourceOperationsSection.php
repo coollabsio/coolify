@@ -96,6 +96,8 @@ class ResourceOperationsSection extends Controller implements ResourceSection, S
                     'name' => (string) $environment->name,
                 ])->values()->all(),
             ])->all(),
+            // The Move to cluster card (Livewire Project\Shared\MoveToCluster), null when it does not show.
+            'moveToCluster' => MoveToClusterController::props($resource, $request->user(), $type, $parameters),
             'urls' => [
                 'clone' => route("project.{$type}.resource-operations.clone", $parameters, absolute: false),
                 'migrate' => route("project.{$type}.resource-operations.migrate", $parameters, absolute: false),
@@ -110,6 +112,7 @@ class ResourceOperationsSection extends Controller implements ResourceSection, S
         Route::post('/resource-operations/migrate', [self::class, 'migrate'])->name("project.{$type}.resource-operations.migrate");
         Route::post('/resource-operations/move', [self::class, 'move'])->name("project.{$type}.resource-operations.move");
         Route::post('/resource-operations/export', [self::class, 'export'])->name("project.{$type}.resource-operations.export");
+        MoveToClusterController::routes($type);
     }
 
     /**

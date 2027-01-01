@@ -3,7 +3,7 @@
     // newest first. The search, the filters, the page size, and the page are query parameters; each change reloads
     // `deployments`. wire:poll.5000ms is a reload on DeploymentQueueChanged of the team, or every 5 s without Reverb.
     import { onMount } from 'svelte';
-    import { page, router } from '@inertiajs/svelte';
+    import { router } from '@inertiajs/svelte';
     import { listenTeamEvent } from '@/components/server/api';
     import { visitWithQuery } from '@/components/team/queryVisit';
     import AppLink from '@/components/ui/AppLink.svelte';
@@ -15,13 +15,14 @@
     import TablePagination from '@/components/ui/TablePagination.svelte';
     import TableLoading from '@/components/ui/table/Loading.svelte';
     import { livePoll } from '@/lib/livePoll';
+    import { currentTeamId } from '@/lib/realtime';
 
     type Filters = { search: string; project: string; server: string; source: string; status: string; perPage: number };
     type Deployment = {
-        uuid: string;
-        url: string;
-        applicationName: string;
-        pullRequestId: number | null;
+        key: string;
+        url: string | null;
+        applicationName: string | null;
+        detail: string | null;
         environmentPath: string;
         serverName: string | null;
         status: string;
@@ -64,7 +65,7 @@
 
     onMount(() => {
         let running = false;
-        const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
+        const teamId = currentTeamId();
         return livePoll({
             refresh: () => {
                 if (document.hidden || running || loading) {
@@ -136,15 +137,15 @@
                         <span>Started</span>
                     </div>
 
-                    {#each deployments.data as deployment (deployment.uuid)}
-                        <AppLink href={deployment.url} class={rowClass}>
+                    {#each deployments.data as deployment (deployment.key)}
+                        <AppLink href={deployment.url ?? '#'} class={rowClass}>
                             <div class="min-w-0">
                                 <p class="truncate text-[13px] font-semibold text-black dark:text-fg">
                                     {deployment.applicationName}
                                 </p>
-                                {#if deployment.pullRequestId}
+                                {#if deployment.detail}
                                     <p class="mt-0.5 text-[11px] text-neutral-500 dark:text-fg-faint">
-                                        Pull request #{deployment.pullRequestId}
+                                        {deployment.detail}
                                     </p>
                                 {/if}
                             </div>

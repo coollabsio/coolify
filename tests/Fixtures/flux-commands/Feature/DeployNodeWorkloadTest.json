@@ -1,0 +1,436 @@
+{
+    "source": "tests/Feature/DeployNodeWorkloadTest.php",
+    "recordings": [
+        {
+            "tests": [
+                "it deploys a revision with the durable operation UUID and refreshes inventory",
+                "it fails when the deployed revision is not running after inventory refresh"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "image": "docker.io/library/alpine:latest",
+                        "command": [
+                            "sleep",
+                            "3600"
+                        ],
+                        "environment": {
+                            "APP_ENV": "production"
+                        },
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:3>",
+                            "coolify.revision": "<id:4>",
+                            "coolify.component": "main"
+                        },
+                        "restart_policy": "unless-stopped",
+                        "pull_policy": "missing",
+                        "network_name": "",
+                        "network_subnet": "",
+                        "container_ip": "",
+                        "dns_server": "",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it sends the pull policy that the deployment operation requested"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "image": "docker.io/library/alpine:latest",
+                        "command": [
+                            "sleep",
+                            "3600"
+                        ],
+                        "environment": {
+                            "APP_ENV": "production"
+                        },
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:3>",
+                            "coolify.revision": "<id:4>",
+                            "coolify.component": "main"
+                        },
+                        "restart_policy": "unless-stopped",
+                        "pull_policy": "newer",
+                        "network_name": "",
+                        "network_subnet": "",
+                        "container_ip": "",
+                        "dns_server": "",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it does not publish host ports from an older revision",
+                "it does not add a dns name label for a workload outside a cluster",
+                "it marks an explicit Sentinel failure as failed with the reported reason",
+                "it marks an unknown transport outcome as uncertain"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "image": "docker.io/library/alpine:latest",
+                        "command": [
+                            "sleep",
+                            "3600"
+                        ],
+                        "environment": {
+                            "APP_ENV": "production"
+                        },
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:3>",
+                            "coolify.revision": "<id:4>",
+                            "coolify.component": "main"
+                        },
+                        "restart_policy": "unless-stopped",
+                        "pull_policy": "missing",
+                        "network_name": "",
+                        "network_subnet": "",
+                        "container_ip": "",
+                        "dns_server": "",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it encodes an empty environment as a json object"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "image": "docker.io/library/alpine:latest",
+                        "command": [],
+                        "environment": {},
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:3>",
+                            "coolify.revision": "<id:4>",
+                            "coolify.component": "main"
+                        },
+                        "restart_policy": "unless-stopped",
+                        "pull_policy": "missing",
+                        "network_name": "",
+                        "network_subnet": "",
+                        "container_ip": "",
+                        "dns_server": "",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it sends workload resource limits and reservations through Flux"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "image": "docker.io/library/alpine:latest",
+                        "command": [],
+                        "environment": {
+                            "APP_ENV": "production"
+                        },
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:3>",
+                            "coolify.revision": "<id:4>",
+                            "coolify.component": "main"
+                        },
+                        "restart_policy": "unless-stopped",
+                        "pull_policy": "missing",
+                        "network_name": "",
+                        "network_subnet": "",
+                        "container_ip": "",
+                        "dns_server": "",
+                        "cpu_limit": 2.5,
+                        "cpu_reservation": 1.25,
+                        "memory_limit_bytes": 1073741824,
+                        "memory_reservation_bytes": 536870912
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it deploys a clustered workload with its stable managed network address",
+                "it assigns an internal dns name to a clustered workload without baking it into the labels"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "image": "docker.io/library/alpine:latest",
+                        "command": [
+                            "sleep",
+                            "3600"
+                        ],
+                        "environment": {
+                            "APP_ENV": "production"
+                        },
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:3>",
+                            "coolify.revision": "<id:4>",
+                            "coolify.component": "main"
+                        },
+                        "restart_policy": "unless-stopped",
+                        "pull_policy": "missing",
+                        "network_name": "coolify-<id:1>",
+                        "network_subnet": "198.18.0.0/24",
+                        "container_ip": "198.18.0.2",
+                        "dns_server": "10.240.0.2",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it replays an uncertain deployment with the same operation UUID instead of trusting the running container"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "image": "docker.io/library/alpine:latest",
+                        "command": [
+                            "sleep",
+                            "3600"
+                        ],
+                        "environment": {
+                            "APP_ENV": "production"
+                        },
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:3>",
+                            "coolify.revision": "<id:4>",
+                            "coolify.component": "main"
+                        },
+                        "restart_policy": "unless-stopped",
+                        "pull_policy": "missing",
+                        "network_name": "",
+                        "network_subnet": "",
+                        "container_ip": "",
+                        "dns_server": "",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it keeps recovery uncertain when Flux remains unavailable"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "image": "docker.io/library/alpine:latest",
+                        "command": [
+                            "sleep",
+                            "3600"
+                        ],
+                        "environment": {
+                            "APP_ENV": "production"
+                        },
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:3>",
+                            "coolify.revision": "<id:4>",
+                            "coolify.component": "main"
+                        },
+                        "restart_policy": "unless-stopped",
+                        "pull_policy": "missing",
+                        "network_name": "",
+                        "network_subnet": "",
+                        "container_ip": "",
+                        "dns_server": "",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null
+                    }
+                }
+            ]
+        }
+    ]
+}

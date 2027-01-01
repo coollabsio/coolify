@@ -170,7 +170,8 @@ it('runs the same proxy commands without sudo for a root SSH user', function (st
     StartProxy::run($this->server, async: false, force: true);
 
     $lines = nonRootProxyScriptLines();
-    expect(collect($lines)->filter(fn (string $line) => str_contains($line, 'sudo')))->toBeEmpty()
+    // The word only: a generated ID in an SSH file path can contain these letters.
+    expect(collect($lines)->filter(fn (string $line) => preg_match('/\bsudo\b/', $line) === 1)->values()->all())->toBe([])
         ->and(collect($lines)->filter(fn (string $line) => str_starts_with(trim($line), 'cd ')))->toBeEmpty()
         ->and($lines)
         ->toContain("docker compose -f {$proxyPath}/docker-compose.yml pull")

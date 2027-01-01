@@ -2,13 +2,13 @@
     // livewire/project/application/deployment/show.blade.php (App\Http\Controllers\Web\Resource\DeploymentController
     // show()): the resource layout, the embedded deployment history, and the logs of one deployment. A row of the
     // history swaps the logs without a page load (Show::selectDeployment()) and replaces the URL.
-    import { untrack } from 'svelte';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import DeploymentHistory from '@/components/deployments/DeploymentHistory.svelte';
     import DeploymentLogs from '@/components/deployments/DeploymentLogs.svelte';
     import type { DeploymentState, DeploymentUrls, HistoryProps } from '@/components/deployments/types';
     import ResourceLayout from '@/components/resource/ResourceLayout.svelte';
     import type { ResourceLayoutData } from '@/components/resource/types';
+    import { onPropReload } from '@/lib/propReload';
 
     let { layout, history, urls, deployment }: { layout: ResourceLayoutData; history: HistoryProps; urls: DeploymentUrls; deployment: DeploymentState } = $props();
 
@@ -18,23 +18,24 @@
     // Show::$fullscreen: kept when another deployment is selected.
     let fullscreen = $state(false);
 
-    $effect(() => {
-        void deployment;
-        untrack(() => (current = deployment));
-    });
+    onPropReload('deployment', () => (current = deployment));
 
     const stateUrl = (uuid: string): string => urls.deployment.replace('__deployment__', encodeURIComponent(uuid));
 
+    let selectSeq = 0;
     async function select(uuid: string): Promise<void> {
+        const seq = ++selectSeq;
         selecting = true;
         try {
             const next = await requestJson<DeploymentState>(stateUrl(uuid));
-            if (next) {
+            if (next && seq === selectSeq && next.uuid === uuid) {
                 current = next;
                 window.history.replaceState(window.history.state, '', next.url);
             }
         } finally {
-            selecting = false;
+            if (seq === selectSeq) {
+                selecting = false;
+            }
         }
     }
 </script>

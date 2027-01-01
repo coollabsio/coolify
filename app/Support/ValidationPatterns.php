@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Enums\BuildPackTypes;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -135,6 +136,14 @@ class ValidationPatterns
      * Excludes all shell metacharacters. Max 63 chars (Postgres identifier limit).
      */
     public const DB_IDENTIFIER_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]{0,62}$/D';
+
+    /**
+     * Pattern for a PostgreSQL database that a backup is restored into. Applications choose these
+     * names, so dots, dashes and a leading digit are allowed. "=" and "://" are not, because the
+     * PostgreSQL clients read such a name as a connection string. The template databases are
+     * excluded: their contents are copied into every new database.
+     */
+    public const POSTGRES_RESTORE_DATABASE_PATTERN = '/\A(?!template[01]\z)[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}\z/';
 
     /**
      * Pattern for database passwords.
@@ -509,6 +518,14 @@ class ValidationPatterns
     }
 
     /**
+     * Check if a string is the name of a PostgreSQL database that a backup can be restored into.
+     */
+    public static function isValidPostgresRestoreDatabase(string $value): bool
+    {
+        return preg_match(self::POSTGRES_RESTORE_DATABASE_PATTERN, $value) === 1;
+    }
+
+    /**
      * Get validation rules for name fields
      *
      * Set $nullable to false for optional fields that may be left out but not set to null.
@@ -865,6 +882,19 @@ class ValidationPatterns
     {
         return [
             "{$field}.regex" => 'Port mappings must be a comma-separated list of port pairs or ranges with optional IP and protocol (e.g. 3000:3000, 8080:80/udp, 127.0.0.1:8080:80, [::1]::80).',
+        ];
+    }
+
+    /**
+     * Get the rules for the build pack and the port of a new application from a Git repository.
+     *
+     * @return array{build_pack: string, port: string}
+     */
+    public static function newGitApplicationRules(): array
+    {
+        return [
+            'build_pack' => 'required|string|in:'.implode(',', array_column(BuildPackTypes::cases(), 'value')),
+            'port' => 'required|integer|between:1,65535',
         ];
     }
 

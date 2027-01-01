@@ -24,6 +24,7 @@
     import DomainInput from '@/components/ui/DomainInput.svelte';
     import Input from '@/components/ui/Input.svelte';
     import Listbox from '@/components/ui/Listbox.svelte';
+    import ServerEndpointFields from './ServerEndpointFields.svelte';
 
     let { create, privateKeys, onredirect }: {
         create: CreateStorageProps;
@@ -161,36 +162,7 @@
                     pathPlaceholder="/remote.php/dav/files/USER/backups"
                     pathHelper="The path of the backup directory on the WebDAV server, for example /remote.php/dav/files/USER/backups for Nextcloud." />
             {:else}
-                <!-- livewire/storage/server-endpoint-fields.blade.php -->
-                <div class="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
-                    <div class="min-w-0">
-                        <div class="mb-1.5 flex h-4 w-full items-center gap-1.5">
-                            <label for="serverParts-host" class="mb-0! flex items-center gap-1.5 leading-4">
-                                Host <span class="text-helper">*</span>
-                            </label>
-                        </div>
-                        <input id="serverParts-host" type="text" class="input" bind:value={form.serverParts.host}
-                            placeholder="backup.example.com or 192.168.1.50" autocomplete="off" required />
-                    </div>
-                    <div class="min-w-0">
-                        <div class="mb-1.5 flex h-4 w-full items-center gap-1.5">
-                            <label for="serverParts-port" class="mb-0! flex items-center gap-1.5 leading-4">Port</label>
-                        </div>
-                        <input id="serverParts-port" type="number" class="input" bind:value={form.serverParts.port}
-                            placeholder={form.type === 'sftp' ? '22' : '21'} min="1" max="65535" inputmode="numeric" />
-                    </div>
-                    <div class="min-w-0 sm:col-span-2">
-                        <div class="mb-1.5 flex h-4 w-full items-center gap-1.5">
-                            <label for="serverParts-path" class="mb-0! flex items-center gap-1.5 leading-4">Directory</label>
-                        </div>
-                        <input id="serverParts-path" type="text" class="input" bind:value={form.serverParts.path}
-                            placeholder="backups/coolify" autocomplete="off" />
-                        <p class="mt-1 text-[12px] text-neutral-500 dark:text-fg-dim">
-                            Absolute path from the root of the server, also without a leading slash. For example, home/backups on a
-                            Hetzner Storage Box, where only home is writable. Leave it empty to use the login directory.
-                        </p>
-                    </div>
-                </div>
+                <ServerEndpointFields bind:parts={form.serverParts} portPlaceholder={form.type === 'sftp' ? '22' : '21'} />
             {/if}
             {#if form.type === 'sftp'}
                 <Input required label="Username" id="key" bind:value={form.key} />

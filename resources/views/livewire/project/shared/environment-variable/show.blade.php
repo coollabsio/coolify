@@ -8,6 +8,7 @@
     $showInterpolation = !$is_redis_credential && !$isMagicVariable && !$isSharedVariable;
     $showBuildtime = !$is_redis_credential && !$isMagicVariable && !$isSharedVariable;
     $showRuntime = !$is_redis_credential && !$isMagicVariable && !$isSharedVariable;
+    $showFileSecret = $showRuntime && data_get($env, 'resourceable_type') === \App\Models\NodeWorkload::class;
     $showContainers = !$isSharedVariable && !$isMagicVariable && $this->composeServiceNames !== [];
     $savedContainers = $showContainers ? ($env->compose_services ?? []) : [];
     $staleContainers = $showContainers ? $this->staleComposeServices : [];
@@ -305,7 +306,9 @@
                                     ['value' => true, 'label' => 'Available during build (a change needs a rebuild)'],
                                     ['value' => false, 'label' => 'Not available during build'],
                                 ]"
-                                    helper="Make this variable available during the Docker build process. Useful for build secrets and dependencies.<br><br>A change to a build-time variable needs a new build, because the variable can change the image. A restart cannot apply it. Select <b>Not available during build</b> when only the running application reads the variable. Then a restart applies a change."
+                                    :helper="$showFileSecret
+                                        ? 'Make this variable available during the build. A locked variable or a secret file is a build secret: a Dockerfile reads it only with RUN --mount=type=secret,id=NAME, and it is never a build arg or in the image. Every other variable is a build arg, which ARG reads and which can stay in the image history.'
+                                        : 'Make this variable available during the Docker build process. Useful for build secrets and dependencies.<br><br>A change to a build-time variable needs a new build, because the variable can change the image. A restart cannot apply it. Select <b>Not available during build</b> when only the running application reads the variable. Then a restart applies a change.'"
                                     :disabled="! $canUpdate" />
                             @endif
                             @if ($showRuntime)
@@ -315,7 +318,37 @@
                                 ]" helper="Make this variable available in the running container at runtime."
                                     :disabled="! $canUpdate" />
                             @endif
+                            @if ($showFileSecret)
+                                <x-forms.listbox id="is_file_secret" label="Delivery" :live="true" :options="[
+                                    ['value' => false, 'label' => 'Environment variable'],
+                                    ['value' => true, 'label' => 'File in /run/secrets'],
+                                ]"
+                                    helper="A file is safer for passwords and keys: the value is not in the environment of the container, so child processes, crash reports, and container details do not show it. The application reads /run/secrets/NAME. Takes effect after the next deploy."
+                                    :disabled="! $canUpdate" />
+                            @endif
                         </div>
+                    @endif
+
+                    @if ($showFileSecret && $is_file_secret)
+                        <div class="grid gap-4 sm:grid-cols-3" data-secret-file-owner>
+                            <x-forms.input id="secret_file_uid" label="Owner UID" placeholder="0" inputmode="numeric"
+                                helper="The user ID that owns /run/secrets/{{ $env->key }}. Empty means root (0). Use the user ID of the image, for example 999 for postgres, so that only this user can read a file with mode 0400."
+                                :disabled="! $canUpdate" />
+                            <x-forms.input id="secret_file_gid" label="Group GID" placeholder="0" inputmode="numeric"
+                                helper="The group ID of the file. Empty means root (0)."
+                                :disabled="! $canUpdate" />
+                            <x-forms.input id="secret_file_mode" label="Mode" placeholder="0444"
+                                helper="The octal permission bits of the file, for example 0400. Empty means 0444: every user in the container can read the file. Some programs refuse a key file that the group or other users can read, for example SSH and the ssl_key_file of PostgreSQL. Set the owner and 0400 or 0600 for such a file. Takes effect after the next deploy."
+                                :disabled="! $canUpdate" />
+                        </div>
+                    @endif
+
+                    @if ($showFileSecret && $is_buildtime && ($isLocked || $is_file_secret))
+                        <x-callout type="info" title="Build secret">
+                            The build gets this variable only as a secret mount. Read it in a Dockerfile with
+                            <code>RUN --mount=type=secret,id={{ $env->key }} cat /run/secrets/{{ $env->key }}</code>.
+                            An <code>ARG</code> does not receive it.
+                        </x-callout>
                     @endif
 
                     @if (!$isSharedVariable)
@@ -354,7 +387,8 @@
                                     </div>
                                 @endif
                                 @if ($canUpdate && !$isDisabled)
-                                    <fieldset disabled wire:dirty.attr.remove="disabled">
+                                    <fieldset wire:key="env-submit-{{ $env->id }}-{{ $this->hasUnsavedLiveFields() ? 'changed' : 'saved' }}"
+                                        @unless ($this->hasUnsavedLiveFields()) disabled wire:dirty.attr.remove="disabled" @endunless>
                                         <x-forms.button type="submit" isHighlighted wire:target="submit">
                                             Update variable
                                         </x-forms.button>

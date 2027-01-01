@@ -29,9 +29,9 @@ it('replaces the cost factor with memory and iterations when Argon2id is selecte
     ]);
     loginAndSkipBoarding();
 
-    $page = visit(applicationConfigurationUrl($stack['project'], $stack['environment'], $application));
+    $page = visit(applicationConfigurationUrl($stack['project'], $stack['environment'], $application).'/domains');
     $page->assertSee('Cost factor')
-        ->script("document.querySelector('#security-section').scrollIntoView()");
+        ->script("document.querySelector('#application-ingress-options').scrollIntoView()");
 
     selectListboxOption($page, 'httpBasicAuthHashAlgorithm', 'Argon2id Memory-hard, more resistant to cracking');
 

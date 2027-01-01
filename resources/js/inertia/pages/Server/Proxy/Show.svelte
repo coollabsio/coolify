@@ -36,7 +36,7 @@
     import { untrack } from 'svelte';
     import { postAction, succeeded, type ActionAnswer } from '@/components/server-proxy/action';
     import ConfigurationHistory, { type ProxyHistory } from '@/components/server-proxy/ConfigurationHistory.svelte';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import type { ServerLayoutData } from '@/components/server/types';
     import AppLink from '@/components/ui/AppLink.svelte';
@@ -55,6 +55,8 @@
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { onTeamEvent } from '@/lib/realtime';
     import { toast } from '@/lib/toast';
+    import { formState } from '@/lib/formState.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     type Proxy = {
         type: string | null;
@@ -87,29 +89,18 @@
         urls: Record<'select' | 'switch' | 'settings' | 'redirect' | 'unknownHostStatus' | 'resetErrorPage' | 'save' | 'configuration' | 'resetConfiguration', string>;
     } = $props();
 
-    // svelte-ignore state_referenced_locally
-    let form = $state<ProxyForm>({ ...serverForm });
-    // The values as the server last saw them (the Livewire snapshot that wire:dirty compares with).
-    // svelte-ignore state_referenced_locally
-    let snapshot = $state<ProxyForm>({ ...serverForm });
+    const { form, isDirty, isFormDirty, load, markSaved } = formState(() => serverForm);
     let proxySettings = $state<string | null>(null);
     let savedProxySettings = $state<string | null>(null);
     let loadedWarnings = $state<ProxyWarnings | null>(null);
     let loadingConfiguration = $state(false);
     let saving = $state(false);
 
-    $effect.pre(() => {
-        const next = serverForm;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-        });
-    });
+    onPropReload('form', () => load());
 
     const warnings = $derived(loadedWarnings ?? proxy.warnings);
     const hasConfigurationFile = $derived(proxy.isTraefik || proxy.isCaddy);
-    const isDirty = (field: keyof ProxyForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
-    const formDirty = $derived((Object.keys(form) as (keyof ProxyForm)[]).some(isDirty) || proxySettings !== savedProxySettings);
+    const formDirty = $derived(isFormDirty() || proxySettings !== savedProxySettings);
     // The history renders after the file loads, like @if ($proxySettings && $this->configurationVersions->isNotEmpty()).
     const showHistory = $derived(Boolean(proxySettings) && history.versions.length > 0);
 
@@ -126,7 +117,7 @@
         }
         const before = savedProxySettings;
         // Without the toasts of the answer: this is no action of the user.
-        const answer = await requestJson<ActionAnswer<{ configuration: string | null; warnings: ProxyWarnings }>>(urls.configuration, { method: 'POST' });
+        const answer = await requestJson<ActionAnswer<{ configuration: string | null; warnings: ProxyWarnings }>>(urls.configuration, { method: 'POST', quiet: true });
         // A save, reset, or restore that finished in the meantime is newer than this answer.
         if (!succeeded(answer) || !answer || saving || savedProxySettings !== before) {
             return;
@@ -176,9 +167,9 @@
         const sent = { ...form };
         const answer = await postAction(urls.settings, formData());
         if (succeeded(answer)) {
-            snapshot = { ...snapshot, generateExactLabels: sent.generateExactLabels, certificateResolver: sent.certificateResolver };
+            markSaved({ generateExactLabels: sent.generateExactLabels, certificateResolver: sent.certificateResolver });
         } else {
-            snapshot = { ...snapshot, generateExactLabels: sent.generateExactLabels };
+            markSaved({ generateExactLabels: sent.generateExactLabels });
         }
     }
 
@@ -186,21 +177,20 @@
     async function instantSaveRedirect(): Promise<void> {
         const sent = form.redirectEnabled;
         await postAction(urls.redirect, { redirectEnabled: sent });
-        snapshot = { ...snapshot, redirectEnabled: sent };
+        markSaved({ redirectEnabled: sent });
     }
 
     /** onChange="instantSaveUnknownHostStatus". */
     async function instantSaveUnknownHostStatus(): Promise<void> {
         const sent = form.unknownHostStatus;
         await postAction(urls.unknownHostStatus, { unknownHostStatus: sent });
-        snapshot = { ...snapshot, unknownHostStatus: sent };
+        markSaved({ unknownHostStatus: sent });
     }
 
     async function resetCustomErrorPage(): Promise<void> {
         const answer = await postAction(urls.resetErrorPage);
         if (succeeded(answer)) {
-            form.customErrorPage = null;
-            snapshot = { ...snapshot, customErrorPage: null };
+            load({ customErrorPage: null });
         }
     }
 
@@ -215,7 +205,7 @@
         const answer = await postAction<{ warnings?: ProxyWarnings }>(urls.save, { ...formData(), proxySettings: sentSettings });
         saving = false;
         if (succeeded(answer)) {
-            snapshot = sent;
+            markSaved(sent);
             savedProxySettings = sentSettings;
             // Livewire recomputes the version callouts on each render.
             loadedWarnings = answer?.warnings ?? loadedWarnings;

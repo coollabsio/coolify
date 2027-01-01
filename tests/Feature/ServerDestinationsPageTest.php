@@ -157,3 +157,22 @@ test('network scan does not connect to a server that is not validated', function
 
     Process::assertNothingRan();
 });
+
+test('the form for a new destination refuses a server ID that names no server', function (string $serverId) {
+    $server = Server::factory()->create(['team_id' => $this->team->id]);
+    $server->settings()->update(['is_reachable' => true, 'is_usable' => true]);
+    $destinations = StandaloneDocker::query()->count();
+
+    $this->withoutVite()
+        ->post(route('server.destinations.store', ['server_uuid' => $server->uuid]), ['serverId' => $serverId, 'name' => 'new', 'network' => 'new'])
+        ->assertOk()
+        ->assertSee('Server not found.');
+
+    // The Livewire form keeps the server that was selected before.
+    Livewire::test(Docker::class, ['server_id' => (string) $server->id])
+        ->set('serverId', $serverId)
+        ->assertDispatched('error', 'Server not found.')
+        ->assertSet('serverId', (string) $server->id);
+
+    expect(StandaloneDocker::query()->count())->toBe($destinations);
+})->with(['text' => 'abc', 'empty' => '', 'too large' => '99999999999999999999']);

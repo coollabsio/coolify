@@ -18,7 +18,7 @@
         <div class={['app-tabbar w-full lg:fixed lg:top-12 lg:right-0 lg:z-30 lg:h-12 lg:w-auto lg:border-b lg:border-neutral-200 lg:bg-white/95 lg:pr-4 lg:pl-2 lg:backdrop-blur lg:transition-[left] lg:duration-200 lg:dark:border-white/[0.06] lg:dark:bg-panel/95',
             shell.collapsed ? 'lg:left-16' : 'lg:left-56']}>
             <div class="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3 lg:h-full lg:gap-4">
-                <div class="flex min-w-0 w-full items-center gap-0.5 overflow-x-auto rounded-[10px] border border-neutral-200 bg-neutral-100 p-1 sm:flex-1 dark:border-white/[0.07] dark:bg-white/[0.035]">
+                <div class="flex min-w-0 w-full items-center gap-0.5 overflow-x-auto rounded-lg bg-neutral-100 p-1 sm:flex-1 dark:bg-white/[0.04]">
                     {#each tabs as tab (tab.href)}
                         <a class={['app-tab shrink-0', tab.active && 'bg-coollabs/10 text-coollabs shadow-sm ring-1 ring-coollabs/25 hover:bg-coollabs/15 dark:bg-brand/15 dark:text-brand-light dark:ring-brand-light/25 dark:hover:bg-brand/20']}
                             href={tab.href} use:visit>

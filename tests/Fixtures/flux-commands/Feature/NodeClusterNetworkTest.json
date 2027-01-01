@@ -1,0 +1,308 @@
+{
+    "source": "tests/Feature/NodeClusterNetworkTest.php",
+    "recordings": [
+        {
+            "tests": [
+                "it reconciles a complete full mesh through durable typed operations"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.key.ensure",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "interface": "coolify0"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.key.ensure",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:4>",
+                        "interface": "coolify0"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:5>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.2/32",
+                        "listen_port": 51820,
+                        "revision": 4,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:3>",
+                                "endpoint": "192.0.2.11:51820",
+                                "allowed_ips": [
+                                    "10.240.0.3/32",
+                                    "198.18.1.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": "192.0.2.1"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:6>",
+                        "revision": 4,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.2",
+                        "flux_probe_host": "192.0.2.1",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": [
+                            {
+                                "source_ip": "198.18.0.2",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 5432
+                            },
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "icmp",
+                                "port": 0
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:7>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:8>",
+                        "bind_address": "10.240.0.2",
+                        "node_dns_name": "worker-one",
+                        "peers": [
+                            "10.240.0.3:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:9>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.3/32",
+                        "listen_port": 51820,
+                        "revision": 4,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:1>",
+                                "endpoint": "192.0.2.10:51820",
+                                "allowed_ips": [
+                                    "10.240.0.2/32",
+                                    "198.18.0.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": "192.0.2.1"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:10>",
+                        "revision": 4,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.3",
+                        "flux_probe_host": "192.0.2.1",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": [
+                            {
+                                "source_ip": "198.18.0.2",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 5432
+                            },
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "icmp",
+                                "port": 0
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:11>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:8>",
+                        "bind_address": "10.240.0.3",
+                        "node_dns_name": "worker-two",
+                        "peers": [
+                            "10.240.0.2:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:12>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:13>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:14>",
+                        "enabled": true,
+                        "caddy_version": "v2.11.7",
+                        "revision": 4,
+                        "routes": [],
+                        "names": []
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:15>",
+                        "enabled": false,
+                        "caddy_version": "v2.11.7",
+                        "revision": 4,
+                        "routes": [],
+                        "names": []
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it marks the cluster unhealthy when a staged host change fails on its only Node"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.key.ensure",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "interface": "coolify0"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it rejects a network result when Sentinel did not cancel rollback"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.key.ensure",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "interface": "coolify0"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:3>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.2/32",
+                        "listen_port": 51820,
+                        "revision": 3,
+                        "peers": [],
+                        "flux_probe_host": "192.0.2.1"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it rejects a firewall result that does not confirm ingress enforcement"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.key.ensure",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "interface": "coolify0"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:3>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.2/32",
+                        "listen_port": 51820,
+                        "revision": 3,
+                        "peers": [],
+                        "flux_probe_host": "192.0.2.1"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:4>",
+                        "revision": 3,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.2",
+                        "flux_probe_host": "192.0.2.1",
+                        "workload_cidrs": [
+                            "198.18.0.0/24"
+                        ],
+                        "rules": []
+                    }
+                }
+            ]
+        }
+    ]
+}

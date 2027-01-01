@@ -1307,3 +1307,15 @@ test('database cleanup removes audit events older than 90 days', function () {
     expect($old->fresh())->toBeNull()
         ->and($recent->fresh())->not->toBeNull();
 });
+
+test('audit labels remove URL credentials from resource names and descriptions', function () {
+    AuditEvent::record('api.project.updated', [
+        'team_id' => $this->team->id,
+        'project_name' => 'https://reader@example.test',
+        'audit_description' => 'Updated SSH://reader@host.test/path',
+    ]);
+
+    $event = AuditEvent::where('event', 'api.project.updated')->sole();
+    expect($event->resource_name)->toBe('https://example.test')
+        ->and($event->description)->toBe('Updated SSH://host.test/path');
+});

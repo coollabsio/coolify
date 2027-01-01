@@ -39,8 +39,16 @@
             ['key' => 'dockerCleanupSuccess', 'label' => 'Docker cleanup success'],
             ['key' => 'dockerCleanupFailure', 'label' => 'Docker cleanup failure'],
             ['key' => 'serverDiskUsage', 'label' => 'Disk usage warning'],
-            ['key' => 'serverReachable', 'label' => 'Server reachable'],
-            ['key' => 'serverUnreachable', 'label' => 'Server unreachable'],
+            [
+                'key' => 'serverReachable',
+                'label' => 'Server reachable',
+                'helper' => 'Docker servers and cluster servers. Also notifies when a cluster network is active again.',
+            ],
+            [
+                'key' => 'serverUnreachable',
+                'label' => 'Server unreachable',
+                'helper' => 'Docker servers and cluster servers. Also notifies when a cluster network fails or is degraded.',
+            ],
             ['key' => 'serverPatch', 'label' => 'Server patching'],
             [
                 'key' => 'serverAutoUpdate',

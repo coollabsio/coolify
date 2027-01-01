@@ -1,4 +1,6 @@
 <script lang="ts" module>
+    import type { StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
+
     export type ServerOption = {
         id: number;
         name: string;
@@ -13,7 +15,27 @@
         servers: ServerOption[];
         buildServers: { id: number; name: string; settingsUrl: string }[];
         onlyBuildServerAvailable: boolean;
-        initialStep: { step: string; type: string; serverId: number; destination: string } | null;
+        /** The clusters where the user may place resources (ClusterTargets::selectable()); empty with Nodes off. */
+        clusters: ClusterOption[];
+        /** The Git types and the Dockerfile, which clusters build. */
+        clusterTypes: string[];
+        clusterDatabaseTypes: string[];
+        initialStep: {
+            step: string;
+            type: string;
+            serverId: number | null;
+            destination: string;
+            clusterTarget: string | null;
+            unavailable: { reason: string | null; portReasons: Record<string, string> } | null;
+        } | null;
+    };
+
+    type ClusterOption = {
+        uuid: string;
+        name: string;
+        notReadyReason: string | null;
+        networkBadge: { status: string; type: StatusBadgeType } | null;
+        nodes: { uuid: string; name: string; isReachable: boolean }[];
     };
 
     type CatalogItem = {
@@ -34,6 +56,9 @@
         arm_only?: boolean;
         outdated?: boolean;
         experimental?: boolean;
+        /** Why no cluster can run the service, and the port conflicts of the others by cluster UUID. */
+        nodesUnavailableReason?: string | null;
+        clusterPortReasons?: Record<string, string> | null;
     };
 
     export type Catalog = {
@@ -54,6 +79,7 @@
     import { tick } from 'svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import ExperimentalBadge from '@/components/ui/ExperimentalBadge.svelte';
+    import ExperimentalIcon from '@/components/ui/ExperimentalIcon.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import DeprecatedBadge from '@/components/ui/DeprecatedBadge.svelte';
     import Empty from '@/components/ui/Empty.svelte';
@@ -75,6 +101,10 @@
 
     // svelte-ignore state_referenced_locally (the step of the global search link when the page opened)
     let step = $state(select.initialStep?.step ?? 'type');
+    // svelte-ignore state_referenced_locally
+    let clusterTarget = $state<{ target: string; spread: boolean } | null>(select.initialStep?.clusterTarget ? { target: select.initialStep.clusterTarget, spread: false } : null);
+    // svelte-ignore state_referenced_locally
+    let unavailable = $state(select.initialStep?.unavailable ?? null);
     // svelte-ignore state_referenced_locally
     let type = $state(select.initialStep?.type ?? '');
     // svelte-ignore state_referenced_locally
@@ -272,13 +302,70 @@
         }
         type = chosen;
         syncQueryString();
+        const service = catalog?.services.find((item) => 'one-click-service-' + item.id === chosen);
+        unavailable = service ? { reason: service.nodesUnavailableReason ?? null, portReasons: service.clusterPortReasons ?? {} } : null;
+        openTargetStep(true);
+    }
+
+    // Select::openTargetStep(). A reopened `?type=` link never selects a server: a page load alone creates no resource.
+    function openTargetStep(autoSelectServer: boolean): void {
+        const chosen = type;
         const onlyStandalone = DATABASE_TYPES.includes(chosen) || chosen.startsWith('one-click-service') || chosen.startsWith('docker-compose-empty');
         servers = onlyStandalone ? select.servers.filter((item) => item.onlyStandalone) : select.servers;
-        if (servers.length === 1 && select.buildServers.length === 0) {
+        // Every type shows the clusters, also a type that no cluster runs, so that a single Docker server is never selected silently.
+        if (select.clusters.length > 0) {
+            step = 'targets';
+            return;
+        }
+        if (autoSelectServer && servers.length === 1 && select.buildServers.length === 0) {
             chooseServer(servers[0].id);
             return;
         }
         step = 'servers';
+    }
+
+    // svelte-ignore state_referenced_locally (the step of the page load)
+    if (step === 'targets') {
+        openTargetStep(false);
+    }
+
+    // ClusterTargets::stepDescription()
+    const targetDescription = $derived.by(() => {
+        if (select.clusterTypes.includes(type) && type !== 'dockerfile') return 'Build this Git repository on a cluster, or deploy it to a Docker server.';
+        if (select.clusterDatabaseTypes.includes(type)) return 'Run this database on a cluster server, or on a Docker server.';
+        if (isService) return 'Run this service as a stack on a cluster server, or on a Docker server.';
+        if (type === 'docker-image') return 'Deploy this Docker image to a cluster or a Docker server.';
+        return 'Choose the cluster or the Docker server that runs this resource.';
+    });
+    const isService = $derived(type.startsWith('one-click-service-'));
+    const runsOnClusters = $derived(isService || type === 'docker-image' || select.clusterTypes.includes(type) || select.clusterDatabaseTypes.includes(type));
+    // ClusterTargets::unavailableReason()
+    function clusterReason(cluster: ClusterOption): string | null {
+        if (!runsOnClusters) return 'Not available on clusters yet.';
+        const portReason = unavailable?.portReasons[cluster.uuid];
+        return cluster.notReadyReason ?? (portReason ? 'Not available on this cluster. ' + portReason : null);
+    }
+
+    // Select::setCluster(), setClusterSpread(), and setNode(): the server checks the target again, and opens the form of the
+    // type or the page that creates the resource. PostgreSQL first picks its image.
+    async function chooseCluster(target: string, spread = false, databaseImage: string | null = null): Promise<boolean> {
+        if (busy) return false;
+        busy = true;
+        const answer = await post<{ redirect?: string; step?: string }>(urls.chooseCluster, { type, target, spread, database_image: databaseImage });
+        if (answer.redirect) {
+            openPage(answer.redirect);
+            return true;
+        }
+        busy = false;
+        if (answer.step) {
+            clusterTarget = { target, spread };
+            step = answer.step;
+        }
+        return false;
+    }
+
+    function chooseImage(image: string): Promise<boolean> {
+        return clusterTarget ? chooseCluster(clusterTarget.target, clusterTarget.spread, image) : submitChoice(image);
     }
 
     function chooseServer(id: number): void {
@@ -373,6 +460,24 @@
             {@render footer()}
         </div>
     </article>
+{/snippet}
+
+{#snippet serverButton(item: ServerOption)}
+    <button type="button" onclick={() => chooseServer(item.id)}
+        class="group flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-white/[0.025]">
+        <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">
+            <Reicon name="servers" />
+        </span>
+        <span class="min-w-0 flex-1">
+            <span class="block truncate text-[13px] font-semibold text-black dark:text-fg">
+                {item.name}
+            </span>
+            <span class="block truncate text-[11px] text-neutral-500 dark:text-fg-faint">
+                {item.description}
+            </span>
+        </span>
+        <StatusBadge type="success" status="Running" />
+    </button>
 {/snippet}
 
 <div class="application-settings-form">
@@ -660,6 +765,8 @@
                                                 <span>{service.templateLastUpdated || 'Template ready'}</span>
                                             </p>
                                         </div>
+                                        <span style={hidden(service.nodesUnavailableReason)} title={service.nodesUnavailableReason}
+                                            class="shrink-0 rounded-md border border-neutral-300/60 bg-neutral-50 px-1.5 py-0.5 text-[10px] font-medium text-neutral-600 dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-fg-dim">Not available on Nodes</span>
                                         <span style={hidden(service.amd_only || service.arm_only)}
                                             class="shrink-0 rounded-md border border-amber-300/50 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:border-warning/20 dark:bg-warning/10 dark:text-warning">{service.arm_only ? 'ARM only' : 'AMD only'}</span>
                                         <span style={hidden(service.outdated)}
@@ -695,6 +802,77 @@
             </div>
         </div>
     {/if}
+    {#if step === 'targets'}
+        <SettingsSection title="Select a deployment target" description={targetDescription} flush>
+            <div class="divide-y divide-neutral-200 dark:divide-white/[0.07]">
+                {#if unavailable?.reason}
+                    <Callout type="warning" title="Not available on Nodes" class="m-4">
+                        {unavailable.reason} This service runs on Docker servers.
+                    </Callout>
+                {/if}
+                {#each unavailable?.reason ? [] : select.clusters as cluster (cluster.uuid)}
+                    {@const reason = clusterReason(cluster)}
+                    {#if reason}
+                        <div class="flex min-h-14 w-full items-center gap-3 px-4 py-3 opacity-70">
+                            <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">
+                                <Reicon name="layers" />
+                            </span>
+                            <span class="min-w-0 flex-1">
+                                <span class="block truncate text-[13px] font-semibold text-black dark:text-fg">{cluster.name}</span>
+                                <span class="block text-[11px] text-amber-700 dark:text-warning">{reason}</span>
+                            </span>
+                        </div>
+                    {:else}
+                        <button type="button" onclick={() => chooseCluster('cluster:' + cluster.uuid)}
+                            class="group flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-white/[0.025]">
+                            <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">
+                                <Reicon name="layers" />
+                            </span>
+                            <span class="min-w-0 flex-1">
+                                <span class="block truncate text-[13px] font-semibold text-black dark:text-fg">{cluster.name}</span>
+                                <span class="block truncate text-[11px] text-neutral-500 dark:text-fg-faint">{cluster.nodes.length} available {cluster.nodes.length === 1 ? 'server' : 'servers'}</span>
+                            </span>
+                            <ExperimentalIcon class="shrink-0" />
+                            {#if cluster.networkBadge}
+                                <StatusBadge status={cluster.networkBadge.status} type={cluster.networkBadge.type} />
+                            {/if}
+                        </button>
+                        {#if isService && cluster.nodes.length > 1}
+                            <button type="button" onclick={() => chooseCluster('cluster:' + cluster.uuid, true)}
+                                class="group flex min-h-14 w-full items-center gap-3 bg-neutral-50/50 px-4 py-3 pl-10 text-left transition-colors hover:bg-neutral-100 dark:bg-white/[0.015] dark:hover:bg-white/[0.04]">
+                                <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">
+                                    <Reicon name="layers" />
+                                </span>
+                                <span class="min-w-0 flex-1">
+                                    <span class="block truncate text-[13px] font-semibold text-black dark:text-fg">Spread across the cluster</span>
+                                    <span class="block truncate text-[11px] text-neutral-500 dark:text-fg-faint">Each service runs on the least loaded server of {cluster.name}. Services that share a volume stay on one server.</span>
+                                </span>
+                                {#if cluster.networkBadge}
+                                    <StatusBadge status={cluster.networkBadge.status} type={cluster.networkBadge.type} />
+                                {/if}
+                            </button>
+                        {/if}
+                        {#each cluster.nodes as node (node.uuid)}
+                            <button type="button" onclick={() => chooseCluster('node:' + node.uuid)}
+                                class="group flex min-h-14 w-full items-center gap-3 bg-neutral-50/50 px-4 py-3 pl-10 text-left transition-colors hover:bg-neutral-100 dark:bg-white/[0.015] dark:hover:bg-white/[0.04]">
+                                <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">
+                                    <Reicon name="servers" />
+                                </span>
+                                <span class="min-w-0 flex-1">
+                                    <span class="block truncate text-[13px] font-semibold text-black dark:text-fg">{node.name}</span>
+                                    <span class="block truncate text-[11px] text-neutral-500 dark:text-fg-faint">Deploy to this server in {cluster.name}</span>
+                                </span>
+                                <StatusBadge status={node.isReachable ? 'Ready' : 'Unreachable'} type={node.isReachable ? 'success' : 'warning'} />
+                            </button>
+                        {/each}
+                    {/if}
+                {/each}
+                {#each servers as item (item.id)}
+                    {@render serverButton(item)}
+                {/each}
+            </div>
+        </SettingsSection>
+    {/if}
     {#if step === 'servers'}
         <SettingsSection title="Select a server" description="Choose the machine that will host this resource." flush>
             {#if select.onlyBuildServerAvailable}
@@ -706,21 +884,7 @@
             {/if}
             <div class="divide-y divide-neutral-200 dark:divide-white/[0.07]">
                 {#each servers as item (item.id)}
-                    <button type="button" onclick={() => chooseServer(item.id)}
-                        class="group flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-white/[0.025]">
-                        <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">
-                            <Reicon name="servers" />
-                        </span>
-                        <span class="min-w-0 flex-1">
-                            <span class="block truncate text-[13px] font-semibold text-black dark:text-fg">
-                                {item.name}
-                            </span>
-                            <span class="block truncate text-[11px] text-neutral-500 dark:text-fg-faint">
-                                {item.description}
-                            </span>
-                        </span>
-                        <StatusBadge type="success" status="Running" />
-                    </button>
+                    {@render serverButton(item)}
                 {:else}
                     {#if select.buildServers.length === 0 && !select.onlyBuildServerAvailable}
                         <Empty title="No available servers" description="Validate a reachable server before creating this resource." iconName="servers" size="sm">
@@ -786,6 +950,6 @@
         </SettingsSection>
     {/if}
     {#if step === 'select-postgresql-type' || step === 'select-redis-type'}
-        <DatabaseImageStep kind={step === 'select-postgresql-type' ? 'postgresql' : 'redis'} onselect={submitChoice} />
+        <DatabaseImageStep kind={step === 'select-postgresql-type' ? 'postgresql' : 'redis'} onselect={chooseImage} />
     {/if}
 </div>

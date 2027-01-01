@@ -152,7 +152,7 @@
                     <x-modal-confirmation title="Confirm Application Restart?" buttonTitle="Restart"
                         submitAction="restart" :ignoreWire="false"
                         :warningMessage="$restartPlan['builds']
-                            ? 'This restart builds a new image, because a build setting changed: ' . e($restartReasonText) . '.'
+                            ? 'This restart builds a new image, because ' . e($restartPlan['outdatedImageReason'] ?? 'a build setting changed: ' . $restartReasonText) . '.'
                             : 'This restart does not build. It recreates the container from the current image.'"
                         :actions="$restartPlan['builds']
                             ? [

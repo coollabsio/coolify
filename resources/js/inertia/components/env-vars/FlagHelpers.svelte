@@ -4,6 +4,10 @@
 
     export const LITERAL_HELPER =
         "Literal means $VARIABLES in the value is kept as the actual characters '$VARIABLES' instead of being resolved from another variable. Useful when your value contains a $ sign.";
+
+    /** A variable of a cluster application (show.blade.php $showFileSecret). */
+    export const CLUSTER_BUILDTIME_HELPER =
+        'Make this variable available during the build. A locked variable or a secret file is a build secret: a Dockerfile reads it only with RUN --mount=type=secret,id=NAME, and it is never a build arg or in the image. Every other variable is a build arg, which ARG reads and which can stay in the image history.';
 </script>
 
 {#snippet buildtimeHelper()}

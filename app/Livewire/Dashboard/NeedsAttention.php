@@ -2,11 +2,8 @@
 
 namespace App\Livewire\Dashboard;
 
-use App\Actions\Dashboard\LoadDashboard;
-use App\Services\Dashboard\AttentionItem;
-use App\Services\Dashboard\CheckProviders;
+use App\Actions\Dashboard\LoadAttentionItems;
 use Illuminate\Contracts\View\View;
-use Illuminate\Support\Collection;
 use Livewire\Component;
 
 /**
@@ -17,14 +14,6 @@ class NeedsAttention extends Component
 {
     public function render(): View
     {
-        return view('livewire.dashboard.needs-attention', ['items' => $this->items()]);
-    }
-
-    /**
-     * @return Collection<int, AttentionItem>
-     */
-    private function items(): Collection
-    {
-        return app(CheckProviders::class)->urgent(auth()->user(), currentTeam(), LoadDashboard::ATTENTION_LIMIT);
+        return view('livewire.dashboard.needs-attention', ['items' => LoadAttentionItems::run(auth()->user(), currentTeam())]);
     }
 }

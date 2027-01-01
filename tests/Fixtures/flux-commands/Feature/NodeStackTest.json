@@ -1,0 +1,1730 @@
+{
+    "source": "tests/Feature/NodeStackTest.php",
+    "recordings": [
+        {
+            "tests": [
+                "`names and traffic` → it allows all traffic between the services of a stack on Nodes that support it"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.2/32",
+                        "listen_port": 51820,
+                        "revision": 1,
+                        "peers": [
+                            {
+                                "public_key": "key-<random:1>",
+                                "endpoint": "203.0.113.11:51820",
+                                "allowed_ips": [
+                                    "10.240.0.3/32",
+                                    "10.250.2.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:3>",
+                        "revision": 1,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "<cidr:1>",
+                        "local_node_ip": "10.240.0.2",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "10.250.1.0/24",
+                            "10.250.2.0/24"
+                        ],
+                        "rules": [],
+                        "stack_rules": [
+                            {
+                                "source_ip": "10.250.1.2",
+                                "destination_ip": "10.250.1.4"
+                            },
+                            {
+                                "source_ip": "10.250.1.3",
+                                "destination_ip": "10.250.1.4"
+                            },
+                            {
+                                "source_ip": "10.250.1.4",
+                                "destination_ip": "10.250.1.2"
+                            },
+                            {
+                                "source_ip": "10.250.1.4",
+                                "destination_ip": "10.250.1.3"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:4>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:5>",
+                        "bind_address": "10.240.0.2",
+                        "node_dns_name": "node-a",
+                        "peers": [
+                            "10.240.0.3:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:6>",
+                        "command_id": "<id:7>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.3/32",
+                        "listen_port": 51820,
+                        "revision": 1,
+                        "peers": [
+                            {
+                                "public_key": "key-<random:2>",
+                                "endpoint": "203.0.113.10:51820",
+                                "allowed_ips": [
+                                    "10.240.0.2/32",
+                                    "10.250.1.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:6>",
+                        "command_id": "<id:8>",
+                        "revision": 1,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "<cidr:1>",
+                        "local_node_ip": "10.240.0.3",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "10.250.1.0/24",
+                            "10.250.2.0/24"
+                        ],
+                        "rules": []
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:6>",
+                        "command_id": "<id:9>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:5>",
+                        "bind_address": "10.240.0.3",
+                        "node_dns_name": "old",
+                        "peers": [
+                            "10.240.0.2:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:10>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:6>",
+                        "command_id": "<id:11>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:12>",
+                        "enabled": true,
+                        "caddy_version": "v2.11.7",
+                        "revision": 1,
+                        "routes": [],
+                        "names": [
+                            {
+                                "name": "shop-web",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            },
+                            {
+                                "name": "shop-db",
+                                "workload_id": "<id:14>",
+                                "namespace": "default"
+                            },
+                            {
+                                "name": "other-web",
+                                "workload_id": "<id:15>",
+                                "namespace": "default"
+                            },
+                            {
+                                "name": "web",
+                                "workload_id": "<id:13>",
+                                "namespace": "shop"
+                            },
+                            {
+                                "name": "db",
+                                "workload_id": "<id:14>",
+                                "namespace": "shop"
+                            },
+                            {
+                                "name": "web",
+                                "workload_id": "<id:15>",
+                                "namespace": "other"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:6>",
+                        "command_id": "<id:16>",
+                        "enabled": true,
+                        "caddy_version": "v2.11.7",
+                        "revision": 1,
+                        "routes": [],
+                        "names": [
+                            {
+                                "name": "shop-web",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            },
+                            {
+                                "name": "shop-db",
+                                "workload_id": "<id:14>",
+                                "namespace": "default"
+                            },
+                            {
+                                "name": "other-web",
+                                "workload_id": "<id:15>",
+                                "namespace": "default"
+                            },
+                            {
+                                "name": "web",
+                                "workload_id": "<id:13>",
+                                "namespace": "shop"
+                            },
+                            {
+                                "name": "db",
+                                "workload_id": "<id:14>",
+                                "namespace": "shop"
+                            },
+                            {
+                                "name": "web",
+                                "workload_id": "<id:15>",
+                                "namespace": "other"
+                            }
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "`deploy order` → it deploys the services in depends_on order with the search domain and files"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "image": "docker.io/library/postgres:16-alpine",
+                        "command": [],
+                        "environment": {
+                            "COOLIFY_APP_NAME": "shop-postgres",
+                            "COOLIFY_ENVIRONMENT_NAME": "<name:1>",
+                            "COOLIFY_PROJECT_NAME": "<name:2>",
+                            "POSTGRES_DB": "appdb",
+                            "POSTGRES_PASSWORD": "<random:1>",
+                            "POSTGRES_USER": "<random:2>"
+                        },
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:3>",
+                            "coolify.revision": "<id:4>",
+                            "coolify.component": "main",
+                            "coolify.project": "<id:5>",
+                            "coolify.environment": "<id:6>"
+                        },
+                        "restart_policy": "unless-stopped",
+                        "pull_policy": "newer",
+                        "network_name": "coolify-<id:1>",
+                        "network_subnet": "10.250.1.0/24",
+                        "container_ip": "10.250.1.4",
+                        "dns_server": "10.240.0.2",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null,
+                        "mounts": [
+                            {
+                                "volume_name": "coolify-vol-<id:7>",
+                                "container_path": "/var/lib/postgresql/data",
+                                "read_only": false
+                            }
+                        ],
+                        "dns_search": [
+                            "shop.coolify.internal"
+                        ],
+                        "health_check": {
+                            "command": "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}",
+                            "interval_seconds": 5,
+                            "timeout_seconds": 20,
+                            "retries": 10,
+                            "start_period_seconds": 0
+                        }
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:8>",
+                        "name": "coolify-<id:9>-main",
+                        "image": "ghcr.io/acme/app:1",
+                        "command": [
+                            "./migrate.sh"
+                        ],
+                        "environment": {
+                            "COOLIFY_APP_NAME": "shop-migrate",
+                            "COOLIFY_ENVIRONMENT_NAME": "<name:1>",
+                            "COOLIFY_PROJECT_NAME": "<name:2>"
+                        },
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:9>",
+                            "coolify.revision": "<id:10>",
+                            "coolify.component": "main",
+                            "coolify.project": "<id:5>",
+                            "coolify.environment": "<id:6>"
+                        },
+                        "restart_policy": "no",
+                        "pull_policy": "newer",
+                        "network_name": "coolify-<id:1>",
+                        "network_subnet": "10.250.1.0/24",
+                        "container_ip": "10.250.1.3",
+                        "dns_server": "10.240.0.2",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null,
+                        "dns_search": [
+                            "shop.coolify.internal"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:11>",
+                        "name": "coolify-<id:12>-main",
+                        "image": "ghcr.io/acme/app:1",
+                        "command": [
+                            "/bin/sh",
+                            "-c",
+                            "./start.sh",
+                            "--db",
+                            "postgres"
+                        ],
+                        "environment": {
+                            "APP_URL": "http://app-<id:13>.203.0.113.10.sslip.io",
+                            "COOLIFY_APP_NAME": "shop-app",
+                            "COOLIFY_ENVIRONMENT_NAME": "<name:1>",
+                            "COOLIFY_PROJECT_NAME": "<name:2>",
+                            "DB_NAME": "appdb",
+                            "DB_PASSWORD": "<random:1>",
+                            "DB_USER": "<random:2>",
+                            "SERVICE_URL_APP_3000": "http://app-<id:13>.203.0.113.10.sslip.io",
+                            "SHELL_VALUE": "${HOME}"
+                        },
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:12>",
+                            "coolify.revision": "<id:14>",
+                            "coolify.component": "main",
+                            "coolify.project": "<id:5>",
+                            "coolify.environment": "<id:6>"
+                        },
+                        "restart_policy": "unless-stopped",
+                        "pull_policy": "newer",
+                        "network_name": "coolify-<id:1>",
+                        "network_subnet": "10.250.1.0/24",
+                        "container_ip": "10.250.1.2",
+                        "dns_server": "10.240.0.2",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null,
+                        "mounts": [
+                            {
+                                "volume_name": "coolify-vol-<id:15>",
+                                "container_path": "/app/uploads",
+                                "read_only": false
+                            }
+                        ],
+                        "files": [
+                            {
+                                "path": "/app/config.yml",
+                                "content_base64": "bmFtZTogJHtTRVJWSUNFX05BTUVfQVBQfQpwb3J0OiAzMDAwCg==",
+                                "mode": "0644",
+                                "directory": false
+                            }
+                        ],
+                        "dns_search": [
+                            "shop.coolify.internal"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "`deploy order` → it runs the exec form of a Compose health check without a shell, only on a Sentinel that supports it"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "image": "docker.io/library/postgres:16-alpine",
+                        "command": [],
+                        "environment": {
+                            "COOLIFY_APP_NAME": "shop-postgres",
+                            "COOLIFY_ENVIRONMENT_NAME": "<name:1>",
+                            "COOLIFY_PROJECT_NAME": "<name:2>",
+                            "POSTGRES_DB": "appdb",
+                            "POSTGRES_PASSWORD": "<random:1>",
+                            "POSTGRES_USER": "<random:2>"
+                        },
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:3>",
+                            "coolify.revision": "<id:4>",
+                            "coolify.component": "main",
+                            "coolify.project": "<id:5>",
+                            "coolify.environment": "<id:6>"
+                        },
+                        "restart_policy": "unless-stopped",
+                        "pull_policy": "newer",
+                        "network_name": "coolify-<id:1>",
+                        "network_subnet": "10.250.1.0/24",
+                        "container_ip": "10.250.1.4",
+                        "dns_server": "10.240.0.2",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null,
+                        "mounts": [
+                            {
+                                "volume_name": "coolify-vol-<id:7>",
+                                "container_path": "/var/lib/postgresql/data",
+                                "read_only": false
+                            }
+                        ],
+                        "dns_search": [
+                            "shop.coolify.internal"
+                        ],
+                        "health_check": {
+                            "command": "[\"pg_isready\",\"-d\",\"appdb\"]",
+                            "interval_seconds": 5,
+                            "timeout_seconds": 20,
+                            "retries": 10,
+                            "start_period_seconds": 0
+                        }
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:8>",
+                        "name": "coolify-<id:9>-main",
+                        "image": "ghcr.io/acme/app:1",
+                        "command": [
+                            "./migrate.sh"
+                        ],
+                        "environment": {
+                            "COOLIFY_APP_NAME": "shop-migrate",
+                            "COOLIFY_ENVIRONMENT_NAME": "<name:1>",
+                            "COOLIFY_PROJECT_NAME": "<name:2>"
+                        },
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:9>",
+                            "coolify.revision": "<id:10>",
+                            "coolify.component": "main",
+                            "coolify.project": "<id:5>",
+                            "coolify.environment": "<id:6>"
+                        },
+                        "restart_policy": "no",
+                        "pull_policy": "newer",
+                        "network_name": "coolify-<id:1>",
+                        "network_subnet": "10.250.1.0/24",
+                        "container_ip": "10.250.1.3",
+                        "dns_server": "10.240.0.2",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null,
+                        "dns_search": [
+                            "shop.coolify.internal"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:11>",
+                        "name": "coolify-<id:12>-main",
+                        "image": "ghcr.io/acme/app:1",
+                        "command": [
+                            "/bin/sh",
+                            "-c",
+                            "./start.sh",
+                            "--db",
+                            "postgres"
+                        ],
+                        "environment": {
+                            "APP_URL": "http://app-<id:13>.203.0.113.10.sslip.io",
+                            "COOLIFY_APP_NAME": "shop-app",
+                            "COOLIFY_ENVIRONMENT_NAME": "<name:1>",
+                            "COOLIFY_PROJECT_NAME": "<name:2>",
+                            "DB_NAME": "appdb",
+                            "DB_PASSWORD": "<random:1>",
+                            "DB_USER": "<random:2>",
+                            "SERVICE_URL_APP_3000": "http://app-<id:13>.203.0.113.10.sslip.io",
+                            "SHELL_VALUE": "${HOME}"
+                        },
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:12>",
+                            "coolify.revision": "<id:14>",
+                            "coolify.component": "main",
+                            "coolify.project": "<id:5>",
+                            "coolify.environment": "<id:6>"
+                        },
+                        "restart_policy": "unless-stopped",
+                        "pull_policy": "newer",
+                        "network_name": "coolify-<id:1>",
+                        "network_subnet": "10.250.1.0/24",
+                        "container_ip": "10.250.1.2",
+                        "dns_server": "10.240.0.2",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null,
+                        "mounts": [
+                            {
+                                "volume_name": "coolify-vol-<id:15>",
+                                "container_path": "/app/uploads",
+                                "read_only": false
+                            }
+                        ],
+                        "files": [
+                            {
+                                "path": "/app/config.yml",
+                                "content_base64": "bmFtZTogJHtTRVJWSUNFX05BTUVfQVBQfQpwb3J0OiAzMDAwCg==",
+                                "mode": "0644",
+                                "directory": false
+                            }
+                        ],
+                        "dns_search": [
+                            "shop.coolify.internal"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "`deploy order` → it stops at a dependency that does not get healthy and updates no service"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "image": "docker.io/library/postgres:16-alpine",
+                        "command": [],
+                        "environment": {
+                            "COOLIFY_APP_NAME": "shop-postgres",
+                            "COOLIFY_ENVIRONMENT_NAME": "<name:1>",
+                            "COOLIFY_PROJECT_NAME": "<name:2>",
+                            "POSTGRES_DB": "appdb",
+                            "POSTGRES_PASSWORD": "<random:1>",
+                            "POSTGRES_USER": "<random:2>"
+                        },
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:3>",
+                            "coolify.revision": "<id:4>",
+                            "coolify.component": "main",
+                            "coolify.project": "<id:5>",
+                            "coolify.environment": "<id:6>"
+                        },
+                        "restart_policy": "unless-stopped",
+                        "pull_policy": "newer",
+                        "network_name": "coolify-<id:1>",
+                        "network_subnet": "10.250.1.0/24",
+                        "container_ip": "10.250.1.4",
+                        "dns_server": "10.240.0.2",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null,
+                        "mounts": [
+                            {
+                                "volume_name": "coolify-vol-<id:7>",
+                                "container_path": "/var/lib/postgresql/data",
+                                "read_only": false
+                            }
+                        ],
+                        "dns_search": [
+                            "shop.coolify.internal"
+                        ],
+                        "health_check": {
+                            "command": "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}",
+                            "interval_seconds": 5,
+                            "timeout_seconds": 20,
+                            "retries": 10,
+                            "start_period_seconds": 0
+                        }
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "`deploy order` → it fails when a one-time service exits with an error"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "image": "docker.io/library/postgres:16-alpine",
+                        "command": [],
+                        "environment": {
+                            "COOLIFY_APP_NAME": "shop-postgres",
+                            "COOLIFY_ENVIRONMENT_NAME": "<name:1>",
+                            "COOLIFY_PROJECT_NAME": "<name:2>",
+                            "POSTGRES_DB": "appdb",
+                            "POSTGRES_PASSWORD": "<random:1>",
+                            "POSTGRES_USER": "<random:2>"
+                        },
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:3>",
+                            "coolify.revision": "<id:4>",
+                            "coolify.component": "main",
+                            "coolify.project": "<id:5>",
+                            "coolify.environment": "<id:6>"
+                        },
+                        "restart_policy": "unless-stopped",
+                        "pull_policy": "newer",
+                        "network_name": "coolify-<id:1>",
+                        "network_subnet": "10.250.1.0/24",
+                        "container_ip": "10.250.1.4",
+                        "dns_server": "10.240.0.2",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null,
+                        "mounts": [
+                            {
+                                "volume_name": "coolify-vol-<id:7>",
+                                "container_path": "/var/lib/postgresql/data",
+                                "read_only": false
+                            }
+                        ],
+                        "dns_search": [
+                            "shop.coolify.internal"
+                        ],
+                        "health_check": {
+                            "command": "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}",
+                            "interval_seconds": 5,
+                            "timeout_seconds": 20,
+                            "retries": 10,
+                            "start_period_seconds": 0
+                        }
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:8>",
+                        "name": "coolify-<id:9>-main",
+                        "image": "ghcr.io/acme/app:1",
+                        "command": [
+                            "./migrate.sh"
+                        ],
+                        "environment": {
+                            "COOLIFY_APP_NAME": "shop-migrate",
+                            "COOLIFY_ENVIRONMENT_NAME": "<name:1>",
+                            "COOLIFY_PROJECT_NAME": "<name:2>"
+                        },
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:9>",
+                            "coolify.revision": "<id:10>",
+                            "coolify.component": "main",
+                            "coolify.project": "<id:5>",
+                            "coolify.environment": "<id:6>"
+                        },
+                        "restart_policy": "no",
+                        "pull_policy": "newer",
+                        "network_name": "coolify-<id:1>",
+                        "network_subnet": "10.250.1.0/24",
+                        "container_ip": "10.250.1.3",
+                        "dns_server": "10.240.0.2",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null,
+                        "dns_search": [
+                            "shop.coolify.internal"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "`authorization` → it deletes every service of a stack and then the stack"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "action": "remove"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:4>",
+                        "name": "coolify-<id:5>-main",
+                        "action": "remove"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "`shared volumes` → it deploys a service with a writable stack volume stop-then-start, and a read-only one rolling",
+                "`shared volumes` → it blocks deploys of every service of the group while the group moves"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "`shared volumes` → it moves the whole volume group with one copy of each volume and starts it in depends_on order"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/volume.serve",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<uuid:1>",
+                        "transfer_id": "<id:2>",
+                        "names": [
+                            "coolify-vol-<id:3>",
+                            "coolify-vol-<id:4>"
+                        ],
+                        "peer_ip": "10.240.0.3",
+                        "secret": "<secret:1>",
+                        "expires_at_unix_ms": "<unix_ms:1>",
+                        "stop": false
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/volume.receive",
+                    "body": {
+                        "server_id": "<id:5>",
+                        "command_id": "<uuid:2>",
+                        "transfer_id": "<id:2>",
+                        "pass": "warm",
+                        "source_address": "10.240.0.1",
+                        "source_port": 8730,
+                        "secret": "<secret:1>",
+                        "names": [
+                            "coolify-vol-<id:3>",
+                            "coolify-vol-<id:4>"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:6>",
+                        "name": "coolify-<id:7>-main",
+                        "action": "stop",
+                        "stop_timeout_seconds": 120
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:8>",
+                        "name": "coolify-<id:9>-main",
+                        "action": "stop",
+                        "stop_timeout_seconds": 120
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/volume.receive",
+                    "body": {
+                        "server_id": "<id:5>",
+                        "command_id": "<uuid:3>",
+                        "transfer_id": "<id:2>",
+                        "pass": "final",
+                        "source_address": "10.240.0.1",
+                        "source_port": 8730,
+                        "secret": "<secret:1>",
+                        "names": [
+                            "coolify-vol-<id:3>",
+                            "coolify-vol-<id:4>"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/volume.receive",
+                    "body": {
+                        "server_id": "<id:5>",
+                        "command_id": "<uuid:4>",
+                        "transfer_id": "<id:2>",
+                        "pass": "verify",
+                        "source_address": "10.240.0.1",
+                        "source_port": 8730,
+                        "secret": "<secret:1>",
+                        "names": [
+                            "coolify-vol-<id:3>",
+                            "coolify-vol-<id:4>"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:5>",
+                        "command_id": "<id:10>",
+                        "name": "coolify-<id:11>-main",
+                        "image": "docker.io/library/busybox:latest",
+                        "command": [
+                            "sh",
+                            "-c",
+                            "echo ok > /data/ready"
+                        ],
+                        "environment": {
+                            "COOLIFY_APP_NAME": "shop-init",
+                            "COOLIFY_ENVIRONMENT_NAME": "<name:1>",
+                            "COOLIFY_PROJECT_NAME": "<name:2>"
+                        },
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:11>",
+                            "coolify.revision": "<id:12>",
+                            "coolify.component": "main",
+                            "coolify.project": "<id:13>",
+                            "coolify.environment": "<id:14>"
+                        },
+                        "restart_policy": "no",
+                        "pull_policy": "missing",
+                        "network_name": "coolify-<id:5>",
+                        "network_subnet": "10.250.2.0/24",
+                        "container_ip": "10.250.2.3",
+                        "dns_server": "10.240.0.3",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null,
+                        "mounts": [
+                            {
+                                "volume_name": "coolify-vol-<id:4>",
+                                "container_path": "/data",
+                                "read_only": false
+                            }
+                        ],
+                        "dns_search": [
+                            "shop.coolify.internal"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:5>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:5>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:5>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:5>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:5>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:5>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:5>",
+                        "command_id": "<id:15>",
+                        "name": "coolify-<id:7>-main",
+                        "image": "docker.io/library/nginx:latest",
+                        "command": [],
+                        "environment": {
+                            "COOLIFY_APP_NAME": "shop-reader",
+                            "COOLIFY_ENVIRONMENT_NAME": "<name:1>",
+                            "COOLIFY_PROJECT_NAME": "<name:2>"
+                        },
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:7>",
+                            "coolify.revision": "<id:16>",
+                            "coolify.component": "main",
+                            "coolify.project": "<id:13>",
+                            "coolify.environment": "<id:14>"
+                        },
+                        "restart_policy": "unless-stopped",
+                        "pull_policy": "missing",
+                        "network_name": "coolify-<id:5>",
+                        "network_subnet": "10.250.2.0/24",
+                        "container_ip": "10.250.2.2",
+                        "dns_server": "10.240.0.3",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null,
+                        "mounts": [
+                            {
+                                "volume_name": "coolify-vol-<id:4>",
+                                "container_path": "/usr/share/nginx/html",
+                                "read_only": true
+                            }
+                        ],
+                        "dns_search": [
+                            "shop.coolify.internal"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:5>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:5>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:5>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:5>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:5>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:5>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:5>",
+                        "command_id": "<id:17>",
+                        "name": "coolify-<id:9>-main",
+                        "image": "docker.io/library/nginx:latest",
+                        "command": [],
+                        "environment": {
+                            "COOLIFY_APP_NAME": "shop-app",
+                            "COOLIFY_ENVIRONMENT_NAME": "<name:1>",
+                            "COOLIFY_PROJECT_NAME": "<name:2>"
+                        },
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:9>",
+                            "coolify.revision": "<id:18>",
+                            "coolify.component": "main",
+                            "coolify.project": "<id:13>",
+                            "coolify.environment": "<id:14>"
+                        },
+                        "restart_policy": "unless-stopped",
+                        "pull_policy": "missing",
+                        "network_name": "coolify-<id:5>",
+                        "network_subnet": "10.250.2.0/24",
+                        "container_ip": "10.250.2.4",
+                        "dns_server": "10.240.0.3",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null,
+                        "mounts": [
+                            {
+                                "volume_name": "coolify-vol-<id:3>",
+                                "container_path": "/cache",
+                                "read_only": false
+                            },
+                            {
+                                "volume_name": "coolify-vol-<id:4>",
+                                "container_path": "/data",
+                                "read_only": false
+                            }
+                        ],
+                        "dns_search": [
+                            "shop.coolify.internal"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:5>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:5>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:5>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:5>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:5>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:5>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:19>",
+                        "name": "coolify-<id:7>-main",
+                        "action": "remove"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:20>",
+                        "name": "coolify-<id:11>-main",
+                        "action": "remove"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:21>",
+                        "name": "coolify-<id:9>-main",
+                        "action": "remove"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/volume.serve",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<uuid:5>",
+                        "transfer_id": "<id:2>",
+                        "stop": true
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "`shared volumes` → it keeps a stack volume while a service mounts it, and deletes it with the stack"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "action": "remove"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:4>",
+                        "name": "coolify-<id:5>-main",
+                        "action": "remove"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:6>",
+                        "name": "coolify-<id:7>-main",
+                        "action": "remove"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/volume.delete",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<uuid:1>",
+                        "names": [
+                            "coolify-vol-<id:8>"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:9>",
+                        "name": "coolify-<id:10>-main",
+                        "action": "remove"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/volume.delete",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<uuid:2>",
+                        "names": [
+                            "coolify-vol-<id:11>"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/volume.delete",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<uuid:3>",
+                        "names": [
+                            "coolify-vol-<id:12>"
+                        ]
+                    }
+                }
+            ]
+        }
+    ]
+}

@@ -512,6 +512,16 @@ class PrivateKey extends BaseModel
         return $this->hasMany(Application::class);
     }
 
+    public function nodeWorkloads()
+    {
+        return $this->hasMany(NodeWorkload::class);
+    }
+
+    public function nodes(): HasMany
+    {
+        return $this->hasMany(Node::class);
+    }
+
     public function githubApps()
     {
         return $this->hasMany(GithubApp::class);
@@ -537,6 +547,8 @@ class PrivateKey extends BaseModel
         return $this->servers()->exists()
             || $this->s3Storages()->exists()
             || $this->applications()->exists()
+            || $this->nodeWorkloads()->exists()
+            || $this->nodes()->exists()
             || $this->githubApps()->exists()
             || $this->gitlabApps()->exists()
             || $this->giteaApps()->exists();

@@ -9,12 +9,14 @@ use App\Http\Controllers\Webhook\Concerns\DetectsSkipDeployCommits;
 use App\Http\Controllers\Webhook\Concerns\MatchesManualWebhookApplications;
 use App\Http\Controllers\Webhook\Concerns\ReadsWebhookPushPayload;
 use App\Http\Controllers\Webhook\Concerns\RoutesConfigPushes;
+use App\Http\Controllers\Webhook\Concerns\StartsClusterWebhookBuilds;
 use App\Http\Controllers\Webhook\Concerns\ValidatesPreviewDeploymentRepository;
 use App\Models\Application;
 use App\Models\ApplicationPreview;
 use App\Models\GitlabApp;
 use App\Services\ServerTransfer\TransferFinishChecklist;
 use App\Support\GitSourceSetupState;
+use App\Support\PullRequestWebhook;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -27,6 +29,7 @@ class Gitlab extends Controller
     use MatchesManualWebhookApplications;
     use ReadsWebhookPushPayload;
     use RoutesConfigPushes;
+    use StartsClusterWebhookBuilds;
     use ValidatesPreviewDeploymentRepository;
 
     public function redirect(Request $request)
@@ -154,6 +157,7 @@ class Gitlab extends Controller
                 $applications = $applications->where('git_branch', $branch)->get();
                 $changed_files = $this->webhookPushChangedFiles($payload);
                 $skip_deploy_commits = self::shouldSkipDeploy($this->webhookPushCommitMessages($payload));
+                $return_payloads = $return_payloads->merge($this->startSourceAppClusterBuilds($gitlab_app, data_get($payload, 'project.path_with_namespace'), $branch, $commit, $skip_deploy_commits, $this->clusterPushChangedFiles('gitlab', $payload)));
 
                 foreach ($applications as $application) {
                     if (! $application->destination->server->isFunctional()) {
@@ -242,6 +246,16 @@ class Gitlab extends Controller
                     'commit' => $commit,
                     'skip_deploy' => $skip_deploy_pr,
                 ] = $this->readMergeRequestPayload($payload);
+                $from_fork = $this->isPreviewDeploymentFromFork(
+                    data_get($payload, 'object_attributes.source_project_id'),
+                    data_get($payload, 'object_attributes.target_project_id'),
+                    data_get($payload, 'project.id'),
+                );
+                $pull_request = PullRequestWebhook::forAction('gitlab', $action, $pull_request_id, $base_branch, $commit, "refs/merge-requests/{$pull_request_id}/head",
+                    $pull_request_html_url, $from_fork ?? true, $skip_deploy_pr, $from_fork === null ? 'The target project of the merge request is not the project of the webhook.' : null);
+                if ($pull_request !== null) {
+                    $return_payloads = $return_payloads->merge($this->startSourceAppClusterPreviews($gitlab_app, data_get($payload, 'project.path_with_namespace'), $pull_request));
+                }
 
                 if (! in_array($action, ['closed', 'close', 'merge'])) {
                     $applications->where('git_branch', $base_branch);
@@ -457,17 +471,32 @@ class Gitlab extends Controller
             $applications = Application::query();
             if ($x_gitlab_event === 'push') {
                 $applications = $this->manualWebhookApplications($applications->where('git_branch', $branch), $full_name);
+                $return_payloads = $return_payloads->merge($this->startManualWebhookClusterBuilds('gitlab', $full_name, $branch, $commit, $skip_deploy_commits,
+                    fn (string $secret): bool => hash_equals($secret, $x_gitlab_token), $payload));
                 if ($applications->isEmpty()) {
-                    return $this->unauthenticatedManualWebhookResponse();
+                    return $this->clusterOnlyManualWebhookResponse($return_payloads, $failure_attempt);
                 }
             }
             if ($x_gitlab_event === 'merge_request') {
+                $from_fork = $this->isPreviewDeploymentFromFork(
+                    data_get($payload, 'object_attributes.source_project_id'),
+                    data_get($payload, 'object_attributes.target_project_id'),
+                    data_get($payload, 'project.id'),
+                );
+                $pull_request = PullRequestWebhook::forAction('gitlab', $action, $pull_request_id, $base_branch, $commit, "refs/merge-requests/{$pull_request_id}/head",
+                    $pull_request_html_url, $from_fork ?? true, $skip_deploy_pr, $from_fork === null ? 'The target project of the merge request is not the project of the webhook.' : null);
+                if ($pull_request !== null) {
+                    $return_payloads = $return_payloads->merge($this->startManualWebhookClusterPreviews('gitlab', $full_name, $pull_request,
+                        fn (string $secret): bool => hash_equals($secret, $x_gitlab_token)));
+                }
                 if (! in_array($action, ['closed', 'close', 'merge'])) {
                     $applications->where('git_branch', $base_branch);
                 }
                 $applications = $this->manualWebhookApplications($applications, $full_name);
                 if ($applications->isEmpty()) {
-                    return $this->unauthenticatedManualWebhookResponse();
+                    return $pull_request === null
+                        ? response("Nothing to do. Action '$action' is not supported.")
+                        : $this->clusterOnlyManualWebhookResponse($return_payloads, $failure_attempt);
                 }
             }
             foreach ($applications as $application) {

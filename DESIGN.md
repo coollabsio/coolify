@@ -393,7 +393,8 @@ Class names below are examples. Keep the values and structure.
 
 - Use one primary button per area. Other actions are neutral buttons.
 - Destructive actions use the error color for text and focus ring.
-- With Appearance → Style → Flat, all buttons lose the raised edge.
+- Flat is the default of Appearance → Style: buttons have no raised edge. The
+  depth edge shows only when the user selects 3D.
 
 ### Menus, listboxes, and popovers
 
@@ -744,9 +745,9 @@ color. Row-hover states keep the lighter `dark:hover:bg-white/[0.025]`.
 
 ### Global shell
 
-- Main sidebar groups are compact and use outline Reicons. With Appearance →
-  Navigation items → Flat, rows are 32px high.
-- With the default tile items (not Appearance → Navigation items → Flat), each
+- Main sidebar groups are compact and use outline Reicons. With the
+  default Flat style, rows are 32px high.
+- With tile items (Appearance → Style → 3D), each
   icon sits in a 30px 3D tile (16px icon, 6px padding, 1px border) in a 36px row.
 - With tile items, the row has no fill: the current item shows through its
   purple accent tile and its brighter label. The dark active tile has a 2px
@@ -859,6 +860,24 @@ deployment, and a foldable Recent deployments panel at the bottom left (active, 
 recent; a row shows its card, the status opens the deployment). Communicate server health with
 the shared status badge.
 
+When the cluster stack is enabled and the team has a cluster, the Servers
+section heading carries a List / Map `view-toggle` (remembered in
+`coolify-dashboard-servers-view`, Map by default). The read-only map
+(`livewire:dashboard.cluster-map`, `resources/js/cluster-map.js`) shows one
+frame per cluster with its server cards and application rows (status dot plus
+name), and a dashed Docker servers frame. The optional Traffic layer (off by
+default, `coolify-dashboard-map-traffic`) draws firewall rules as dashed accent
+lines and public domains as neutral lines from an Internet marker. With the
+layer on, each cluster becomes a layered drawing: Internet node, one
+equal-width domain label per public application, then the server cards stacked
+in one column (a second column only above four servers). Labels sit level with
+their application rows, so public lines are straight where possible and gentle
+horizontal-tangent curves otherwise; firewall rules run as rounded arcs in
+lanes right of the column, nested rules on inner lanes. Lines never cross a
+card they do not connect and open a details popover with an Edit rules link. Below `sm` the map becomes a
+stacked list without pan, zoom, or traffic lines. Never show IP addresses on
+the map.
+
 Fleet-wide topics (Security, Vulnerabilities, Backups) are tabs of the
 dashboard under `/dashboard/<topic>`, not sidebar items. Every tab page, the
 Overview, and the dashboard canvas start with `<livewire:dashboard.tabs>`: an
@@ -884,6 +903,25 @@ Collection cards are `min-h-28` or `min-h-32`, use a 32px icon tile, and keep
 secondary metadata at 11px. They must not grow into dashboard-sized summary
 cards. Sources, destinations, S3 storage, private keys, and shared-variable
 scopes use this pattern.
+
+The Servers page groups servers by kind. When the cluster stack is enabled,
+a Clusters section lists one card per cluster (name, server count, network
+status badge, Cluster settings button) with a dense server table inside, then
+a "Not in a cluster" card, then the Docker servers table. A single Add server
+action opens a two-card choice between a cluster server and a Docker server.
+In UI copy a `Node` is always a "server"; say "cluster server" and "Docker
+server" where both kinds appear together.
+
+The Applications page of a cluster server lists one row per application:
+name, status badge, the compact `x-cluster-applications.links` dropdown, and
+one muted line with its latest operation on this server ("Deployed 15 hours
+ago", errors in the error tone, deployments linking to their log). Row actions
+reuse `x-cluster-applications.deployment-actions` (Deploy plus a menu with
+Restart/Stop or Remove container) and append server-only items such as Move to
+another server and Edit internal DNS name. Each row renders its own hidden
+confirmation triggers, keyed by the workload uuid and state. The full operation
+history lives on the server's Activity page as a paginated dense table with a
+Status/Application multi-select filter.
 
 Top-level settings families such as Team, Notifications, Keys & Tokens, and
 instance Settings use their `*settings-layout` component: the same grouped,

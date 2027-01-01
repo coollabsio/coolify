@@ -2,8 +2,8 @@
 
 namespace App\Traits;
 
+use App\Actions\User\EndUserSessions;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Session;
 
 trait DeletesUserSessions
@@ -20,7 +20,7 @@ trait DeletesUserSessions
             Session::invalidate();
             Session::regenerateToken();
         }
-        DB::table('sessions')->where('user_id', $this->id)->delete();
+        EndUserSessions::run($this->id);
     }
 
     /**

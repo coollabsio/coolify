@@ -5,11 +5,13 @@ namespace App\Services;
 use App\Events\BackupCreated;
 use App\Events\DockerCleanupDone;
 use App\Events\ScheduledTaskDone;
+use App\Jobs\CleanupNodeImagesJob;
 use App\Jobs\DatabaseBackupJob;
 use App\Jobs\DockerCleanupJob;
 use App\Jobs\ScheduledTaskJob;
 use App\Jobs\VolumeBackupJob;
 use App\Models\DockerCleanupExecution;
+use App\Models\Node;
 use App\Models\NotificationThrottle;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\ScheduledDatabaseBackupExecution;
@@ -174,17 +176,7 @@ class ScheduledJobDeliveryService
             return false;
         }
 
-        if ($last->gte($scheduledFor)) {
-            return true;
-        }
-
-        if (preg_match('/^[\d,\-]+$/', (string) $cron->getExpression(CronExpression::HOUR)) !== 1) {
-            return false;
-        }
-
-        $format = 'Y-m-d H:i';
-
-        return $last->copy()->setTimezone($timezone)->format($format) === $scheduledFor->copy()->setTimezone($timezone)->format($format);
+        return $last->gte($scheduledFor) || cronRepeatsLocalTime($cron, $last, $scheduledFor, $timezone);
     }
 
     /**
@@ -608,6 +600,9 @@ class ScheduledJobDeliveryService
                 : null,
             'volume-backup' => ($backup = ScheduledVolumeBackup::find($occurrence->resource_id))
                 ? new VolumeBackupJob($backup, $occurrence->uuid)
+                : null,
+            'node-image-cleanup' => Node::query()->whereKey($occurrence->resource_id)->exists()
+                ? new CleanupNodeImagesJob(null, $occurrence->uuid, $occurrence->resource_id)
                 : null,
             'docker-cleanup' => ($server = Server::find($occurrence->resource_id))
                 ? new DockerCleanupJob(

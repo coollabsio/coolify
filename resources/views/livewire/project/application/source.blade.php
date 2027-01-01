@@ -28,11 +28,13 @@
             </x-slot:actions>
 
             <div class="grid gap-4 lg:grid-cols-2">
-                <x-forms.input placeholder="coollabsio/coolify-example" id="gitRepository" label="Repository"
+                <x-forms.input placeholder="coollabsio/coolify-example" id="gitRepository" label="Repository" required
+                    helper="An https:// URL or an owner/repository path for a public repository or a Git App source, or an SSH URL (git@host:owner/repo.git) for a deploy key."
                     canGate="update" :canResource="$application" />
-                <x-forms.input placeholder="main" id="gitBranch" label="Branch" canGate="update"
+                <x-forms.input placeholder="main" id="gitBranch" label="Branch" required canGate="update"
                     :canResource="$application" />
                 <x-forms.input placeholder="HEAD" id="gitCommitSha" label="Commit SHA" canGate="update"
+                    helper="A full commit SHA to build on each manual and API deploy. HEAD or empty builds the latest commit of the branch. A push webhook always builds its pushed commit."
                     :canResource="$application" />
             </div>
         </x-application.settings-section>
@@ -165,153 +167,39 @@
 
     @if (filled($privateKeyId))
         <x-application.settings-section title="Deploy key"
-            description="The SSH key Coolify uses to clone this private repository." flush>
-            <div class="data-table">
-                <div class="grid grid-cols-[minmax(0,1fr)_7rem] items-center gap-3 border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[13px] font-medium text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint">
-                    <span class="pl-11">Private key</span>
-                    <span class="text-right">Selection</span>
-                </div>
-                <div class="grid min-h-14 w-full grid-cols-[minmax(0,1fr)_7rem] items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-white/[0.025] border-b border-neutral-200 last:border-b-0 dark:border-white/[0.07]">
-                    <div class="flex min-w-0 items-center gap-3">
-                        <div class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-fg-dim">
-                            <x-reicon name="keys" class="size-4" />
-                        </div>
-                        <span class="truncate text-[13px] font-semibold text-black dark:text-fg">{{ $privateKeyName }}</span>
-                    </div>
-                    <div class="flex justify-end"><x-status-badge label="Selected" type="success" /></div>
-                </div>
-                @can('update', $application)
-                    @foreach ($privateKeys as $key)
-                        <div wire:key="deploy-key-{{ $key->id }}" class="grid min-h-14 w-full grid-cols-[minmax(0,1fr)_7rem] items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-white/[0.025] border-b border-neutral-200 last:border-b-0 dark:border-white/[0.07]">
-                            <div class="flex min-w-0 items-center gap-3">
-                                <div class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-fg-dim">
-                                    <x-reicon name="keys" class="size-4" />
-                                </div>
-                                <span class="truncate text-[13px] font-semibold text-black dark:text-fg">{{ $key->name }}</span>
-                            </div>
-                            <div class="flex justify-end">
-                                <button type="button" wire:click="setPrivateKey({{ $key->id }})"
-                                    wire:loading.attr="disabled" wire:target="setPrivateKey"
-                                    title="Select {{ $key->name }}" aria-label="Select {{ $key->name }}"
-                                    class="icon-button disabled:cursor-wait disabled:opacity-60">
-                                    <span wire:loading.remove wire:target="setPrivateKey({{ $key->id }})"><x-reicon name="link" class="size-3.5" /></span>
-                                    <span wire:loading wire:target="setPrivateKey({{ $key->id }})"><x-loading compact /><span class="sr-only">Applying {{ $key->name }}</span></span>
-                                </button>
-                            </div>
-                        </div>
-                    @endforeach
-                @endcan
+            description="The SSH key Coolify uses to clone this private repository. A new key applies at once.">
+            <div class="grid gap-4 lg:grid-cols-2">
+                <x-forms.listbox htmlId="deployKey" label="Private key" required :wire="false" :value="$privateKeyId"
+                    onChange="setPrivateKey" :onChangeArgs="[]" canGate="update" :canResource="$application"
+                    :options="[
+                        ['value' => $privateKeyId, 'label' => $privateKeyName],
+                        ...$privateKeys->map(fn ($key) => ['value' => $key->id, 'label' => $key->name])->values()->all(),
+                    ]" />
             </div>
         </x-application.settings-section>
     @else
-        @can('update', $application)
-            @php
-                $currentSource = $application->source;
-                $currentSourceMorph = $currentSource?->getMorphClass();
-                $currentSourceIsGithub = $currentSourceMorph === \App\Models\GithubApp::class;
-                $currentSourceIsGitlab = $currentSourceMorph === \App\Models\GitlabApp::class;
-                $currentSourceIsGitea = $currentSourceMorph === \App\Models\GiteaApp::class;
-                $currentSourceSubtitle = match (true) {
-                    $currentSourceIsGithub && filled($currentSource->accountName()) => 'GitHub · '.$currentSource->accountName(),
-                    $currentSourceIsGithub => data_get($currentSource, 'is_public') ? 'Public GitHub' : 'GitHub · Personal account',
-                    $currentSourceIsGitlab && filled(data_get($currentSource, 'group_name')) => 'GitLab · '.$currentSource->group_name,
-                    $currentSourceIsGitlab => 'GitLab · Personal account',
-                    $currentSourceIsGitea && filled(data_get($currentSource, 'organization')) => 'Gitea · '.$currentSource->organization,
-                    $currentSourceIsGitea => 'Gitea · Personal account',
-                    default => 'Connected source',
-                };
-            @endphp
-            <x-application.settings-section title="Git source"
-                description="Switch the Git provider App Coolify uses to clone this repository.">
-                <div class="grid gap-2 sm:grid-cols-2">
-                    @if ($currentSource)
-                        <div
-                            class="relative flex min-h-16 items-center gap-3 rounded-xl border border-coollabs/30 bg-coollabs/[0.06] p-3 ring-1 ring-coollabs/20 dark:border-brand-light/30 dark:bg-brand/[0.12] dark:ring-brand-light/15"
-                            aria-current="true">
-                            <div
-                                class="flex size-9 shrink-0 items-center justify-center rounded-lg border border-coollabs/20 bg-white text-coollabs dark:border-brand-light/20 dark:bg-white/[0.04] dark:text-brand-light">
-                                <x-git-icon class="size-4" :git="$currentSourceMorph" />
-                            </div>
-                            <div class="min-w-0 flex-1">
-                                <div class="flex min-w-0 flex-wrap items-center gap-2">
-                                    <span
-                                        class="truncate text-[13px] font-semibold text-black dark:text-fg">{{ $currentSource->name }}</span>
-                                    <x-status-badge label="Current" type="success" />
-                                </div>
-                                <p class="mt-0.5 truncate text-[11px] text-neutral-500 dark:text-fg-faint">
-                                    {{ $currentSourceSubtitle }}
-                                </p>
-                            </div>
-                        </div>
-                    @endif
-
-                    @forelse ($sources as $source)
-                        @php
-                            $sourceMorph = $source->getMorphClass();
-                            $sourceIsGithub = $sourceMorph === \App\Models\GithubApp::class;
-                            $sourceIsGitlab = $sourceMorph === \App\Models\GitlabApp::class;
-                            $sourceIsGitea = $sourceMorph === \App\Models\GiteaApp::class;
-                            $sourceSubtitle = match (true) {
-                                $sourceIsGithub && filled($source->accountName()) => 'GitHub · '.$source->accountName(),
-                                $sourceIsGithub => data_get($source, 'is_public') ? 'Public GitHub' : 'GitHub · Personal account',
-                                $sourceIsGitlab && filled($source->group_name) => 'GitLab · '.$source->group_name,
-                                $sourceIsGitlab => 'GitLab · Personal account',
-                                $sourceIsGitea && filled($source->organization) => 'Gitea · '.$source->organization,
-                                $sourceIsGitea => 'Gitea · Personal account',
-                                default => 'Git source',
-                            };
-                        @endphp
-                        <x-modal-confirmation title="Change Git source?"
-                            wire:key="git-source-{{ $source->uuid }}"
-                            :actions="['Change Git source to ' . $source->name]" :buttonFullWidth="true"
-                            submitAction="changeSource({{ $source->id }}, {{ $sourceMorph }})"
-                            :confirmWithText="true" confirmationText="Change Git Source"
-                            confirmationLabel="Enter the text below to confirm changing the Git source."
-                            shortConfirmationLabel="Confirmation text" :confirmWithPassword="false">
-                            <x-slot:trigger>
-                                <button type="button"
-                                    class="group flex w-full min-h-16 items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3 text-left shadow-sm transition-all hover:-translate-y-px hover:border-neutral-300 hover:bg-neutral-50 hover:shadow-md focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14] dark:hover:bg-white/[0.05]">
-                                    <div
-                                        class="flex size-9 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 transition-colors group-hover:border-neutral-300 group-hover:text-neutral-700 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-fg-dim dark:group-hover:border-white/[0.12] dark:group-hover:text-fg">
-                                        <x-git-icon class="size-4" :git="$sourceMorph" />
-                                    </div>
-                                    <div class="min-w-0 flex-1">
-                                        <span
-                                            class="block truncate text-[13px] font-semibold text-black dark:text-fg">{{ $source->name }}</span>
-                                        <span
-                                            class="mt-0.5 block truncate text-[11px] text-neutral-500 dark:text-fg-faint">{{ $sourceSubtitle }}</span>
-                                    </div>
-                                    <x-reicon name="arrow-right"
-                                        class="size-3.5 shrink-0 text-neutral-300 opacity-0 transition-all group-hover:translate-x-0.5 group-hover:opacity-100 dark:text-fg-faint" />
-                                </button>
-                            </x-slot:trigger>
-                        </x-modal-confirmation>
-                    @empty
-                        @if (! $currentSource)
-                            <div class="col-span-full">
-                                <x-empty title="No other sources"
-                                    description="Connect another Git source before moving this application."
-                                    icon-name="sources" size="sm">
-                                    <x-slot:contents>
-                                        <a href="{{ route('source.all') }}" {{ wireNavigate() }} class="button">
-                                            Connect source
-                                        </a>
-                                    </x-slot:contents>
-                                </x-empty>
-                            </div>
-                        @endif
-                    @endforelse
-                </div>
-                @if ($currentSource && $sources->isEmpty())
-                    <p class="mt-3 text-[12px] leading-5 text-neutral-500 dark:text-fg-dim">
-                        No other sources available.
-                        <a href="{{ route('source.all') }}" {{ wireNavigate() }}
-                            class="font-medium text-coollabs underline-offset-2 hover:underline dark:text-brand-light">Connect
-                            another source</a>
-                        to switch providers.
-                    </p>
-                @endif
-            </x-application.settings-section>
-        @endcan
+        @php
+            $sourceSubtitle = fn ($source) => match ($source?->getMorphClass()) {
+                \App\Models\GithubApp::class => filled($source->accountName()) ? 'GitHub · '.$source->accountName() : (data_get($source, 'is_public') ? 'Public GitHub' : 'GitHub · Personal account'),
+                \App\Models\GitlabApp::class => filled(data_get($source, 'group_name')) ? 'GitLab · '.$source->group_name : 'GitLab · Personal account',
+                \App\Models\GiteaApp::class => filled(data_get($source, 'organization')) ? 'Gitea · '.$source->organization : 'Gitea · Personal account',
+                default => 'Git source',
+            };
+            $sourceOption = fn ($source) => ['value' => $source->id.':'.$source->getMorphClass(), 'label' => $source->name, 'description' => $sourceSubtitle($source)];
+            $currentSource = $application->source;
+        @endphp
+        <x-application.settings-section title="Source"
+            description="The Git provider App Coolify uses to clone this repository. A new source applies at once. Add more sources in Sources.">
+            <div class="grid gap-4 lg:grid-cols-2">
+                <x-forms.listbox htmlId="gitSource" label="Source" required :wire="false"
+                    :value="$currentSource ? $currentSource->id.':'.$currentSource->getMorphClass() : null"
+                    onChange="selectSource" :onChangeArgs="[]" canGate="update" :canResource="$application"
+                    emptyText="No connected source. Add one in Sources."
+                    :options="[
+                        ...($currentSource ? [$sourceOption($currentSource)] : []),
+                        ...$sources->map($sourceOption)->values()->all(),
+                    ]" />
+            </div>
+        </x-application.settings-section>
     @endif
 </div>

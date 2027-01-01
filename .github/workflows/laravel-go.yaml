@@ -1,0 +1,269 @@
+name: Laravel Go migration checks
+
+# A pull request checks the Go code or the frontend that its paths change. The comparisons with PHP take much longer, so they run each night on next.
+on:
+  pull_request:
+    paths:
+      - backend/**
+      - docker/production/Dockerfile
+      - docker/production/go/**
+      - docker/production/php-shim
+      - scripts/laravel-go-containers.sh
+      - scripts/test-laravel-go
+      - scripts/test-go-image
+      - .github/workflows/laravel-go.yaml
+      - resources/js/**
+      - package.json
+      - aube-lock.yaml
+      - aube-workspace.yaml
+      - tsconfig.json
+  schedule:
+    - cron: "30 1 * * *"
+  workflow_dispatch:
+
+env:
+  # GitHub starts a schedule on the default branch. Empty means the commit of the event.
+  REF: ${{ github.event_name == 'schedule' && 'next' || '' }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: laravel-go-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.filter.outputs.go }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        if: ${{ github.event_name == 'pull_request' }}
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: filter
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          go=false
+          frontend=false
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            case "$file" in
+              backend/*|docker/production/Dockerfile|docker/production/go/*|docker/production/php-shim|scripts/laravel-go-containers.sh|scripts/test-laravel-go|scripts/test-go-image) go=true ;;
+              .github/workflows/laravel-go.yaml) go=true; frontend=true ;;
+              resources/js/*|package.json|aube-lock.yaml|aube-workspace.yaml|tsconfig.json) frontend=true ;;
+            esac
+          done < <(git diff --name-only "${BASE}...${HEAD}")
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+          echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: changes
+    if: ${{ needs.changes.outputs.go == 'true' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: backend/go.sum
+      - name: Verify the module and cross-compile for Linux ARM64
+        working-directory: backend
+        run: |
+          go mod tidy -diff
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o "$RUNNER_TEMP/coolify-go-arm64/" ./cmd/...
+
+  image:
+    needs: changes
+    if: ${{ needs.changes.outputs.go == 'true' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      - name: Build and check the image without PHP
+        run: scripts/test-go-image
+
+  go:
+    needs: changes
+    if: ${{ needs.changes.outputs.go == 'true' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: backend/go.sum
+      - uses: shivammathur/setup-php@2.40.0
+        with:
+          php-version: '8.4'
+          extensions: bcmath, pcntl, pdo_pgsql, pdo_sqlite, redis, sockets, sodium, sqlite3, zip
+          ini-values: memory_limit=-1
+          coverage: none
+      - run: composer install --no-interaction --no-progress --prefer-dist
+      - name: Run the Go tests
+        # The tests of several worker nodes give each process its own host name, which needs unprivileged user namespaces.
+        run: |
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
+          scripts/test-laravel-go
+
+  frontend:
+    name: Frontend checks
+    needs: changes
+    if: ${{ needs.changes.outputs.frontend == 'true' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      - name: Install aube
+        uses: jdx/aube-action@v1.1.4 # https://github.com/jdx/aube-action
+        with:
+          version: 2.11.3 # as in test-suite.yaml and tests-pgsql.yaml
+      - name: Install the packages and Chromium for the browser tests
+        run: |
+          node --version
+          aube install --frozen-lockfile
+          aube exec -- playwright install --with-deps chromium
+      - name: Check the Svelte and TypeScript types
+        run: aube run --no-install check:svelte
+      - name: Run the JavaScript tests
+        run: aube run --no-install test:js
+
+  vulnerabilities:
+    name: Go vulnerabilities
+    needs: changes
+    if: ${{ needs.changes.outputs.go == 'true' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: backend/go.sum
+      - name: Install govulncheck
+        working-directory: backend
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Check the Go module for known vulnerabilities
+        working-directory: backend
+        run: govulncheck ./...
+
+  # Each line of "checks" starts its own PostgreSQL 15 and Redis 7. A --shard option splits the case files, so a new file needs no change here.
+  compare:
+    name: compare (${{ matrix.part }})
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: reads, checks: scripts/test-laravel-go-extended }
+          - { part: writes 1, checks: scripts/test-laravel-go-writes --shard=1/4 }
+          - { part: writes 2, checks: scripts/test-laravel-go-writes --shard=2/4 }
+          - { part: writes 3, checks: scripts/test-laravel-go-writes --shard=3/4 }
+          - { part: writes 4, checks: scripts/test-laravel-go-writes --shard=4/4 }
+          - { part: jobs 1, checks: scripts/test-laravel-go-live-jobs --shard=1/3 }
+          - { part: jobs 2, checks: scripts/test-laravel-go-live-jobs --shard=2/3 }
+          - { part: jobs 3, checks: scripts/test-laravel-go-live-jobs --shard=3/3 }
+          - part: queues
+            # Each worker of the nodes check gets its own host name in a user namespace, which Ubuntu restricts.
+            checks: |
+              scripts/test-laravel-go-live-jobs handoff
+              scripts/test-laravel-go-live-jobs import
+              scripts/test-laravel-go-live-jobs scheduler
+              scripts/test-laravel-go-live-jobs notifications
+              scripts/test-laravel-go-live-jobs drain
+              sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0 && scripts/test-laravel-go-nodes
+          - part: servers
+            checks: |
+              scripts/test-laravel-go-access
+              scripts/test-laravel-go-remote
+              scripts/test-laravel-go-git-source
+              scripts/test-laravel-go-transfer
+          - part: schema
+            # The schema check reads the migrations of older releases from their tags.
+            fetch-depth: '0'
+            checks: |
+              scripts/test-laravel-go-schema
+              scripts/test-laravel-go-commands
+              scripts/compare-laravel-go-compose
+          - part: web core
+            # Only a development instance migrates resources.
+            checks: |
+              scripts/test-laravel-go-web --core
+              COOLIFY_GO_ONLY=true scripts/test-laravel-go-web --core
+              LARAVEL_GO_WEB_CLOUD=1 scripts/test-laravel-go-web
+              INERTIA_DEVTOOLS_ENABLED=false SERVER_TIMING_ENABLED=false LARAVEL_GO_WEB_APP_ENV=local scripts/test-laravel-go-web --filter='migrates in development'
+          - { part: web 1, checks: scripts/test-laravel-go-web --shard=1/6 }
+          - { part: web 2, checks: scripts/test-laravel-go-web --shard=2/6 }
+          - { part: web 3, checks: scripts/test-laravel-go-web --shard=3/6 }
+          - { part: web 4, checks: scripts/test-laravel-go-web --shard=4/6 }
+          - { part: web 5, checks: scripts/test-laravel-go-web --shard=5/6 }
+          - { part: web 6, checks: scripts/test-laravel-go-web --shard=6/6 }
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+          fetch-depth: ${{ matrix.fetch-depth || '1' }}
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: backend/go.sum
+      - uses: shivammathur/setup-php@2.40.0
+        with:
+          php-version: '8.4'
+          extensions: bcmath, pcntl, pdo_pgsql, pdo_sqlite, redis, sockets, sodium, sqlite3, zip
+          ini-values: memory_limit=-1
+          coverage: none
+      - run: composer install --no-interaction --no-progress --prefer-dist
+      - name: Compare PHP and Go
+        env:
+          CHECKS: ${{ matrix.checks }}
+        # A failed check does not stop the next ones.
+        run: |
+          failed=0
+          while IFS= read -r check <&3; do
+            [ -n "$check" ] || continue
+            echo "::group::$check"
+            result=0
+            bash -c "$check" 3<&- || result=$?
+            echo '::endgroup::'
+            if [ "$result" != 0 ]; then
+              echo "::error::Failed with $result: $check"
+              failed=1
+            fi
+          done 3<<< "$CHECKS"
+          exit "$failed"

@@ -129,5 +129,7 @@ test('the postgresql shortcut ignores a server that is not in the server list', 
     ])
         ->test(Select::class)
         ->assertSet('server', null)
-        ->assertSet('current_step', 'type');
+        ->call('loadServers')
+        ->assertSet('server', null)
+        ->assertSet('current_step', 'servers');
 });

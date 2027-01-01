@@ -2,7 +2,6 @@
     // livewire/project/shared/maintenance.blade.php (Sections\MaintenanceSection): maintenance mode of an
     // application or service, and its custom maintenance page.
     import { router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import Button from '@/components/ui/Button.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
@@ -10,6 +9,7 @@
     import Textarea from '@/components/ui/Textarea.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { sectionRequest, type SectionResource } from '../section';
+    import { onPropReload } from '@/lib/propReload';
 
     let { sectionProps }: {
         resource: SectionResource;
@@ -31,12 +31,10 @@
     let resetting = $state(false);
     let error = $state<string | null>(null);
 
-    $effect.pre(() => {
+    onPropReload('sectionProps', () => {
         const next = sectionProps.maintenancePage ?? '';
-        untrack(() => {
-            page = next;
-            saved = next;
-        });
+        page = next;
+        saved = next;
     });
 
     const dirty = $derived(page !== saved);

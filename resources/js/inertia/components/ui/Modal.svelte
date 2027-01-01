@@ -13,6 +13,7 @@
         closeOutside = true,
         isFullWidth = false,
         isLarge = false,
+        isScreenWidth = false,
         fixedHeight = false,
         triggerClicks = true,
         focusFirstField = true,
@@ -27,6 +28,8 @@
         closeOutside?: boolean;
         isFullWidth?: boolean;
         isLarge?: boolean;
+        /** The dialog takes the full width of the screen, with only the padding of the overlay on both sides. */
+        isScreenWidth?: boolean;
         fixedHeight?: boolean;
         /** contentClicks of modal-input: false renders the trigger without opening the dialog on a click on it. */
         triggerClicks?: boolean;
@@ -118,7 +121,7 @@
                 role="dialog" aria-modal="true" aria-label={title} tabindex="-1"
                 class={[
                     'application-settings-form application-settings-section relative flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden',
-                    isLarge ? 'lg:w-[95vw]! lg:max-w-7xl!' : 'lg:w-auto lg:min-w-2xl lg:max-w-4xl',
+                    isScreenWidth ? 'lg:w-full! lg:max-w-none!' : isLarge ? 'lg:w-[95vw]! lg:max-w-7xl!' : 'lg:w-auto lg:min-w-2xl lg:max-w-4xl',
                     fixedHeight && 'sm:h-[40rem]',
                 ]}
                 style="box-shadow: 0 0 0 1px var(--coollabs-hairline), var(--shadow-modal)">

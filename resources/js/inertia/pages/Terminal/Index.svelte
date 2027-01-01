@@ -2,7 +2,7 @@
     // livewire/terminal/index.blade.php (Livewire Terminal\Index): pick a reachable server or one of its running
     // containers, then the terminal (livewire:project.shared.terminal) opens a session on it.
     import { onMount, tick } from 'svelte';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import { TerminalBridge, type TerminalConfig } from '@/components/terminal/bridge.svelte';
     import ModeSelector from '@/components/terminal/ModeSelector.svelte';
     import TerminalSession from '@/components/terminal/TerminalSession.svelte';

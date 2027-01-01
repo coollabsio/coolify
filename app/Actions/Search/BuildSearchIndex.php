@@ -22,6 +22,7 @@ use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
 use App\Models\User;
 use App\Services\Access\AccessResolver;
+use App\Support\ClusterSearchItems;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Lorisleiva\Actions\Concerns\AsAction;
@@ -59,6 +60,8 @@ class BuildSearchIndex
         $resources = $teamWide
             ? Cache::remember(self::cacheKey($team->id), 300, fn () => $this->searchableResources(includeServers: true))
             : $this->searchableResources(includeServers: false);
+
+        $resources = ClusterSearchItems::visibleTo($resources, $user, $team->id);
 
         // Navigation depends on the user's permissions, so it is not part of the team-wide cache
         return $this->navigationItems($user, $teamWide)->merge($resources)->values()->all();
@@ -455,6 +458,10 @@ class BuildSearchIndex
             ->merge($projects)
             ->merge($environments);
 
+        if (nodesEnabled()) {
+            $items = $items->merge(ClusterSearchItems::resources(auth()->user()->currentTeam()->id, includeClusters: $includeServers));
+        }
+
         return $items->toArray();
     }
 
@@ -474,9 +481,9 @@ class BuildSearchIndex
             [
                 'name' => 'Servers',
                 'type' => 'navigation',
-                'description' => 'View all servers',
+                'description' => nodesEnabled() ? 'View all servers and clusters' : 'View all servers',
                 'link' => route('server.index'),
-                'search_text' => 'servers all list view',
+                'search_text' => 'servers all list view'.(nodesEnabled() ? ' clusters cluster servers nodes' : ''),
             ],
             [
                 'name' => 'Projects',

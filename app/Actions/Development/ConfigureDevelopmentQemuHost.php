@@ -21,6 +21,7 @@ class ConfigureDevelopmentQemuHost
         $this->configureIpForwarding();
         $this->configureStorage();
         $this->configureDockerForwarding();
+        $this->configureCoolifyPortForwarding();
     }
 
     private function installDependencies(): void
@@ -92,6 +93,36 @@ class ConfigureDevelopmentQemuHost
 
         Process::run("iptables -D LIBVIRT_FWI {$rule}");
         $this->runOrFail("iptables -I LIBVIRT_FWI 1 {$rule}");
+
+        // Docker drops traffic to container IPs from outside their bridge. Backups on the VM upload to MinIO.
+        $minioRule = sprintf(
+            '-s %s -d %s -p tcp --dport 9000 -j ACCEPT',
+            escapeshellarg(config('development-qemu.subnet')),
+            escapeshellarg($subnet),
+        );
+
+        Process::run("iptables -t raw -D PREROUTING {$minioRule}");
+        $this->runOrFail("iptables -t raw -I PREROUTING 1 {$minioRule}");
+    }
+
+    private function configureCoolifyPortForwarding(): void
+    {
+        $port = (int) config('development-qemu.coolify_host_port');
+        if ($port < 1 || $port > 65535) {
+            throw new RuntimeException('The development QEMU Coolify port is invalid.');
+        }
+
+        $bridge = config('development-qemu.bridge');
+        $sysctlFile = $bridge === 'virbr0'
+            ? '/etc/sysctl.d/99-coolify-development-qemu-loopback.conf'
+            : "/etc/sysctl.d/99-coolify-development-qemu-loopback-{$bridge}.conf";
+
+        $this->runOrFail("printf 'net.ipv4.conf.{$bridge}.route_localnet=1\\n' > {$sysctlFile}");
+        $this->runOrFail("sysctl -w net.ipv4.conf.{$bridge}.route_localnet=1");
+
+        $rule = "-i {$bridge} -p tcp --dport {$port} -j DNAT --to-destination 127.0.0.1:{$port}";
+        Process::run("iptables -t nat -D PREROUTING {$rule}");
+        $this->runOrFail("iptables -t nat -I PREROUTING 1 {$rule}");
     }
 
     private function libvirtNetworkXml(string $network): string

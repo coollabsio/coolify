@@ -1,0 +1,101 @@
+package identity
+
+import (
+	"strconv"
+	"time"
+
+	"app/internal/apiwrite"
+	"app/internal/phpvalue"
+	"app/models"
+)
+
+// RemovedAccess is what HandOverAccountToEmailOwner does after its transaction.
+type RemovedAccess struct {
+	Audits []*apiwrite.Map
+	Forget []string
+}
+
+// HandOver is RemoveAccess outside a request. It also writes the audit log and ends the sessions of the user.
+func HandOver(u *apiwrite.Unit, user int64, reason string) error {
+	out, err := RemoveAccess(u, user, reason, u.Now().UTC().Format(time.DateTime))
+	if err != nil {
+		return err
+	}
+	for _, context := range out.Audits {
+		if err := u.Audit("system.api_token.revoked", context); err != nil {
+			return err
+		}
+	}
+	for _, key := range out.Forget {
+		u.ForgetCache(key)
+	}
+	return u.EndSessions(`SELECT $1::bigint`, user)
+}
+
+// RemoveAccess removes every way into an account that an earlier holder could have set up: passkeys, two-factor
+// authentication, remember-me cookies, API tokens, and the invitations and other members of the personal team.
+func RemoveAccess(u *apiwrite.Unit, user int64, reason, now string) (*RemovedAccess, error) {
+	out := &RemovedAccess{}
+	if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM passkeys WHERE user_id=$1`, user); err != nil {
+		return nil, err
+	}
+	if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE users SET remember_token=$2,two_factor_secret=NULL,two_factor_recovery_codes=NULL,
+ two_factor_confirmed_at=NULL,updated_at=$3 WHERE id=$1`, user, NewRememberToken(), now); err != nil {
+		return nil, err
+	}
+	if err := out.revoke(u, reason, `tokenable_id=$1`, user); err != nil {
+		return nil, err
+	}
+	// The root team is a personal team too, but it belongs to the instance.
+	teams, err := apiwrite.Column[int64](u.Ctx, u.Tx, `SELECT teams.id FROM teams JOIN team_user ON team_user.team_id=teams.id WHERE team_user.user_id=$1 AND teams.personal_team
+ AND teams.id<>0 AND team_user.role='owner'`, user)
+	if err != nil {
+		return nil, err
+	}
+	for _, team := range teams {
+		if _, err := models.DeleteWhereOwned[models.TeamInvitation](u.Ctx, team, "true"); err != nil {
+			return nil, err
+		}
+		members, err := apiwrite.Column[int64](u.Ctx, u.Tx, `SELECT user_id FROM team_user WHERE team_id=$1 AND user_id<>$2 ORDER BY user_id`, team, user)
+		if err != nil {
+			return nil, err
+		}
+		for _, member := range members {
+			if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM team_user WHERE team_id=$1 AND user_id=$2`, team, member); err != nil {
+				return nil, err
+			}
+			if err := out.revoke(u, reason, `tokenable_id=$1 AND team_id=$2`, member, strconv.FormatInt(team, 10)); err != nil {
+				return nil, err
+			}
+			if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE users SET current_team_id=NULL,updated_at=$3 WHERE id=$1 AND current_team_id=$2`, member, team, now); err != nil {
+				return nil, err
+			}
+			id := strconv.FormatInt(member, 10)
+			out.Forget = append(out.Forget, "team:"+id, "user:"+id+":team:"+strconv.FormatInt(team, 10))
+		}
+	}
+	return out, nil
+}
+
+// revoke is RevokeUserTeamTokens.
+func (h *RemovedAccess) revoke(u *apiwrite.Unit, reason, where string, args ...any) error {
+	rows, err := u.Tx.QueryContext(u.Ctx, `DELETE FROM personal_access_tokens WHERE tokenable_type='App\Models\User' AND `+where+` RETURNING name,team_id,tokenable_id`, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		var team *string
+		var owner int64
+		if err := rows.Scan(&name, &team, &owner); err != nil {
+			return err
+		}
+		var teamID any
+		if team != nil {
+			teamID = phpvalue.ScanInt(*team)
+		}
+		h.Audits = append(h.Audits, apiwrite.M("team_id", teamID, "api_token_name", name, "token_owner_id", owner, "reason", reason))
+	}
+	return rows.Err()
+}

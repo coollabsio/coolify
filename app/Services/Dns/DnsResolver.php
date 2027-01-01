@@ -3,13 +3,15 @@
 namespace App\Services\Dns;
 
 /**
- * Minimal DNS client for A/AAAA lookups against one specific resolver.
+ * Minimal DNS client for A/AAAA and NS lookups against one specific resolver.
  *
- * It parses only the address RDATA, which is a fixed 4 or 16 bytes, and never
- * decompresses names. Domain names in the question and answer sections are
- * skipped with a bounded, non-recursive walk that treats a compression pointer
- * as a two-byte field without following it. A malicious response therefore
- * cannot trigger pointer recursion or a decompression loop.
+ * It parses the address RDATA, which is a fixed 4 or 16 bytes, and the name of
+ * an NS record. Domain names in the question and answer sections are skipped
+ * with a bounded, non-recursive walk that treats a compression pointer as a
+ * two-byte field without following it. The name of an NS record follows a
+ * compression pointer only to an earlier offset, with a cap on labels and
+ * length. A malicious response therefore cannot trigger pointer recursion or
+ * a decompression loop.
  *
  * The public surface (query/hasError/getLasterror and the TYPE_* constants)
  * mirrors the subset of the previous phpdns client that the application used.
@@ -20,8 +22,10 @@ class DnsResolver
 
     public const TYPE_AAAA = 'AAAA';
 
+    public const TYPE_NS = 'NS';
+
     /** @var array<string, int> */
-    private const TYPE_IDS = [self::TYPE_A => 1, self::TYPE_AAAA => 28];
+    private const TYPE_IDS = [self::TYPE_A => 1, self::TYPE_AAAA => 28, self::TYPE_NS => 2];
 
     private bool $error = false;
 
@@ -45,7 +49,7 @@ class DnsResolver
     }
 
     /**
-     * Query the resolver for the address records of one host.
+     * Query the resolver for the address or NS records of one host.
      *
      * @return array<int, DnsRecord>|false
      */
@@ -81,7 +85,7 @@ class DnsResolver
     }
 
     /**
-     * Parse the answer section, returning only the requested address records.
+     * Parse the answer section, returning only the records of the requested type.
      *
      * Pure function of the raw response bytes, so it is safe to call directly
      * in tests with crafted (including malicious) payloads.
@@ -126,6 +130,15 @@ class DnsResolver
             $offset += $rdlength;
 
             if ($rr['type'] !== $wantId) {
+                continue;
+            }
+
+            if ($wantId === 2) {
+                $name = self::readName($raw, $offset - $rdlength, $offset);
+                if ($name !== null) {
+                    $records[] = new DnsRecord($type, $name);
+                }
+
                 continue;
             }
 
@@ -175,6 +188,53 @@ class DnsResolver
         }
 
         return $length; // too many labels: malformed
+    }
+
+    /**
+     * Read one domain name (lowercase, without the final dot) that starts at $offset and must end by $end.
+     *
+     * A compression pointer is followed only to an offset before the pointer itself, so each jump moves
+     * backwards and the walk always ends. The name is capped at 255 bytes. Returns null for a malformed name.
+     */
+    private static function readName(string $raw, int $offset, int $end): ?string
+    {
+        $labels = [];
+        $nameLength = 0;
+        $limit = $end;
+
+        while (true) {
+            if ($offset >= $limit) {
+                return null;
+            }
+            $marker = ord($raw[$offset]);
+            if ($marker === 0) {
+                break;
+            }
+            if (($marker & 0xC0) === 0xC0) {
+                if ($offset + 1 >= strlen($raw)) {
+                    return null;
+                }
+                $target = (($marker & 0x3F) << 8) | ord($raw[$offset + 1]);
+                if ($target >= $offset) {
+                    return null;
+                }
+                $limit = $offset;
+                $offset = $target;
+
+                continue;
+            }
+            if (($marker & 0xC0) !== 0 || $offset + 1 + $marker > $limit) {
+                return null;
+            }
+            $nameLength += $marker + 1;
+            if ($nameLength > 255) {
+                return null;
+            }
+            $labels[] = substr($raw, $offset + 1, $marker);
+            $offset += 1 + $marker;
+        }
+
+        return $labels === [] ? null : strtolower(implode('.', $labels));
     }
 
     private static function buildQuery(string $host, int $qtype, int $id): string

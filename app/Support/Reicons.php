@@ -13,6 +13,7 @@ final class Reicons
      * inherit the surrounding text color. To add more: copy the inner markup from the reicon
      * Outline weight and swap #000000 -> currentColor. See DESIGN.md.
      * 'cloudflare' is the Cloudflare cloud from public/svgs/cloudflared.svg in one color.
+     * 'cluster' is drawn for clusters: three servers joined by links.
      *
      * @var array<string, string>
      */
@@ -102,6 +103,8 @@ final class Reicons
         'star-filled' => '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9L12 3.5z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
         'grip-vertical' => '<g fill="currentColor"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></g>',
         'network' => '<g transform="scale(0.09375)"><path d="M240,120a8,8,0,0,1-8,8H200v32h8a16,16,0,0,1,16,16v32a16,16,0,0,1-16,16H176a16,16,0,0,1-16-16V176a16,16,0,0,1,16-16h8V128H72v32h8a16,16,0,0,1,16,16v32a16,16,0,0,1-16,16H48a16,16,0,0,1-16-16V176a16,16,0,0,1,16-16h8V128H24a8,8,0,0,1,0-16h96V88h-8A16,16,0,0,1,96,72V40a16,16,0,0,1,16-16h32a16,16,0,0,1,16,16V72a16,16,0,0,1-16,16h-8v24h96A8,8,0,0,1,240,120Z" fill="currentColor"/></g>',
+        'transfer' => '<path d="M20 9.5H4l5-5.5M4 14.5h16l-5 5.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+        'cluster' => '<g stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="5" r="2.75"/><circle cx="5" cy="18" r="2.75"/><circle cx="19" cy="18" r="2.75"/><path d="M10.7 7.42 6.3 15.58M13.3 7.42l4.4 8.16M7.75 18h8.5"/></g>',
     ];
 
     private static ?string $version = null;

@@ -1,0 +1,24 @@
+{
+    "source": "tests/Feature/FluxCaRotationTest.php",
+    "recordings": [
+        {
+            "tests": [
+                "it delivers the bundle over Flux and records the acknowledged version",
+                "it leaves offline Nodes pending and delivers the bundle when they reconnect",
+                "it records a rejected delivery as a Node error"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/trust.bundle.update",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "trust-bundle-2-<uuid:1>",
+                        "version": 2,
+                        "bundle_pem": "<pem:1>\n<pem:2>\n"
+                    }
+                }
+            ]
+        }
+    ]
+}

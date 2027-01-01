@@ -55,3 +55,8 @@ variants:
       - { match: 'git ls-remote', stdout: "0123456789abcdef0123456789abcdef01234567\trefs/heads/main" }
       - { match: 'cat /artifacts/goldendeploy000000000001/Dockerfile', stdout: "FROM node:22-alpine\nWORKDIR /app\nCOPY . .\nRUN npm ci\nCMD [\"node\", \"server.js\"]" }
       - { host: 10.0.0.1, match: "label=coolify.applicationUuid=goldenbuildsrv0000000001", stdout: '{"ID":"0a1b2c3d4e5f","Names":"goldenbuildsrv0000000001-20251231T120000","State":"running","Status":"Up 12 hours","Labels":"coolify.applicationUuid=goldenbuildsrv0000000001,coolify.pullRequestId=0"}' }
+  # A push, in a team where a member can change only this project. No deployment on the build server used these settings.
+  webhook-without-approval:
+    deployment: { is_webhook: true }
+    members:
+      - { email: developer@example.com, role: member, access: [{ scope: project, uuid: goldenproject00000000001, levels: [write] }] }

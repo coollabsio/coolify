@@ -36,8 +36,13 @@ class Init extends Command
 
     public function handle()
     {
-        Artisan::call('optimize:clear');
-        Artisan::call('optimize');
+        // The web server already answers, so people can add deployments and starts from now on.
+        $startedAt = Carbon::now();
+        // Tests share bootstrap/cache with a running instance, so they must not cache the testing config.
+        if (! app()->runningUnitTests()) {
+            Artisan::call('optimize:clear');
+            Artisan::call('optimize');
+        }
 
         self::compressLegacyLogFile(storage_path('logs'));
 
@@ -71,6 +76,13 @@ class Init extends Command
 
         $this->settings = instanceSettings();
         $this->servers = Server::all();
+
+        // Before Horizon and the scheduler start, so their workers read the Flux secrets at boot.
+        try {
+            InstanceSettings::ensureFluxSecrets();
+        } catch (\Throwable $e) {
+            echo "Could not generate the Flux secrets: {$e->getMessage()}\n";
+        }
 
         $do_not_track = data_get($this->settings, 'do_not_track', true);
         if ($do_not_track == false) {
@@ -107,7 +119,7 @@ class Init extends Command
             $stuckDeployments = ApplicationDeploymentQueue::whereIn('status', [
                 ApplicationDeploymentStatus::IN_PROGRESS->value,
                 ApplicationDeploymentStatus::QUEUED->value,
-            ])->get(['id', 'application_id', 'parent_deployment_uuid']);
+            ])->where('created_at', '<=', $startedAt)->get(['id', 'application_id', 'deployment_uuid', 'parent_deployment_uuid']);
             $updatedCount = ApplicationDeploymentQueue::whereKey($stuckDeployments->modelKeys())->update([
                 'status' => ApplicationDeploymentStatus::FAILED->value,
                 'finished_at' => Carbon::now(),
@@ -116,6 +128,12 @@ class Init extends Command
             if ($updatedCount > 0) {
                 echo "Marked {$updatedCount} stuck deployments as failed\n";
             }
+            foreach ($stuckDeployments as $deployment) {
+                rescue(fn () => $deployment->addLogEntry('Coolify restarted before this deployment ended, so it was stopped. Deploy again to continue.', 'stderr'));
+            }
+            // They can have waited for a deployment that ended above.
+            ApplicationDeploymentQueue::where('status', ApplicationDeploymentStatus::QUEUED->value)->oldest()->get()
+                ->each(fn (ApplicationDeploymentQueue $deployment) => start_queued_deployment($deployment));
 
             // The query update above fires no model event, so GitHub would show them in progress forever.
             try {
@@ -134,7 +152,7 @@ class Init extends Command
             echo "Continuing with initialization - cleanup errors will not prevent Coolify from starting\n";
         }
         try {
-            $interruptedStartCount = ResourceStartActivity::failInterrupted();
+            $interruptedStartCount = ResourceStartActivity::failInterrupted($startedAt);
 
             if ($interruptedStartCount > 0) {
                 echo "Marked {$interruptedStartCount} interrupted database/service starts and database imports as failed\n";

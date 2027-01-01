@@ -1,12 +1,17 @@
 <?php
 
 use App\Livewire\Project\New\Select;
+use App\Models\InstanceSettings;
 use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 
+uses(RefreshDatabase::class);
+
 beforeEach(function () {
     Cache::flush();
+    InstanceSettings::forceCreate(['id' => 0]);
 });
 
 it('returns the service templates bundle last updated timestamp', function () {
@@ -112,6 +117,11 @@ it('links service websites to the project page instead of a shared host root', f
         'alexandrie' => ['documentation' => 'https://www.github.com/Smaug6739/Alexandrie/tree/main/docs'],
         'radarr' => ['documentation' => 'https://hub.docker.com/r/linuxserver/radarr?utm_source=coolify.io'],
         'n8n' => ['documentation' => 'https://n8n.io/docs?utm_source=coolify.io'],
+        'glances' => ['documentation' => 'https://nicolargo.github.io/glances/?utm_source=coolify.io'],
+        'wireguard-easy' => ['documentation' => 'https://wg-easy.github.io/wg-easy/latest/?utm_source=coolify.io'],
+        'diun' => ['documentation' => 'https://crazymax.dev/diun/install/docker/?utm_source=coolify.io'],
+        'martin' => ['documentation' => 'https://maplibre.org/martin/installation/?utm_source=coolify.io'],
+        'plex' => ['documentation' => 'https://docs.linuxserver.io/images/docker-plex/?utm_source=coolify.io'],
         'broken' => ['documentation' => 'not a url'],
     ]);
 
@@ -129,5 +139,10 @@ it('links service websites to the project page instead of a shared host root', f
         ->and($services['alexandrie']['website'])->toBe('https://www.github.com/Smaug6739/Alexandrie?ref=coolify.io')
         ->and($services['radarr']['website'])->toBe('https://hub.docker.com/r/linuxserver/radarr?ref=coolify.io')
         ->and($services['n8n']['website'])->toBe('https://n8n.io?ref=coolify.io')
+        ->and($services['glances']['website'])->toBe('https://nicolargo.github.io/glances?ref=coolify.io')
+        ->and($services['wireguard-easy']['website'])->toBe('https://wg-easy.github.io/wg-easy/latest?ref=coolify.io')
+        ->and($services['diun']['website'])->toBe('https://crazymax.dev/diun?ref=coolify.io')
+        ->and($services['martin']['website'])->toBe('https://maplibre.org/martin?ref=coolify.io')
+        ->and($services['plex']['website'])->toBe('https://docs.linuxserver.io/images/docker-plex?ref=coolify.io')
         ->and($services['broken']['website'])->toBeNull();
 });

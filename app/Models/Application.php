@@ -10,6 +10,7 @@ use App\Enums\ProxyTypes;
 use App\Exceptions\DeploymentException;
 use App\Rules\ValidIpAllowlist;
 use App\Services\Access\AccessResolver;
+use App\Services\Access\BuildServerAccess;
 use App\Services\ApplicationLoadBalancer;
 use App\Services\ComposeIncludeFlattener;
 use App\Services\ConfigurationGenerator;
@@ -22,6 +23,7 @@ use App\Support\DomainPortOverrides;
 use App\Support\DomainUrlParts;
 use App\Support\StaticSiteArchive;
 use App\Support\ValidationPatterns;
+use App\Support\WatchPaths;
 use App\Traits\Auditable;
 use App\Traits\ClearsGlobalSearchCache;
 use App\Traits\HasComposeVolumeWarnings;
@@ -30,6 +32,7 @@ use App\Traits\HasImageScans;
 use App\Traits\HasMaintenancePage;
 use App\Traits\HasMetrics;
 use App\Traits\HasNoindexDomains;
+use App\Traits\HasResourceLinks;
 use App\Traits\HasSafeStringAttribute;
 use App\Traits\HasSecretManager;
 use App\Traits\HasStars;
@@ -195,7 +198,7 @@ class Application extends BaseModel
     public const MAX_STICKY_SESSION_MAX_AGE = 365 * 24 * 60 * 60;
 
     /** @use HasFactory<ApplicationFactory> */
-    use Auditable, ClearsGlobalSearchCache, HasComposeVolumeWarnings, HasConfiguration, HasFactory, HasImageScans, HasMaintenancePage, HasMetrics, HasNoindexDomains, HasSafeStringAttribute, HasSecretManager, HasStars, ReleasesManagedDnsRecords, ScopedByAccessGrants, SoftDeletes;
+    use Auditable, ClearsGlobalSearchCache, HasComposeVolumeWarnings, HasConfiguration, HasFactory, HasImageScans, HasMaintenancePage, HasMetrics, HasNoindexDomains, HasResourceLinks, HasSafeStringAttribute, HasSecretManager, HasStars, ReleasesManagedDnsRecords, ScopedByAccessGrants, SoftDeletes;
 
     public const MAX_DOCKER_COMPOSE_SIZE_BYTES = 5 * 1024 * 1024;
 
@@ -437,6 +440,18 @@ class Application extends BaseModel
         ];
     }
 
+    /** A random sticky session cookie name, so the cookie does not show the load balancer or match another application. */
+    public static function generateStickySessionCookieName(): string
+    {
+        return 'lb_'.Str::lower(Str::random(10));
+    }
+
+    /** Whether Coolify chose the name: a random name, or `lb`, the default before the random names. */
+    public static function isGeneratedStickySessionCookieName(?string $name): bool
+    {
+        return preg_match('/\Alb(_[a-z0-9]{10})?\z/', (string) $name) === 1;
+    }
+
     protected static function booted()
     {
         static::creating(function ($application) {
@@ -445,6 +460,9 @@ class Application extends BaseModel
             $application->manual_webhook_secret_bitbucket ??= Str::random(40);
             $application->manual_webhook_secret_gitea ??= Str::random(40);
             $application->compose_parsing_version = self::$parserVersion;
+            $application->sticky_session_cookie_name = filled($application->sticky_session_cookie_name)
+                ? $application->sticky_session_cookie_name
+                : self::generateStickySessionCookieName();
         });
         static::addGlobalScope('withRelations', function ($builder) {
             $builder->withCount([
@@ -453,6 +471,15 @@ class Application extends BaseModel
             ]);
         });
         static::saving(function ($application) {
+            // An empty name, or the old `lb` default when sticky sessions turn on, gets a random name.
+            if (array_key_exists('sticky_session_cookie_name', $application->getAttributes()) && (blank($application->sticky_session_cookie_name)
+                || ($application->sticky_session_cookie_name === 'lb' && ! $application->isDirty('sticky_session_cookie_name')
+                    && $application->is_sticky_session_enabled && $application->isDirty('is_sticky_session_enabled')))) {
+                $application->sticky_session_cookie_name = self::generateStickySessionCookieName();
+            }
+            if (! $application->exists || $application->isDirty(BuildServerAccess::APPLICATION_FIELDS)) {
+                BuildServerAccess::authorizeChange($application);
+            }
             if ($application->isDirty('docker_compose_raw')) {
                 EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($application, $application->getOriginal('docker_compose_raw'), $application->docker_compose_raw);
             }
@@ -558,6 +585,10 @@ class Application extends BaseModel
                 'application_id' => $application->id,
                 'use_build_secrets' => true,
             ]);
+            // A check before the save can have read the settings that did not exist yet. A clone keeps those of its source.
+            if ($application->relationLoaded('settings') && $application->getRelation('settings') === null) {
+                $application->unsetRelation('settings');
+            }
 
             // Add default NIXPACKS_NODE_VERSION environment variable for Nixpacks applications
             if ($application->build_pack === 'nixpacks') {
@@ -1597,16 +1628,25 @@ class Application extends BaseModel
     /**
      * The build servers that can build a deployment of this application on $server. It is empty when
      * the deployment builds on $server, or when $server is an additional server that pulls the image.
+     * Without $onlyUsable, it also has the build servers that are not reachable now.
      *
      * @return Collection<int, Server>
      */
-    public function buildServerCandidates(Server $server): Collection
+    public function buildServerCandidates(Server $server, bool $onlyUsable = true): Collection
     {
         $pullsImage = str($this->docker_registry_image_name)->isNotEmpty()
             && $this->additional_servers()->wherePivot('server_id', $server->id)->exists();
-        if ($pullsImage) {
-            return collect();
-        }
+
+        return $pullsImage ? collect() : $this->buildServersFor($server, $onlyUsable);
+    }
+
+    /**
+     * The build servers that can build this application when $server builds nothing itself, see buildServerCandidates().
+     *
+     * @return Collection<int, Server>
+     */
+    public function buildServersFor(Server $server, bool $onlyUsable = true): Collection
+    {
         if (! $this->mustBuildOnBuildServer($server) && ! $this->isBuildServerEnabled()) {
             return collect();
         }
@@ -1615,7 +1655,7 @@ class Application extends BaseModel
             return collect();
         }
 
-        return Server::buildServers($teamId)->whereKeyNot($server->id)->get();
+        return Server::buildServers($teamId, $onlyUsable)->whereKeyNot($server->id)->get();
     }
 
     /**
@@ -2292,6 +2332,115 @@ class Application extends BaseModel
     }
 
     /**
+     * Why the image of a commit on the server can differ from the last successful deployment, although no build setting
+     * changed since then. Null when the image can be used again.
+     */
+    public function outdatedImageReason(string $commit, int $serverId): ?string
+    {
+        $lastDeployment = $this->get_last_successful_deployment(['id', 'configuration_snapshot']);
+        // Compose images have a label with their build inputs.
+        if (! $lastDeployment || $this->build_pack === 'dockercompose') {
+            return null;
+        }
+
+        $deployments = $this->deployment_queue()
+            ->where('server_id', $serverId)
+            ->where('pull_request_id', 0)
+            ->where('commit', $commit);
+
+        // A build replaces the image of the commit before the new container starts.
+        $isReplaced = (clone $deployments)
+            ->where('id', '>', $lastDeployment->id)
+            ->whereIn('status', [ApplicationDeploymentStatus::FAILED->value, ApplicationDeploymentStatus::CANCELLED_BY_USER->value])
+            ->exists();
+        if ($isReplaced) {
+            return 'a later deployment of this commit did not finish';
+        }
+
+        // An older version deployed changes of these settings without a build. The next deployment stores the new impact.
+        $previousImpacts = ApplicationConfigurationSnapshot::impacts($lastDeployment->configuration_snapshot ?? []);
+        $newBuildSettings = collect(ApplicationConfigurationSnapshot::impacts($this->deploymentConfigurationSnapshot()))
+            ->filter(fn (string $impact, string $key): bool => $impact === 'build' && ($previousImpacts[$key] ?? null) === 'redeploy');
+        if ($newBuildSettings->isEmpty()) {
+            return null;
+        }
+
+        $change = (clone $deployments)
+            ->where('status', ApplicationDeploymentStatus::FINISHED->value)
+            ->whereNotNull('configuration_diff')
+            ->select(['id', 'configuration_diff'])
+            ->lazyById(50)
+            ->flatMap(fn (ApplicationDeploymentQueue $deployment): array => data_get($deployment->configuration_diff, 'changes', []))
+            ->first(fn (array $change): bool => $change['impact'] === 'redeploy' && $newBuildSettings->has($change['key']));
+
+        return $change ? "the image can have an outdated {$change['label']}" : null;
+    }
+
+    /**
+     * Whether the last successful deployment that used a build server had the build settings of now.
+     */
+    public function builtOnBuildServerWithCurrentSettings(): bool
+    {
+        $deployment = $this->deployment_queue()
+            ->where('status', ApplicationDeploymentStatus::FINISHED->value)
+            ->where('pull_request_id', 0)
+            ->whereNotNull('build_server_id')
+            ->where('rollback', false)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->first();
+
+        return $deployment?->configuration_snapshot !== null
+            && $this->hasBuildSettingsOf($deployment->configuration_snapshot)
+            && ! $this->previewBuildVariablesChangedSince($deployment);
+    }
+
+    /**
+     * Whether the application still has the build settings of a snapshot, for previews too: a production deployment also
+     * approves the settings of the next preview. An older snapshot without the preview variables approves nothing.
+     *
+     * @param  array<string, mixed>  $snapshot
+     */
+    public function hasBuildSettingsOf(array $snapshot): bool
+    {
+        $current = $this->deploymentConfigurationSnapshot();
+
+        return data_get($snapshot, 'preview_build_hash') === $current['preview_build_hash']
+            && ! app(ConfigurationDiffer::class)->diff(ApplicationConfigurationSnapshot::withoutPreviewVolumes($snapshot, $this), $current)->reachesBuilder();
+    }
+
+    /**
+     * The preview variables that can have an effect on the server that builds.
+     *
+     * @return Collection<int, EnvironmentVariable>
+     */
+    public function previewBuildVariables(): Collection
+    {
+        return $this->environment_variables_preview()->whereNotIn('key', EnvironmentVariable::DEPLOYMENT_VARIABLES)->get()
+            ->filter(fn (EnvironmentVariable $variable): bool => $variable->is_buildtime || str($variable->key)->startsWith(['NIXPACKS', 'RAILPACK']));
+    }
+
+    /**
+     * A push checks the preview variables too: its deployment would be the last one, and hide the change from the next
+     * preview. The hash in the snapshot also finds removed variables. The times find a change while the deployment waited
+     * in the queue.
+     */
+    private function previewBuildVariablesChangedSince(ApplicationDeploymentQueue $deployment): bool
+    {
+        $variables = $this->previewBuildVariables();
+        if ($variables->contains(fn (EnvironmentVariable $variable): bool => $variable->updated_at >= $deployment->created_at)) {
+            return true;
+        }
+
+        // A member with access to a project or an environment can change its shared variables.
+        return $variables->contains(fn (EnvironmentVariable $variable): bool => preg_match(SHARED_VARIABLE_REFERENCE_PATTERN, (string) $variable->value) === 1)
+            && SharedEnvironmentVariable::query()
+                ->where(fn (Builder $query) => $query->where('project_id', $this->environment->project_id)->orWhere('environment_id', $this->environment_id))
+                ->where('updated_at', '>=', $deployment->created_at)
+                ->exists();
+    }
+
+    /**
      * The commit (or Docker image tag) that a restart deploys: the one of the last successful deployment,
      * so a restart keeps a rollback and does not deploy newer commits of the branch. Null when the
      * source changed since that deployment, or when it is unknown, so the restart uses the settings.
@@ -2327,7 +2476,11 @@ class Application extends BaseModel
         return ApplicationConfigurationSnapshot::hashSnapshot($this->deploymentConfigurationSnapshot());
     }
 
-    public function markDeploymentConfigurationApplied(?ApplicationDeploymentQueue $deployment = null): void
+    /**
+     * @param  array<string, mixed>|null  $snapshotAtStart  stored instead of the configuration of now when a user changed the
+     *                                                      build settings during the deployment
+     */
+    public function markDeploymentConfigurationApplied(?ApplicationDeploymentQueue $deployment = null, ?array $snapshotAtStart = null): void
     {
         $this->refresh();
 
@@ -2338,6 +2491,12 @@ class Application extends BaseModel
         }
 
         $snapshot = $this->deploymentConfigurationSnapshot();
+        if ($snapshotAtStart !== null) {
+            if (app(ConfigurationDiffer::class)->diff($snapshotAtStart, $snapshot)->reachesBuilder()) {
+                $snapshot = $snapshotAtStart;
+            }
+            $snapshot['preview_build_hash'] = data_get($snapshotAtStart, 'preview_build_hash');
+        }
         $hash = ApplicationConfigurationSnapshot::hashSnapshot($snapshot);
 
         $previousDeployment = ApplicationDeploymentQueue::query()
@@ -2571,7 +2730,7 @@ class Application extends BaseModel
                     $fullRepoUrl = "{$this->source->html_url}/{$customRepository}";
                     $base_command = "{$base_command} {$escapedRepoUrl}";
                 } else {
-                    $github_access_token = generateGithubInstallationToken($this->source);
+                    $github_access_token = generateGithubCloneToken($this->source);
                     $encodedToken = rawurlencode($github_access_token);
 
                     if ($exec_in_docker) {
@@ -2973,7 +3132,7 @@ class Application extends BaseModel
                         $commands->push($this->gitCommand($git_clone_command));
                     }
                 } else {
-                    $github_access_token = generateGithubInstallationToken($this->source);
+                    $github_access_token = generateGithubCloneToken($this->source);
                     $encodedToken = rawurlencode($github_access_token);
 
                     $untrustedCloneUrl = "{$source_html_url_scheme}://{$source_html_url_host}/{$customRepository}.git";
@@ -3201,10 +3360,15 @@ class Application extends BaseModel
                 $gitConfigOption = filled($username) || filled($password) ? $this->gitRepositoryCredentialOptions($cloneUrl, $username, $password) : null;
             }
             $gitCommand = $gitConfigOption ? "git {$gitConfigOption}" : 'git';
-            $git_clone_command = str_replace('git clone', "{$gitCommand} clone", $git_clone_command);
+            $otherSshCommand = gitSshCommand($deployment_uuid, $customPort, '/root/.ssh/id_rsa', identitiesOnly: false);
+            // The clone checks the host key like the ls-remote before it. It also fetches the submodules, and a port here
+            // would replace their ports, so it is set only when customRepository() removed it from the address.
+            $clonePort = $customRepository === $this->git_repository ? null : $customPort;
+            $cloneSshCommand = gitSshCommand($deployment_uuid, $clonePort, '/root/.ssh/id_rsa', identitiesOnly: false);
+            $cloneCommand = $this->gitUsesSsh() ? "GIT_SSH_COMMAND=\"{$cloneSshCommand}\" {$gitCommand}" : $gitCommand;
+            $git_clone_command = str_replace('git clone', "{$cloneCommand} clone", $git_clone_command);
             $git_clone_command = "{$git_clone_command} {$escapedCustomRepository} {$escapedBaseDir}";
             $git_clone_command = $this->setGitImportSettings($deployment_uuid, $git_clone_command, public: true, commit: $commit, gitConfigOptions: $gitConfigOption, baseDir: $baseDir, onlyCheckout: $only_checkout, untrustedSshCommand: $untrustedSshCommand);
-            $otherSshCommand = gitSshCommand($deployment_uuid, $customPort, '/root/.ssh/id_rsa', identitiesOnly: false);
 
             if ($pull_request_id !== 0) {
                 if ($git_type === 'gitlab') {
@@ -3243,7 +3407,7 @@ class Application extends BaseModel
                 'commands' => $this->gitCommandsAsShellCommand($commands),
                 'branch' => $branch,
                 'fullRepoUrl' => $fullRepoUrl,
-                'git' => $gitCommand,
+                'git' => $cloneCommand,
             ];
         }
     }
@@ -3873,216 +4037,31 @@ class Application extends BaseModel
         return $command;
     }
 
-    private function parseWatchPaths($value)
-    {
-        if ($value) {
-            $watch_paths = collect(explode("\n", $value))
-                ->map(function (string $path): string {
-                    // Trim whitespace
-                    $path = trim($path);
-
-                    if (str_starts_with($path, '!')) {
-                        $negation = '!';
-                        $pathWithoutNegation = substr($path, 1);
-                        $pathWithoutNegation = ltrim(trim($pathWithoutNegation), '/');
-
-                        return $negation.$pathWithoutNegation;
-                    }
-
-                    return ltrim($path, '/');
-                })
-                ->filter(function (string $path): bool {
-                    return strlen($path) > 0;
-                });
-
-            return trim($watch_paths->implode("\n"));
-        }
-    }
-
     public function watchPaths(): Attribute
     {
         return Attribute::make(
-            set: function ($value) {
-                if ($value) {
-                    return $this->parseWatchPaths($value);
-                }
-            }
+            set: fn (mixed $value): ?string => WatchPaths::normalize($value === null ? null : (string) $value),
         );
     }
 
-    public function matchWatchPaths(Collection $modified_files, ?Collection $watch_paths): Collection
-    {
-        return self::matchPaths($modified_files, $watch_paths);
-    }
-
     /**
-     * Static method to match paths against watch patterns with negation support
-     * Uses order-based matching: last matching pattern wins
+     * Whether a changed file matches the watch paths. False without watch paths, like v4 always
+     * did. The webhooks call webhookPushMatchesWatchPaths(), which builds in that case.
+     *
+     * @param  Collection<int, string>  $modified_files
      */
-    public static function matchPaths(Collection $modified_files, ?Collection $watch_paths): Collection
-    {
-        if (is_null($watch_paths) || $watch_paths->isEmpty()) {
-            return collect([]);
-        }
-
-        return $modified_files->filter(function ($file) use ($watch_paths) {
-            $shouldInclude = null; // null means no patterns matched
-
-            // Process patterns in order - last match wins
-            foreach ($watch_paths as $pattern) {
-                $pattern = trim($pattern);
-                if (empty($pattern)) {
-                    continue;
-                }
-
-                $isExclusion = str_starts_with($pattern, '!');
-                $matchPattern = $isExclusion ? substr($pattern, 1) : $pattern;
-
-                if (self::globMatch($matchPattern, $file)) {
-                    // This pattern matches - it determines the current state
-                    $shouldInclude = ! $isExclusion;
-                }
-            }
-
-            // If no patterns matched and we only have exclusion patterns, include by default
-            if ($shouldInclude === null) {
-                // Check if we only have exclusion patterns
-                $hasInclusionPatterns = $watch_paths->contains(fn ($p) => ! str_starts_with(trim($p), '!'));
-
-                return ! $hasInclusionPatterns;
-            }
-
-            return $shouldInclude;
-        })->values();
-    }
-
-    /**
-     * Check if a path matches a glob pattern
-     * Supports: *, **, ?, [abc], [!abc]
-     */
-    public static function globMatch(string $pattern, string $path): bool
-    {
-        $regex = self::globToRegex($pattern);
-
-        // A pattern that is still not a valid regex (e.g. the reversed range "[z-a]") matches nothing.
-        // It must not raise a warning: that would abort a webhook for every application of the push.
-        return @preg_match($regex, $path) === 1;
-    }
-
-    /**
-     * Convert a glob pattern to a regular expression
-     */
-    public static function globToRegex(string $pattern): string
-    {
-        $regex = '';
-        $inGroup = false;
-        $chars = str_split($pattern);
-        $len = count($chars);
-
-        for ($i = 0; $i < $len; $i++) {
-            $c = $chars[$i];
-
-            switch ($c) {
-                case '*':
-                    // Check for **
-                    if ($i + 1 < $len && $chars[$i + 1] === '*') {
-                        // ** matches any number of directories
-                        $regex .= '.*';
-                        $i++; // Skip next *
-                        // Skip optional /
-                        if ($i + 1 < $len && $chars[$i + 1] === '/') {
-                            $i++;
-                        }
-                    } else {
-                        // * matches anything except /
-                        $regex .= '[^/]*';
-                    }
-                    break;
-
-                case '?':
-                    // ? matches any single character except /
-                    $regex .= '[^/]';
-                    break;
-
-                case '[':
-                    // A bracket that is never closed is a literal character
-                    if (! $inGroup && strpos($pattern, ']', $i + 1) === false) {
-                        $regex .= '\\[';
-                        break;
-                    }
-                    // Character class
-                    $inGroup = true;
-                    $regex .= '[';
-                    // Check for negation
-                    if ($i + 1 < $len && ($chars[$i + 1] === '!' || $chars[$i + 1] === '^')) {
-                        $regex .= '^';
-                        $i++;
-                    }
-                    break;
-
-                case ']':
-                    if ($inGroup) {
-                        $inGroup = false;
-                        $regex .= ']';
-                    } else {
-                        $regex .= preg_quote($c, '#');
-                    }
-                    break;
-
-                case '.':
-                case '(':
-                case ')':
-                case '+':
-                case '{':
-                case '}':
-                case '$':
-                case '^':
-                case '|':
-                case '#':
-                case '\\':
-                    // Escape regex special characters and the delimiter
-                    $regex .= '\\'.$c;
-                    break;
-
-                default:
-                    $regex .= $c;
-                    break;
-            }
-        }
-
-        // Wrap in delimiters and anchors
-        return '#^'.$regex.'$#';
-    }
-
-    public function normalizeWatchPaths(): void
-    {
-        if (is_null($this->watch_paths)) {
-            return;
-        }
-
-        $normalized = $this->parseWatchPaths($this->watch_paths);
-        if ($normalized !== $this->watch_paths) {
-            $this->watch_paths = $normalized;
-            $this->save();
-        }
-    }
-
     public function isWatchPathsTriggered(Collection $modified_files): bool
     {
-        if (is_null($this->watch_paths)) {
+        $watchPaths = WatchPaths::normalize($this->watch_paths);
+        if ($watchPaths === null) {
             return false;
         }
-
-        $this->normalizeWatchPaths();
-
-        $watch_paths = collect(explode("\n", $this->watch_paths));
-
-        if ($watch_paths->isEmpty()) {
-            return false;
+        if ($watchPaths !== $this->watch_paths) {
+            $this->watch_paths = $watchPaths;
+            $this->save();
         }
-        $matches = $this->matchWatchPaths($modified_files, $watch_paths);
 
-        return $matches->count() > 0;
+        return WatchPaths::matchPaths($modified_files, collect(explode("\n", $watchPaths)))->isNotEmpty();
     }
 
     public function getFilesFromServer(bool $isInit = false)

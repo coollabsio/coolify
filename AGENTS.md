@@ -17,6 +17,8 @@ Docker Compose-based dev setup with services: coolify (app, which also runs Reve
 ```bash
 # One dev instance per git branch (containers, volumes, VMs named after the branch)
 ./scripts/dev start [qemu-profile]           # localhost VM: KVM (Linux, /dev/kvm + root/sudo) or Lima (macOS, limactl), else testing-host
+./scripts/dev start:go [qemu-profile]        # the same, but Go serves the instance instead of PHP (also run:go)
+./scripts/dev start:go:sqlite [qemu-profile] # Go with SQLite, without PostgreSQL and Redis (also run:go:sqlite)
 ./scripts/dev stop                           # stop containers and VMs; data is kept for the next start
 ./scripts/dev run                            # start + follow logs, stop on exit (Jean run script)
 ./scripts/dev urls                           # all instances, URLs, ports, and checkouts
@@ -29,9 +31,29 @@ Docker Compose-based dev setup with services: coolify (app, which also runs Reve
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 ```
 
-The main checkout serves its branch at `localhost:8000` (Reverb `6001`, terminal `6002`, db `5432`, redis `6379`, vite `5173`). Worktrees get a port block at `20000 + slot*10` (app `+0`, Reverb `+1`, terminal `+2`, db `+3`, redis `+4`, vite `+5`). Each instance has its own libvirt network `coolify-dev-<slot>` (`10.221.<slot>.0/24`) and VMs `coolify-dev-<branch>--<profile>`; VMs are reused, use `php artisan dev:qemu <profile> --fresh` to rebuild one. On macOS with Lima >= 2.0 (`brew install lima`), the localhost VM is the Lima instance `coolify-dev-<slot>-<profile>` (same profiles, users, and SSH key); Coolify reaches it through Lima's forwarded SSH port on `host.docker.internal`, and only guest ports 80/443 are forwarded to the Mac. Rebuild it with `limactl delete -f <vm>`. Force it with `COOLIFY_DEV_SERVER_BACKEND=lima`. To pass the host NVIDIA GPU through to the KVM localhost VM (`ubuntu-root` only), start with `COOLIFY_DEV_GPU=1 ./scripts/dev start` (or `php artisan dev:qemu ubuntu-root --as-localhost --gpu`). This attaches every PCI function of the GPU, gives the VM 4 GiB, stops `nvidia-persistenced` on the host, and installs the NVIDIA driver and container toolkit in the VM. The host cannot use the GPU while the VM runs. Remove it with `--fresh` without `--gpu`. If `APP_URL` in `.env` is a `*.ts.net` host, the browser ports are published with `tailscale serve`. Set `COOLIFY_DEV_INSTANCE=<name>` to run another instance from the same checkout.
+PHP serves the instance by default. With `./scripts/dev start:go` or `run:go`, Go serves it, without PHP-FPM, Horizon and Reverb (`docker-compose.dev-go.yml`, `docker/development/go/start.sh`). A change in `backend/` builds the program again and restarts the server and the worker; a failed build shows its error in `./scripts/dev logs` and keeps the old program. The worker ends its running jobs first. Svelte pages come from the Vite dev server. PHP still creates and seeds the database, and `./scripts/dev exec php artisan` works. The Classic interface needs PHP. Both runtimes use the same data, and `start` or `start:go` changes the runtime of an instance that runs already.
+
+With `./scripts/dev start:go:sqlite` or `run:go:sqlite`, Go serves the instance with SQLite, and no PostgreSQL or Redis container runs (`docker-compose.dev-sqlite.yml`). The volume `sqlite_data` has the files. Go creates the schema, and the PHP seeders add the same development data. This data is separate from the PostgreSQL data, and each start command uses its own database again. `php artisan` works for seeds and reads, but it has no queue there and cannot write to `activity_log`.
+
+The main checkout serves its branch at `localhost:8000` (Reverb `6001`, terminal `6002`, db `5432`, redis `6379`, vite `5173`). Worktrees get a port block at `20000 + slot*10` (app `+0`, Reverb `+1`, terminal `+2`, db `+3`, redis `+4`, vite `+5`). Each instance has its own libvirt network `coolify-dev-<slot>` (`10.221.<slot>.0/24`) and VMs `coolify-dev-<branch>--<profile>`; VMs are reused, use `php artisan dev:qemu <profile> --fresh` to rebuild one. On macOS with Lima >= 2.0 (`brew install lima`), the localhost VM is the Lima instance `coolify-dev-<slot>-<profile>` (same profiles, users, and SSH key); Coolify reaches it through Lima's forwarded SSH port on `host.docker.internal`, and only guest ports 80/443 are forwarded to the Mac. Rebuild it with `limactl delete -f <vm>`. Force it with `COOLIFY_DEV_SERVER_BACKEND=lima`. To pass the host NVIDIA GPU through to the KVM localhost VM (`ubuntu-root` only), start with `COOLIFY_DEV_GPU=1 ./scripts/dev start` (or `php artisan dev:qemu ubuntu-root --as-localhost --gpu`). This attaches every PCI function of the GPU, gives the VM 4 GiB, stops `nvidia-persistenced` on the host, and installs the NVIDIA driver and container toolkit in the VM. The host cannot use the GPU while the VM runs. Remove it with `--fresh` without `--gpu`. If `APP_URL` in `.env` is a `*.ts.net` host, the browser ports are published with `tailscale serve`. With the KVM backend and `DEV_SEED_IP` set in `.env`, `scripts/dev start` runs one `coolify-dev-ingress` socat container that forwards `DEV_SEED_IP:80` to the first v5 ingress Node; Coolify writes that Node IP to `storage/app/dev-ingress-target` when ingress changes, so sslip.io domains of cluster applications work without a manual forward. The last started instance owns port 80. Set `COOLIFY_DEV_INSTANCE=<name>` to run another instance from the same checkout.
 
 ## Testing the Self-Hosted Upgrade Process
+
+### Run a released or published version in a VM
+
+`scripts/test-vm` installs Coolify from the published installer in a local VM, for manual tests of a release, a PR image, the Go image, or an upgrade between them. It needs Linux x86-64 with KVM. VMs have names, their own ports, and can run at the same time. They belong to the computer, not to the checkout, so destroy only a VM that you created.
+
+```bash
+scripts/test-vm create php --version 4.7.13   # prints the address, the sign-in and the SSH command
+scripts/test-vm create go --image go          # latest, main, nightly, pr-<number>, go or go-<commit>
+scripts/test-vm snapshot php                  # before an upgrade: old versions cannot use a new database
+scripts/test-vm upgrade php go
+scripts/test-vm restore php
+scripts/test-vm list
+scripts/test-vm destroy php
+```
+
+The ports open on `127.0.0.1`, or on the Tailscale address with `create --tailscale`. Run `scripts/test-vm` for all commands and environment variables.
 
 ### Test a branch or published PR in a disposable VM
 
@@ -46,6 +68,8 @@ scripts/upgrade-test snapshot  # Save the stable installation for repeat runs
 scripts/upgrade-test run local # Build or reuse the production image, upgrade and verify
 ```
 
+For the image without PHP, replace the last command with `scripts/upgrade-test run go`. After it passes, run `scripts/upgrade-test rollback` to test the PHP image from the same revision against the upgraded database. Both commands verify the installation after a VM restart.
+
 For a published PR image, replace the last command with `scripts/upgrade-test run pr-12345` using the actual PR number. Local mode checks the Git revision. PR mode checks the tag, which can change.
 
 Wait for the command to exit successfully. It checks migrations, container health, Nginx continuity, saved data, team access records, API access, redeployment and a VM restart. Chromium signs in and opens the project list in Classic, Svelte and Classic again.
@@ -56,7 +80,7 @@ Wait for the command to exit successfully. It checks migrations, container healt
 
 ### Test the update button
 
-The VM tool calls the published shell updater directly. To test release discovery, the **Upgrade** button or the backup that the UI starts, use the following procedure inside a disposable self-hosted installation. Never run these commands on the development host.
+The VM tool calls the published shell updater directly. To test release discovery, the **Upgrade** button or the backup that the UI starts, use the following procedure inside a disposable self-hosted installation, for example a VM of `scripts/test-vm`. Never run these commands on the development host.
 
 1. Install the source version with the upgrade script:
 
@@ -72,6 +96,16 @@ The VM tool calls the published shell updater directly. To test release discover
 
 3. In the Coolify UI, click **Check for Updates**.
 4. Confirm that an upgrade is available, then click **Upgrade** and verify that the upgrade completes successfully.
+
+## Tests
+important: do SCOPED Unit tests by default!
+
+## Laravel Go compatibility checks
+IMPORTANT: always ask before you do this. 
+
+- Use `scripts/test-laravel-go` for the isolated PostgreSQL and Redis comparisons, including API writes and synthetic jobs. Run `scripts/test-laravel-go-extended resources` for the resource list alone.
+- With this branch running in Jean, use `scripts/seed-laravel-go-dev --all` to [seed persistent development fixtures and check Go reads](scripts/laravel-go-dev-support/README.md). The script removes its temporary tokens. Keep write tests on disposable databases.
+- Check [route and job coverage](docs/laravel-go-roadmap.md#pilot-status) with `(cd backend && go test -v -count=1 -run '^(TestRouteInventory|TestWebRouteInventory|TestLiveJobCoverage)$' ./bootstrap/... ./cmd/coolify)`. Keep production requests and live jobs on PHP.
 
 ## Common Commands
 
@@ -102,10 +136,10 @@ A test states behavior that a user, an API client, or a server can observe. Cool
 | REST API (`/api/v1`) | An HTTP request with a real token (`withToken()` or a `Bearer` header) | The status, the JSON fields, and the state read back. Also 401 without a token, 403 for a missing ability, 404 for a resource of another team, and the 422 error body |
 | Inbound webhook | An HTTP request with a realistic payload and its signature headers | The queued deployment or preview. Also the rejection of a wrong signature |
 | Commands or files that Coolify sends to a server | `fakeRemoteProcesses()` in `tests/Support/RemoteProcessTestHelpers.php` | The commands in order and the full content of each written file. A substring check misses a changed flag or a doubled command. Add a case with a non-root user |
-| A whole server operation (golden) | A fixture in `tests/Fixtures/golden/<area>/<case>.yaml` (state in API field names, fixed ids, time and versions, scripted server replies), run by `tests/Golden/<Area>GoldenTest.php`. Operations: `database.start`, and `application.deploy` (runs the real deployment job). The format is in the docblock of `tests/Golden/Support/GoldenHarness.php` | The whole transcript in `expected/<case>.yaml`: the calls in order, every written file (`helper:<path>` for a file in the deployment helper container), the HTTP calls, and the error. Add a non-root variant. Accept an intended change with `UPDATE_GOLDEN_SNAPSHOTS=1` and review the diff. Compare a code change with `scripts/golden-snapshot-diff` |
+| A whole server operation (golden) | A fixture in `tests/Fixtures/golden/<area>/<case>.yaml` (state in API field names, fixed ids, time and versions, scripted server replies), run by `tests/Golden/<Area>GoldenTest.php`. Operations: `database.start`, and `application.deploy` (runs the real deployment job). The format is in the docblock of `tests/Golden/Support/GoldenHarness.php` | The whole transcript in `expected/<case>.yaml`: the calls in order, every written file (`helper:<path>` for a file in the deployment helper container), the HTTP calls, and the error. Add a non-root variant. Accept an intended change with `UPDATE_GOLDEN_SNAPSHOTS=1` and review the diff. Compare a code change with `scripts/snapshot-diff golden` |
 | Compose parser | A case in `service-reference.yaml` or `application-reference.yaml` | The golden output (see [Testing the Service Parser](#testing-the-service-parser)) |
 | Livewire action | `Livewire::test()` | The result that stays after the request: database state, a dispatched job or event, a redirect, or an authorization error. `assertSet()` alone and HTML checks do not count |
-| Authorization | A row for each actor in `tests/Fixtures/authz/matrix.yaml` (run by `tests/Feature/AuthorizationMatrixTest.php`). Add the rows when you add a protected API route, page, or UI action. A UI action without a route gets a key in the adapter of the runner | The result for each actor: `allow`, `403`, `404`, or `login`. Derive it from the access rules at the top of the file, not from a run. Also add a test through the real route or action for a rule that the matrix cannot show (see [Authorization](#authorization)) |
+| Authorization | A row for each actor in `tests/Fixtures/authz/matrix.yaml` (run by `tests/Feature/AuthorizationMatrix/`). Add the rows when you add a protected API route, page, or UI action. A UI action without a route gets a key in the adapter of the runner | The result for each actor: `allow`, `403`, `404`, or `login`. Derive it from the access rules at the top of the file, not from a run. Also add a test through the real route or action for a rule that the matrix cannot show (see [Authorization](#authorization)) |
 | JavaScript logic | A `node:test` file next to the module in `resources/js/` | The return values and the calls to browser APIs |
 | Behavior that needs a real page | A browser test in `tests/v4/Browser` | What the user sees, found by role, label, or `name` attribute |
 | Behavior that another stack must keep (an API contract or a user journey) | A Playwright spec in `e2e/api/` or `e2e/ui/` against a running instance (`BASE_URL=... ROOT_USER_EMAIL=... ROOT_USER_PASSWORD=... npx playwright test` in `e2e/`) | The status and the body, which the `api` fixture checks against `openapi.yaml`, and the state read back through `/api/v1`. Or what the browser shows, found by role and label through the helper of the screen in `e2e/ui/pages/`. Create data through `/api/v1` with the `name()` prefix. No SQL, artisan, or PHP. A journey that needs a server uses the SSH target of `e2e/ssh-target.sh` (`SSH_TARGET_*`), and skips without it |
@@ -164,15 +198,15 @@ A guard test that checks a project-wide rule over every model or file is allowed
 `tests/Feature/ServiceParserReferenceTest.php` is a golden test for both compose parsers (`serviceParser` with `updateCompose`, and `applicationParser`) and the proxy label and magic-variable helpers. It parses `tests/Fixtures/parser/service-reference.yaml` and `application-reference.yaml` (one service per parser feature, with setting variations and error fixtures) and every template in `templates/compose`, then compares the output with `tests/Fixtures/parser/expected/`. Only the reference expected files are committed. Template expected files are gitignored, so CI checks only that each template parses.
 
 ```bash
-./scripts/parser-snapshot-diff save       # before a parser change: save the output of all cases (~90 s)
-./scripts/parser-snapshot-diff baseline   # after the change: one line per changed case, full diff in storage/framework/testing/parser-snapshot-diff.diff
+./scripts/snapshot-diff parser save       # before a parser change: save the output of all cases (~90 s)
+./scripts/snapshot-diff parser baseline   # after the change: one line per changed case, full diff in storage/framework/testing/parser-snapshot-diff.diff
 php artisan test --compact tests/Feature/ServiceParserReferenceTest.php    # before you commit
 UPDATE_PARSER_SNAPSHOTS=1 php artisan test --compact tests/Feature/ServiceParserReferenceTest.php   # accept an intended change, then review git diff tests/Fixtures/parser/
 ```
 
 - A refactor must give "No differences". For an intended change, check every changed line in the diff file.
 - When you add a parser feature, add a small service that uses it to `service-reference.yaml` or `application-reference.yaml` and regenerate the expected files.
-- `./scripts/parser-snapshot-diff <git-ref>` compares with a commit instead of a saved baseline.
+- `./scripts/snapshot-diff parser <git-ref>` compares with a commit instead of a saved baseline.
 - It covers only the latest compose parsing version. Older parsing versions are not covered.
 
 ## Browser Tests (Pest Browser Plugin)
@@ -380,9 +414,29 @@ The persistent-storage implementation is the reference pattern: `Project\Service
 - Run `vendor/bin/pint --dirty --format agent` before finalizing changes
 - Every change must have tests — write or update tests, then run them. For bug fixes, follow TDD: write a failing test first, then fix the bug (see [Writing tests](#writing-tests) and Test Enforcement below)
 - Check sibling files for conventions before creating new files
+- Docker Swarm is deprecated. Do not add Swarm features, do not fix Swarm-only bugs unless the user asks, and never recommend it to users. Keep the existing Swarm code working when you change shared code.
 - Nixpacks is deprecated. Never recommend it to users (issue replies, docs, UI copy, workarounds). Recommend the Dockerfile build pack, or Railpack where it fits.
-- When you add a feature or change one that users can use, also update the REST API (`app/Http/Controllers/Api/`, with its OpenAPI attributes) and the MCP server (tools in `app/Mcp/Tools/`, registered in `app/Mcp/Servers/CoolifyServer.php`) in the same change. Agentic users must be able to use the feature immediately. A change that exists only in the browser, such as a display preference, needs no API or MCP change and no note. Write a note in the PR description only when the change belongs in the API or MCP but this PR does not add it, and give the reason.
+- When you add a feature or change one that users can use, also update the REST API (`app/Http/Controllers/Api/`, with its OpenAPI attributes) and the MCP server (tools in `app/Mcp/Tools/`, registered in `app/Mcp/Servers/CoolifyServer.php`, and `backend/internal/mcp/server.json` with a handler in `backend/internal/mcp/` for Go) in the same change. Agentic users must be able to use the feature immediately. A feature that exists only in Go, for example the workers, gets no PHP code: add its web routes to `backend/bootstrap/web/routes.json`, its API routes to `backend/openapi.yaml` and to `docs/laravel-go-api.csv` with the owner `Go`, and its rows in `tests/Fixtures/authz/matrix.yaml` with `runtimes: [go]`. A change that exists only in the browser, such as a display preference, needs no API or MCP change and no note. Write a note in the PR description only when the change belongs in the API or MCP but this PR does not add it, and give the reason.
 - When adding remote shell commands, account for servers using non-root SSH users: commands pass through `parseCommandsByLineForSudo()`, so test pipelines, redirects, substitutions, and `sh -c`/`bash -c` scripts with the non-root sudo parser.
+
+## Go port (`laravel-go` branch)
+
+The `laravel-go` branch has a Go port of the PHP backend in `backend/`. PHP is the reference: Go must give the same answers, rows, jobs, and remote commands. Merges of `main` and `next` bring PHP changes to that branch, but nobody ports them to Go automatically. So check Go in the same task for each bug or security fix in PHP, and for each other change of backend behavior.
+
+1. Run `git fetch origin laravel-go`, then search the Go code without a checkout: `git grep -n '<text>' origin/laravel-go -- backend`. Search for the PHP function or class name (Go comments often name the PHP source), the remote command, the error text, the column, or the route. `git show origin/laravel-go:backend/README.md` tells where the code is ("Find the code").
+2. Read the Go code and decide if it has the same defect. A search without a result is no proof. Look also at the other callers: the API, the pages, the jobs, and MCP can have separate Go code.
+3. Compare with "Intended differences" in `backend/README.md` and with `docs/laravel-go-open-findings.md` on that branch. Go can already have the fix or a different rule on purpose.
+4. When Go has the defect, fix it in the checkout of `laravel-go` (`git worktree list` shows it), not in the PHP branch or its PR:
+   - Do not switch the branch of the current checkout. If `laravel-go` has no checkout, report the Go fix as open work.
+   - Other sessions can work in that checkout. Change and commit only your own files. The rules for commits and pushes stay the same: only when the user asks.
+   - Change only the Go part. Do not copy the PHP fix, its tests, or its change file, because the merge brings them.
+   - Add a Go regression test next to the code, and run only the affected package: `cd backend && go test ./internal/<package>/...`. Tests that need `TEST_DATABASE_URL` or `TEST_REDIS_URL` are skipped without them, so check that your test ran (`-v`). Ask the user before you run the `scripts/test-laravel-go*` comparisons.
+   - Delete the row in "Intended differences" or in the open findings that the fix makes obsolete.
+5. Report the result in the final message, with the Go file: `same defect, fixed`, `same defect, open`, `not affected` (with the reason), or `not ported`. For an unreleased security fix, do not put details in public commits or PR descriptions.
+
+Skip this check for changes that Go does not have or that the merge brings completely: Blade and Livewire markup, copy, styling, service templates in `templates/compose`, documentation, CI, and tests.
+
+A change of the Compose parser needs the check always. Go reads the same fixtures in `tests/Fixtures/parser/` (`backend/internal/compose/reference_test.go`), so a changed expected file fails there after the merge until Go has the change. A new fixture case runs in Go only when you also add it to the case list of that file.
 
 ## Git Workflow
 

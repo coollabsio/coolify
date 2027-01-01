@@ -1,0 +1,70 @@
+{
+    "source": "tests/Feature/FetchNodeContainersTest.php",
+    "recordings": [
+        {
+            "tests": [
+                "it fetches, validates, and reconciles a complete container snapshot through Flux",
+                "it does not replace stored inventory when Flux returns an invalid response",
+                "it does not publish discovery endpoints after a cluster inventory refresh"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it tracks workload ownership across a move without publishing discovery endpoints"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:2>"
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "it ignores a container snapshot older than the stored inventory"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        }
+    ]
+}

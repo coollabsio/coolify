@@ -79,6 +79,8 @@ export type EnvVarRowData = {
     configValueMissing?: boolean;
     /** The Containers picker of a variable of a Docker Compose resource; null hides it. */
     containers?: { names: string[]; saved: string[]; stale: string[] } | null;
+    /** The Delivery of a variable of a cluster application (file in /run/secrets, its owner and mode); null hides it. */
+    fileSecret?: { enabled: boolean; uid: string; gid: string; mode: string } | null;
     /** Shared variables only: the "Connect to resources" canvas link. */
     connectLink: string | null;
     urls: EnvVarRowUrls;
@@ -109,6 +111,8 @@ export type EnvVarAddPayload = {
     is_buildtime: boolean;
     /** Add::$copy_value_to_preview: sent only when the resource lets a new variable leave its preview value empty. */
     copy_value_to_preview?: boolean;
+    /** Add::$is_preview: a Git cluster application chooses production or the preview deployments. */
+    is_preview?: boolean;
 };
 
 /** The result of an add/update callback: ok, or the 422 errors by field. */

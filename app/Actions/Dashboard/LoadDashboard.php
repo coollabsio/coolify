@@ -92,13 +92,13 @@ class LoadDashboard
      * Unexpired invitations for the user's email to teams the user has not joined yet.
      *
      * Uses hasExpired() instead of isValid() so rendering never deletes invitations or users.
-     * An account that an invitation created sees none: it accepts only with the link that the invitation sent.
+     * A user who needs the link of an invitation sees none.
      *
      * @return Collection<int, TeamInvitation>
      */
     public function pendingInvitations(?User $user): Collection
     {
-        if (! $user || $user->created_by_invitation) {
+        if (! $user || $user->needsInvitationLink()) {
             return collect();
         }
 

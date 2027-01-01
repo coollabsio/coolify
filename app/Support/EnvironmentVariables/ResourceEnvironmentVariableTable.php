@@ -4,6 +4,7 @@ namespace App\Support\EnvironmentVariables;
 
 use App\Models\Application;
 use App\Models\EnvironmentVariable;
+use App\Models\NodeWorkload;
 use App\Models\Service;
 use App\Models\User;
 use App\Services\ProjectConfig\ManagedResources;
@@ -33,7 +34,7 @@ final class ResourceEnvironmentVariableTable
     private const LIST_COLUMNS = [
         'id', 'uuid', 'key', 'comment', 'order', 'is_preview', 'is_multiline', 'is_literal', 'is_runtime', 'is_buildtime',
         'is_required', 'is_shown_once', 'is_shared', 'config_meta', 'compose_services', 'resourceable_type', 'resourceable_id',
-        'created_at', 'updated_at', 'version',
+        'created_at', 'updated_at', 'version', 'is_file_secret', 'secret_file_uid', 'secret_file_gid', 'secret_file_mode',
     ];
 
     private ?Collection $hardcodedCache = null;
@@ -65,6 +66,10 @@ final class ResourceEnvironmentVariableTable
 
     public function showPreview(): bool
     {
+        if ($this->resource instanceof NodeWorkload) {
+            return $this->resource->canHavePreviews();
+        }
+
         return $this->resource instanceof Application
             && filled(data_get($this->resource, 'git_repository'))
             && blank(data_get($this->resource, 'dockerfile'));
@@ -72,7 +77,9 @@ final class ResourceEnvironmentVariableTable
 
     public function isEnvSortingEnabled(): bool
     {
-        return (bool) data_get($this->resource, 'settings.is_env_sorting_enabled', false);
+        return $this->resource instanceof NodeWorkload
+            ? $this->resource->is_env_sorting_enabled === true
+            : (bool) data_get($this->resource, 'settings.is_env_sorting_enabled', false);
     }
 
     public function canViewValues(): bool
@@ -192,7 +199,8 @@ final class ResourceEnvironmentVariableTable
      */
     private function previewVariableIdsWithProductionValues(Collection $variables): array
     {
-        if (! $this->showPreview()) {
+        // A preview of a cluster application resolves production values at deploy, so no row copies one.
+        if (! $this->showPreview() || ! $this->resource instanceof Application) {
             return [];
         }
         $previewIds = $variables

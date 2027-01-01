@@ -110,7 +110,7 @@ class ServerMetricsController extends Controller
         }
 
         $server = Server::whereTeamId($teamId)
-            ->whereUuid($request->uuid)
+            ->whereUuid($request->route('uuid'))
             ->first();
 
         if (! $server) {

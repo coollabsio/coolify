@@ -5,7 +5,7 @@
             <form wire:submit="submit"
                 class="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
                 <x-forms.input id="newTags" label="Tag names"
-                    :helper="auth()->user()->can('create', [\App\Models\Tag::class, $resource->team()])
+                    :helper="$this->canCreateTags()
                         ? 'Existing tags are assigned automatically. New names create team tags.'
                         : 'Existing tags are assigned automatically. Creating a new team tag needs team-wide write access.'"
                     placeholder="production api customer-a" />
@@ -24,7 +24,7 @@
 
     <x-application.settings-section id="assigned-tags-section" title="Assigned tags"
         helper="Tags currently attached to this resource." flush>
-        @forelse (data_get($this->resource, 'tags', []) as $tag)
+        @forelse ($this->resource->tags()->orderBy('tags.name')->get() as $tag)
             <div wire:key="assigned-tag-{{ $tag->id }}"
                 class="flex min-h-12 items-center gap-3 border-b border-neutral-200 px-4 py-2.5 last:border-b-0 dark:border-white/[0.07]">
                 <div

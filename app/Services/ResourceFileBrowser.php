@@ -2,10 +2,13 @@
 
 namespace App\Services;
 
+use App\Actions\Node\RunNodeWorkloadCommand;
 use App\Exceptions\ContainerShellUnavailableException;
 use App\Http\Controllers\FileBrowserDownloadController;
 use App\Jobs\PrepareFileDownloadJob;
 use App\Models\Application;
+use App\Models\Node;
+use App\Models\NodeWorkload;
 use App\Models\Server;
 use App\Models\Service;
 use App\Support\ValidationPatterns;
@@ -17,21 +20,30 @@ use Illuminate\Support\Str;
 /**
  * The file browser of the running containers of an application, standalone database, or service: the logic that
  * Livewire Project\Shared\FileBrowser and the Svelte version (Web\Resource\FileBrowserController) share.
- * Callers authorize first (canAccessTerminal, view, the team of the resource).
+ * Callers authorize first (canAccessTerminal, view, the team of the resource). Livewire also uses it for a cluster
+ * application or database (NodeWorkload), which needs `update` and nodesEnabled(): its commands run through Sentinel.
  */
 final class ResourceFileBrowser
 {
     /** 250 MB in KB, the PHP `post_max_size` of the Coolify container. */
     public const MAX_UPLOAD_KILOBYTES = 256000;
 
+    /**
+     * The running containers of a cluster resource, keyed by `nodeUuid:container`. Set by containers().
+     *
+     * @var array<string, array{node: Node, container: string}>
+     */
+    private array $clusterTargets = [];
+
     public function __construct(public readonly Model $resource) {}
 
     /**
-     * @return 'application'|'service'|'database'
+     * @return 'application'|'service'|'database'|'cluster'
      */
     public function type(): string
     {
         return match (true) {
+            $this->resource instanceof NodeWorkload => 'cluster',
             $this->resource instanceof Application => 'application',
             $this->resource instanceof Service => 'service',
             default => 'database',
@@ -48,16 +60,33 @@ final class ResourceFileBrowser
 
     public function filesystem(?string $container, bool $useHelper): ContainerFilesystemService
     {
+        if ($this->type() === 'cluster') {
+            $target = $this->clusterTargets[$container] ?? throw new \RuntimeException('Container is not running.');
+
+            return new ContainerFilesystemService($target['node'], $target['container']);
+        }
+
         return new ContainerFilesystemService($this->server(), $container, $useHelper);
     }
 
     /**
-     * The names of the running containers of the resource.
+     * The names of the running containers of the resource, or `nodeUuid:container` for a cluster resource.
      *
      * @return array<int, string>
      */
     public function containers(): array
     {
+        if ($this->type() === 'cluster') {
+            // One container per replica, the newest of the two slots, like the cluster terminal.
+            $this->clusterTargets = RunNodeWorkloadCommand::runningContainers($this->resource)
+                ->filter(fn (array $target): bool => $target['node']->is_reachable && $target['node']->is_usable
+                    && ValidationPatterns::isValidContainerName($target['container']))
+                ->keyBy(fn (array $target): string => $target['node']->uuid.':'.$target['container'])
+                ->all();
+
+            return array_keys($this->clusterTargets);
+        }
+
         if ($this->type() === 'service') {
             $names = [];
             $this->resource->applications()->get()->each(function ($application) use (&$names) {
@@ -92,7 +121,18 @@ final class ResourceFileBrowser
     }
 
     /**
-     * Lists a folder. A container without a usable shell is listed again through the helper container.
+     * Picker labels of the containers of a cluster resource that containers() found. Other resources have none.
+     *
+     * @return array<string, string>
+     */
+    public function containerLabels(): array
+    {
+        return array_map(fn (array $target): string => $target['container'].' · '.$target['node']->name, $this->clusterTargets);
+    }
+
+    /**
+     * Lists a folder. A container without a usable shell is listed again through the helper container, but a Node has
+     * no helper: Sentinel only runs commands in the workload container.
      *
      * @param  (\Closure(): mixed)|null  $beforeHelperRetry  Runs before the listing through the helper container.
      * @return array{entries: list<array{name: string, type: string, size: int, mtime: int, perms: string, owner: string, group: string}>, useHelper: bool, shellUnavailable: bool, helperError: ?string}
@@ -102,7 +142,8 @@ final class ResourceFileBrowser
         try {
             $entries = $this->filesystem($container, $useHelper)->list($path);
         } catch (ContainerShellUnavailableException $e) {
-            if (! $useHelper) {
+            $isCluster = $this->type() === 'cluster';
+            if (! $useHelper && ! $isCluster) {
                 if ($beforeHelperRetry !== null) {
                     $beforeHelperRetry();
                 }
@@ -113,11 +154,13 @@ final class ResourceFileBrowser
 
             return [
                 'entries' => [],
-                'useHelper' => true,
+                'useHelper' => $useHelper,
                 'shellUnavailable' => true,
-                'helperError' => preg_match('/Unable to find image|failed to resolve reference|pull access denied|manifest unknown/i', $e->getMessage()) === 1
-                    ? 'The server could not pull the Coolify helper image ('.coolifyHelperImage().':'.getHelperVersion().'). Check that the server can reach the registry.'
-                    : null,
+                'helperError' => match (true) {
+                    $isCluster => 'The container has no shell (sh) or no find and stat commands.',
+                    preg_match('/Unable to find image|failed to resolve reference|pull access denied|manifest unknown/i', $e->getMessage()) === 1 => 'The server could not pull the Coolify helper image ('.coolifyHelperImage().':'.getHelperVersion().'). Check that the server can reach the registry.',
+                    default => null,
+                },
             ];
         }
 
@@ -139,13 +182,22 @@ final class ResourceFileBrowser
 
     /**
      * Starts the download of an entry: a one-time token for the streaming route, or a job that uploads it to S3.
+     * A Node returns at most 1 MiB per command and has no streaming download, so the content of a cluster container
+     * comes back in one command.
      *
-     * @return array{type: 'error'|'info', message: string}|array{type: 'redirect', url: string}|array{type: 'pending', id: string, message: string}
+     * @return array{type: 'error'|'info', message: string}|array{type: 'redirect', url: string}|array{type: 'pending', id: string, message: string}|array{type: 'content', name: string, content: string}
      */
     public function prepareDownload(?string $container, bool $useHelper, string $path, string $name, int $userId): array
     {
         $target = $this->filesystem($container, $useHelper)->downloadInfo($path);
         $downloadName = $target['isDir'] ? $name.'.tar.gz' : $name;
+        if ($this->type() === 'cluster') {
+            if ($target['size'] > ContainerFilesystemService::MAX_NODE_DOWNLOAD_SIZE) {
+                return ['type' => 'error', 'message' => ($target['isDir'] ? 'This folder' : 'This file').' is larger than '.formatBytes(ContainerFilesystemService::MAX_NODE_DOWNLOAD_SIZE).'. Cluster containers allow downloads up to this size. Use the terminal or a volume backup instead.'];
+            }
+
+            return ['type' => 'content', 'name' => $downloadName, 'content' => $this->filesystem($container, $useHelper)->downloadFromNode($path, $target['isDir'])];
+        }
         $s3Storage = FileDownloadStorageService::configuredStorage();
         $maxSize = $s3Storage ? FileDownloadStorageService::MAX_SIZE : ContainerFilesystemService::MAX_DOWNLOAD_SIZE;
         if ($target['size'] > $maxSize) {

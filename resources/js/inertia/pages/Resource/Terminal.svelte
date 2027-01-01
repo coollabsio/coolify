@@ -7,7 +7,7 @@
     import ContainerTerminal, { type ContainerTerminalProps } from '@/components/terminal/ContainerTerminal.svelte';
 
     let { resource, layout, terminal }: {
-        resource: SectionResource;
+        resource: SectionResource & { type: ResourceLayoutData['type'] };
         layout: ResourceLayoutData;
         terminal: ContainerTerminalProps;
     } = $props();

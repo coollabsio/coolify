@@ -302,6 +302,16 @@ class Source extends Component
         }
     }
 
+    /**
+     * Applies a source picked in the Source list, whose value is "<id>:<morph class>".
+     */
+    public function selectSource(string $source)
+    {
+        [$sourceId, $sourceType] = array_pad(explode(':', $source, 2), 2, '');
+
+        return $this->changeSource((int) $sourceId, $sourceType);
+    }
+
     public function changeSource(int $sourceId, string $sourceType)
     {
         try {

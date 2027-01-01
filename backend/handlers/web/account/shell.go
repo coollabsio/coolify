@@ -1,0 +1,187 @@
+package account
+
+import (
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"app/internal/apiwrite"
+	"app/internal/inertia"
+	"app/internal/nophp"
+	"app/internal/notify"
+	"app/internal/outbound"
+	"app/internal/phpvalue"
+	"app/internal/webaction"
+	"app/internal/webauth"
+	"app/internal/webshell"
+	"app/models"
+)
+
+// askedTeam is the switch to the team of a form. It is false for a team that the user is not a member of.
+func askedTeam(c *webauth.Context) (bool, error) {
+	form := c.Form()
+	if errs := form.Validate(nil, apiwrite.F("team_id", "required|integer")); errs.Any() {
+		return false, webauth.Errors(errs)
+	}
+	return c.SwitchTeam(apiwrite.Int(form.Get("team_id")))
+}
+
+func SwitchTeam(c *webauth.Context) (*webauth.Response, error) {
+	switched, err := askedTeam(c)
+	if err == nil && !switched {
+		err = webaction.Refused
+	}
+	if err != nil {
+		return nil, err
+	}
+	return c.Redirect(c.Path("dashboard")), nil
+}
+
+// SelectTeam shows the teams only to a user of several teams without a current one. The pipeline sends the others away.
+func SelectTeam(c *webauth.Context) (*webauth.Response, error) {
+	if c.Team != nil || len(c.User.Teams()) <= 1 {
+		return c.Redirect(c.Path("dashboard")), nil
+	}
+	teams := []inertia.Props{}
+	for _, team := range c.User.Teams() {
+		teams = append(teams, inertia.P("id", team.ID, "name", team.Name))
+	}
+	return c.Render("Account/SelectTeam", inertia.P("teams", teams, "url", c.Path("team.select.store")))
+}
+
+func StoreTeam(c *webauth.Context) (*webauth.Response, error) {
+	switched, err := askedTeam(c)
+	if err != nil {
+		return nil, err
+	}
+	if !switched {
+		return SelectTeam(c)
+	}
+	return c.Redirect(c.Path("dashboard")), nil
+}
+
+var (
+	listPages = []string{"servers", "server_resources", "projects", "project", "environment", "tags", "team_variables", "project_variables",
+		"environment_variables", "server_variables", "dashboard", "dashboard_servers"}
+	listViews = []string{"table", "grid", "list"}
+)
+
+func SaveListView(c *webauth.Context) (*webauth.Response, error) {
+	page, view := c.Params["page"], c.Input.String("view")
+	if slices.Contains(listPages, page) && slices.Contains(listViews, view) {
+		c.Cookies.Forever("coolify_"+strconv.FormatInt(c.User.ID, 10)+"_"+page+"_view", view)
+	}
+	return c.Empty(http.StatusNoContent), nil
+}
+
+// RunningDeployments is ListActiveDeployments of the session team, with only what the user may see.
+func RunningDeployments(c *webauth.Context) (*webauth.Response, error) {
+	list, err := webshell.ActiveDeployments(c)
+	if err != nil {
+		return nil, err
+	}
+	return c.JSON(http.StatusOK, inertia.P("deployments", list))
+}
+
+const feedbackURL = "https://app.coolify.io/api/feedback"
+
+func Feedback(c *webauth.Context) (*webauth.Response, error) {
+	answer := func(status int, kind, title, text string) (*webauth.Response, error) {
+		return c.JSON(status, inertia.P("toast", webshell.TitledToast(kind, phpvalue.EscapeHTML(title), phpvalue.EscapeHTML(text))))
+	}
+	form := c.Form()
+	if errs := form.Validate(nil, apiwrite.F("description", "required|string|min:10|max:1000"), apiwrite.F("subject", "required|string|min:3|max:600")); errs.Any() {
+		return answer(http.StatusUnprocessableEntity, "error", "Error", errs.Summary())
+	}
+	message, err := c.LimitForm("feedback", 3, 30)
+	if err != nil {
+		return nil, err
+	}
+	if message != "" {
+		return answer(http.StatusTooManyRequests, "error", "Error", message)
+	}
+	const sent = "We will get in touch with you as soon as possible."
+	d := webshell.Jobs(c)
+	settings, err := notify.Settings(c, d)
+	if err != nil {
+		return nil, err
+	}
+	if notify.Provider(settings.ResendEnabled, settings.SMTPEnabled) != "" {
+		if err := notify.SendInstance(c, d, settings, notify.Feedback(form.Text("subject"), form.Text("description")), false, c.User.Email, "feedback@coollabs.io"); err != nil {
+			return answer(http.StatusInternalServerError, "error", "Error", err.Error())
+		}
+		return answer(http.StatusOK, "success", "Feedback sent.", sent)
+	}
+	response, err := c.App.Write.HTTP.Do(c, outbound.Request{Method: "POST", URL: feedbackURL, Timeout: 10 * time.Second, JSON: apiwrite.M("content",
+		"User: `"+c.User.Email+"` with subject: `"+form.Text("subject")+"` has the following problem: `"+form.Text("description")+"`")})
+	if err != nil || !response.Successful() {
+		return answer(http.StatusBadGateway, "error", "Feedback could not be sent.", "Please try again later or contact us on Discord.")
+	}
+	return answer(http.StatusOK, "success", "Feedback sent.", sent)
+}
+
+var starredMenus = map[string]string{"application": "project.application.", "service": "project.service.", "database": "project.database.",
+	"cluster-application": "project.cluster-application.", "cluster-database": "project.cluster-application.", "cluster-stack": "project.cluster-stack.", "server": "server.", "node": "node."}
+
+func UpdateStarredMenuItems(c *webauth.Context) (*webauth.Response, error) {
+	form := c.Form()
+	errs := form.Validate(nil, apiwrite.F("menu", "required|string|in:application,service,database,cluster-application,cluster-database,cluster-stack,server,node"), apiwrite.F("items", "present|array|max:50"),
+		apiwrite.F("items.*", "required|string|distinct|max:100"))
+	if errs.Any() {
+		return nil, webauth.Errors(errs)
+	}
+	menu, items := form.Text("menu"), []any{}
+	names, _ := form.Get("items").([]any)
+	if fields, ok := form.Get("items").(*apiwrite.Map); ok {
+		for _, key := range fields.Keys() {
+			names = append(names, fields.Get(key))
+		}
+	}
+	for _, name := range names {
+		if text := apiwrite.String(name); strings.HasPrefix(text, starredMenus[menu]) && c.App.Table.Named(text) != nil {
+			items = append(items, text)
+		}
+	}
+	err := c.Write(func(u *apiwrite.Unit) error {
+		user, err := lockUser(c, u)
+		if err != nil {
+			return err
+		}
+		starred, ok := user.StarredMenuItems.Decode().(*apiwrite.Map)
+		if !ok {
+			starred = apiwrite.M()
+		}
+		starred.Set(menu, items)
+		return models.Update(u.Ctx, user, apiwrite.M("starred_menu_items", starred))
+	})
+	if err != nil {
+		return nil, err
+	}
+	return c.Empty(http.StatusNoContent), nil
+}
+
+// Appearance offers the choice of the interface only with PHP, which serves the classic one.
+func Appearance(c *webauth.Context) (*webauth.Response, error) {
+	if nophp.On() {
+		return c.Render("Profile/Appearance", inertia.P("title", "Appearance | Coolify"))
+	}
+	stack := c.PreferredUI()
+	if stack == "" {
+		stack = "livewire"
+	}
+	return c.Render("Profile/Appearance", inertia.P("title", "Appearance | Coolify", "interface", stack, "interfaceUrl", c.Path("profile.appearance.interface")))
+}
+
+func UpdateInterface(c *webauth.Context) (*webauth.Response, error) {
+	if nophp.On() {
+		return nil, &webauth.Abort{Status: http.StatusNotFound}
+	}
+	form := c.Form()
+	if errs := form.Validate(nil, apiwrite.F("interface", "required|string|in:livewire,svelte")); errs.Any() {
+		return nil, webauth.Errors(errs)
+	}
+	c.Cookies.Set("coolify_ui_stack", form.Text("interface"), 365*24*time.Hour)
+	return c.JSON(http.StatusOK, inertia.P("interface", form.Text("interface"), "redirect", c.Path("profile.appearance")))
+}

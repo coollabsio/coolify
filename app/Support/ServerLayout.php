@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Enums\ProxyTypes;
 use App\Models\Server;
+use App\Services\ClusterMove\ClusterMoveForward;
 use App\Services\ProxyDashboardCacheService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -39,6 +40,8 @@ final class ServerLayout
                 'canManageProxy' => $user?->can('manageProxy', $server) ?? false,
                 // livewire/server/navbar.blade.php $showProxyActions: the proxy actions show on the proxy pages only.
                 'showProxyActions' => $routeName === 'server.proxy' || str_starts_with((string) $routeName, 'server.proxy.'),
+                // Domains of resources that moved to a cluster, for the "Stop Proxy" confirmation.
+                'forwardedHosts' => ClusterMoveForward::forwardedHostsOn($server),
                 'starred' => $user ? $user->stars()->where('starrable_type', $server->getMorphClass())->where('starrable_id', $server->id)->exists() : false,
                 'urls' => [
                     'show' => route('server.show', $parameters, absolute: false),
@@ -180,7 +183,7 @@ final class ServerLayout
                     ['key' => 'configuration', 'label' => 'Configuration', 'href' => $link('server.sentinel'), 'icon' => 'settings'],
                     ['key' => 'logs', 'label' => 'Logs', 'href' => $link('server.sentinel.logs'), 'icon' => 'file-content'],
                 ]],
-            ['key' => 'resources', 'label' => 'Resources', 'route' => 'server.resources', 'icon' => 'projects', 'group' => 'Platform', 'disabled' => ! $functional],
+            ['key' => 'resources', 'label' => 'Resources', 'route' => 'server.resources', 'icon' => 'layers', 'group' => 'Platform', 'disabled' => ! $functional],
             ['key' => 'terminal', 'label' => 'Terminal', 'route' => 'server.command', 'icon' => 'browser-terminal', 'group' => 'Operations',
                 'visible' => $user?->can('canAccessTerminal') ?? false, 'disabled' => ! $functional],
             ['key' => 'destinations', 'label' => 'Destinations', 'route' => 'server.destinations', 'icon' => 'destinations', 'group' => 'Networking', 'disabled' => ! $functional],

@@ -23,6 +23,8 @@ class ListDockerImages
             instant_remote_process([remoteCommandWithTimeout("docker image ls --no-trunc --format '{{json .}}'", 30)], $server, false, timeout: 45)
         )
             ->map(fn (array $image) => $this->summarize($image, $containersByImage))
+            // Newest first, like Docker, which returns images of the same second in a random order.
+            ->sortBy([['created_at', 'desc'], ['reference', 'asc']])
             ->values()
             ->all();
 

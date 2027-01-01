@@ -3,13 +3,13 @@ import { modal } from './modal.js';
 
 export type NewServer = { name: string; host: string; port?: number; user?: string };
 
-/** The listbox that selects the private key on the New server page. Its text is the selected key. */
+/** The listbox that selects the private key on the Add Docker server page. Its text is the selected key. */
 export const privateKeyPicker = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Private key', exact: true });
 
 /** Servers > Add > Connect a server, the form for a server that already exists. */
 export async function openNewServer(page: Page): Promise<void> {
     await page.goto('/servers/new/manual');
-    await expect(page.getByRole('heading', { name: 'New server', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Add Docker server', level: 1 })).toBeVisible();
 }
 
 /** New key > Generate ED25519. Returns the name that Coolify gave the new key, which becomes the selected key. */
@@ -43,6 +43,15 @@ export async function submitNewServer(page: Page, server: NewServer): Promise<st
 /** Server page > Validate connection. Returns the dialog that shows the steps and their result. */
 export async function validateServer(page: Page): Promise<Locator> {
     await page.getByRole('button', { name: 'Validate connection' }).click();
+    return modal(page, 'Validate and configure');
+}
+
+/** The warning on the page of a server whose IP address Coolify replaced with a placeholder. */
+export const restorePreviousIpButton = (page: Page) => page.getByRole('button', { name: 'Restore previous IP', exact: true });
+
+/** Server page > Restore previous IP. Returns the dialog that shows the validation, which starts by itself. */
+export async function restorePreviousIp(page: Page): Promise<Locator> {
+    await restorePreviousIpButton(page).click();
     return modal(page, 'Validate and configure');
 }
 

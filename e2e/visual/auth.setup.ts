@@ -1,13 +1,30 @@
 import fs from 'node:fs';
-import { test as setup } from '@playwright/test';
+import { test as setup, type Browser } from '@playwright/test';
 import { env } from '../lib/env.js';
 import { login } from '../ui/pages/login.js';
 import { switchTeam } from '../ui/pages/team-switcher.js';
 import { selectedRoutes } from './routes.js';
 import { actorCredentials, fixtureSessionFile, visualActor, visualAuthFile } from './session.js';
 
+/** True when the saved session still opens a page. The login limit (5 per minute) would stop parallel runs. */
+async function sessionWorks(browser: Browser): Promise<boolean> {
+    if (!fs.existsSync(visualAuthFile)) {
+        return false;
+    }
+    const context = await browser.newContext({ storageState: visualAuthFile });
+    try {
+        const response = await context.request.get('/profile', { maxRedirects: 0 });
+        return response.status() === 200;
+    } finally {
+        await context.close();
+    }
+}
+
 /** Logs in once for the parity spec. Unlike the main setup project, it creates no tokens or teams. */
-setup(`log in as the ${visualActor} user in the root team`, async ({ page }) => {
+setup(`log in as the ${visualActor} user in the root team`, async ({ page, browser }) => {
+    if (await sessionWorks(browser)) {
+        return;
+    }
     const { email, password } = actorCredentials(env.rootEmail, env.rootPassword);
     await login(page, email, password);
     await switchTeam(page, env.rootTeamName);

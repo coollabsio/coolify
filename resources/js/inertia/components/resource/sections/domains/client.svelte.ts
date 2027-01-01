@@ -1,16 +1,48 @@
 import { router } from '@inertiajs/svelte';
+import { onDestroy, untrack } from 'svelte';
+import { listenTeamEvent } from '@/components/server/api';
+import { submitJson } from '@/lib/http';
+import { onPropReload } from '@/lib/propReload';
+import { currentTeamId } from '@/lib/realtime';
 import { sectionRequest } from '../../section';
-import type { DnsUrls, DomainAnswer, DnsProposal } from './types';
+import { partsForServer, type BaseDomainRow, type DnsProposal, type DnsView, type DomainAnswer, type DomainEdit, type DomainSaveAnswer, type DomainUrls } from './types';
 
 type Request = { url: string; data: Record<string, unknown>; busy: string };
+type DomainsView = DnsView & { rows: BaseDomainRow[] };
+
+/**
+ * wire:poll.2000ms="pollDnsChecks" while a DNS check runs: one poll at a time, and none while an action runs.
+ * Call it during component initialisation.
+ */
+export function pollDnsChecks(checking: () => string[], isBusy: () => boolean, poll: (checking: string[]) => Promise<unknown>): void {
+    const active = $derived(checking().length > 0);
+    let polling = false;
+    $effect(() => {
+        if (!active) {
+            return;
+        }
+        const timer = setInterval(() => {
+            if (isBusy() || polling) {
+                return;
+            }
+            polling = true;
+            void poll(checking()).finally(() => (polling = false));
+        }, 2000);
+
+        return () => clearInterval(timer);
+    });
+}
 
 /**
  * The requests of a Domains section (application or service) and the state that the server does not keep between
  * them: the running action, the confirmation dialogs (domain conflicts, port), and the DNS dialogs. Requests run one
  * after the other, like the Livewire requests of one component. After each answer the section props are reloaded,
- * and the layout too when the configuration changed (the configuration checker of the heading).
+ * and the layout too when the configuration changed (the configuration checker of the heading). Create it during
+ * component initialisation.
  */
-export class DomainsClient {
+export class DomainsClient<V extends DomainsView = DomainsView> {
+    /** The view of the section props; a DNS poll replaces its rows. */
+    view = $state() as V;
     busy = $state<string | null>(null);
 
     /** The domain conflicts of the last save (Livewire showDomainConflictModal). */
@@ -31,12 +63,71 @@ export class DomainsClient {
     pending: Request | null = null;
 
     #queue: Promise<unknown> = Promise.resolve();
+    #confirmingConflict = false;
 
     constructor(
-        private readonly urls: () => DnsUrls,
+        private readonly props: () => { view: V; urls: DomainUrls },
         /** The domains typed into the add or edit form (Livewire domainFormInputs()). */
-        private readonly candidates: () => string[] = () => [],
-    ) {}
+        private readonly candidates: () => string[],
+        /** The parts of a save answer that only the section has: field errors, closed dialogs, the port dialog. */
+        private readonly applySave: (answer: (DomainAnswer & DomainSaveAnswer) | null) => void,
+    ) {
+        this.view = props().view;
+        onPropReload('sectionProps', () => {
+            this.view = this.props().view;
+        });
+        pollDnsChecks(
+            () => this.view.rows.filter((row) => row.dnsStatus === 'checking').map((row) => row.domainKey),
+            () => this.busy !== null,
+            (checking) => this.enqueue(async () => {
+                const result = await submitJson<{ rows: V['rows'] }>(this.urls().poll, { checking }, { quiet: true });
+                if (result.ok && result.body?.rows) {
+                    this.view.rows = result.body.rows;
+                }
+            }),
+        );
+        this.#listen();
+        this.#watchConflictDialog();
+    }
+
+    private readonly urls = (): DomainUrls => this.props().urls;
+
+    /**
+     * Livewire DnsRecordConfigurationFinished listener (echo-private:team.{id}): the browser passes the payload on.
+     * Members without update access also receive the event and ignore it, as dnsRecordConfigurationFinished() does.
+     */
+    #listen(): void {
+        const teamId = currentTeamId();
+        onDestroy(listenTeamEvent(teamId, 'DnsRecordConfigurationFinished', (event) => {
+            if (this.view.canUpdate) {
+                void this.send('dnsRecordConfigurationFinished', this.urls().dnsFinished, { event });
+            }
+        }));
+    }
+
+    /** Proceed sends the save again with `force`; Cancel and Escape forget it (updatedShowDomainConflictModal). */
+    #watchConflictDialog(): void {
+        $effect(() => {
+            if (this.conflictOpen) {
+                return;
+            }
+            untrack(() => {
+                if (this.#confirmingConflict) {
+                    this.#confirmingConflict = false;
+                    this.conflicts = [];
+                    void this.confirm({ force: true });
+                } else if (this.conflicts.length > 0) {
+                    this.conflicts = [];
+                    this.cancel();
+                }
+            });
+        });
+    }
+
+    /** "Proceed anyway" of the domain conflict dialog, which closes itself. */
+    proceed = (): void => {
+        this.#confirmingConflict = true;
+    };
 
     enqueue<T>(task: () => Promise<T>): Promise<T> {
         const next = this.#queue.then(task, task);
@@ -71,20 +162,16 @@ export class DomainsClient {
     }
 
     /** A save that may need a confirmation (domain conflicts, port); the confirmation repeats it with a flag. */
-    save<T extends object = object>(busy: string, url: string, data: Record<string, unknown>): Promise<(DomainAnswer & T) | null> {
+    async save(busy: string, url: string, data: Record<string, unknown>): Promise<void> {
         this.pending = { url, data, busy };
-
-        return this.send<T>(busy, url, data);
+        this.applySave(await this.send<DomainSaveAnswer>(busy, url, data));
     }
 
     /** Sends the last save again with the confirmation flags. */
-    confirm<T extends object = object>(flags: { force?: boolean; forcePort?: boolean }): Promise<(DomainAnswer & T) | null> {
-        if (!this.pending) {
-            return Promise.resolve(null);
+    async confirm(flags: { force?: boolean; forcePort?: boolean }): Promise<void> {
+        if (this.pending) {
+            await this.save(this.pending.busy, this.pending.url, { ...this.pending.data, ...flags });
         }
-        this.pending = { ...this.pending, data: { ...this.pending.data, ...flags } };
-
-        return this.send<T>(this.pending.busy, this.pending.url, this.pending.data);
     }
 
     /** A confirmation dialog was cancelled: forget the save and show the saved values again. */
@@ -118,6 +205,49 @@ export class DomainsClient {
         return this.dnsConflicts[`${proposal.hostname.toLowerCase()}|${proposal.zoneId}`] ?? null;
     }
 
+    /** Saves the Domain settings dialog; `extra` has the fields that only the section has. */
+    update(edit: DomainEdit, extra: Record<string, unknown> = {}): Promise<void> {
+        return this.save('updateDomain', this.urls().update, {
+            domainKey: edit.domainKey,
+            parts: partsForServer(edit.parts),
+            partsChanged: edit.partsChanged,
+            indexing: edit.indexing,
+            redirect: edit.redirect,
+            originalRedirect: edit.originalRedirect,
+            wasRegenerated: edit.wasRegenerated,
+            generatedHost: edit.generatedHost,
+            ...extra,
+        });
+    }
+
+    /** "Regenerate hostname" of the Domain settings dialog. Resolves to whether `edit` has a new host. */
+    async regenerateHost(edit: DomainEdit): Promise<boolean> {
+        const answer = await this.send<{ generatedHost: string | null; host: string | null }>('regenerateEditingDomain', this.urls().regenerate, {
+            domainKey: edit.domainKey,
+            host: String(edit.parts.host ?? ''),
+        });
+        if (!answer?.generatedHost) {
+            return false;
+        }
+        edit.generatedHost = answer.generatedHost;
+        edit.parts = { ...edit.parts, host: answer.host ?? answer.generatedHost };
+        edit.partsChanged = true;
+        edit.wasRegenerated = true;
+
+        return true;
+    }
+
+    /** Checks the DNS of one domain, or of all with null. */
+    checkDns(domainKey: string | null): Promise<unknown> {
+        return this.send(domainKey === null ? 'checkAllDns' : `checkDomainDns-${domainKey}`, this.urls().checkDns, { domainKey });
+    }
+
+    async remove(domainKey: string, selectedActions: string[]): Promise<true> {
+        await this.send('removeDomainByKey', this.urls().remove, { domainKey, selectedActions });
+
+        return true;
+    }
+
     /** "Manual records" (Livewire openManualDnsRecords()). */
     openManualDnsRecords(): Promise<unknown> {
         return this.send('openManualDnsRecords', this.urls().dnsProposals);
@@ -136,11 +266,6 @@ export class DomainsClient {
 
     replaceDnsRecord(hostname: string, zoneId: number): Promise<unknown> {
         return this.send('replaceManagedDnsRecord', this.urls().dnsReplace, { hostname, zoneId });
-    }
-
-    /** The DnsRecordConfigurationFinished team event, passed on to the server (Livewire dnsRecordConfigurationFinished()). */
-    dnsRecordConfigurationFinished(event: unknown): Promise<unknown> {
-        return this.send('dnsRecordConfigurationFinished', this.urls().dnsFinished, { event });
     }
 
     async openCloudflare(): Promise<void> {

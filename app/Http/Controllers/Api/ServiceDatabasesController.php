@@ -241,8 +241,8 @@ class ServiceDatabasesController extends Controller
                     new OA\Property(property: 'exclude_from_status', type: 'boolean'),
                     new OA\Property(property: 'is_log_drain_enabled', type: 'boolean'),
                     new OA\Property(property: 'is_public', type: 'boolean', description: 'Changing it starts or stops the database proxy, so it needs a token with the deploy permission.'),
-                    new OA\Property(property: 'public_port', type: 'integer', nullable: true, minimum: 1, maximum: 65535),
-                    new OA\Property(property: 'public_port_timeout', type: 'integer', nullable: true, minimum: 1),
+                    new OA\Property(property: 'public_port', type: 'integer', nullable: true, minimum: 1, maximum: 65535, description: 'A change while the database is public restarts the database proxy, so it needs a token with the deploy permission.'),
+                    new OA\Property(property: 'public_port_timeout', type: 'integer', nullable: true, minimum: 1, description: 'A change while the database is public restarts the database proxy, so it needs a token with the deploy permission.'),
                 ],
                 additionalProperties: false,
             )
@@ -251,7 +251,7 @@ class ServiceDatabasesController extends Controller
             new OA\Response(response: 200, description: 'Updated service database.', content: new OA\JsonContent(type: 'object')),
             new OA\Response(response: 400, ref: '#/components/responses/400'),
             new OA\Response(response: 401, ref: '#/components/responses/401'),
-            new OA\Response(response: 403, description: 'The token needs the deploy permission to change is_public.'),
+            new OA\Response(response: 403, description: 'The token needs the deploy permission to change is_public, or public_port or public_port_timeout of a public database.'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
             new OA\Response(response: 422, ref: '#/components/responses/422'),
         ]
@@ -319,11 +319,10 @@ class ServiceDatabasesController extends Controller
             ], 422);
         }
 
-        if (array_key_exists('is_public', $payload) && (bool) $payload['is_public'] !== (bool) $serviceDatabase->is_public) {
-            $forbidden = $this->deployAbilityForbiddenResponse($request, 'Making a database public or private starts or stops its proxy on the server, so it needs a token with the deploy permission.');
-            if ($forbidden) {
-                return $forbidden;
-            }
+        $proxyChange = $this->publicProxyChange($payload, $serviceDatabase);
+        $forbidden = $this->publicProxyForbiddenResponse($request, $proxyChange, $serviceDatabase);
+        if ($forbidden) {
+            return $forbidden;
         }
 
         $server = $serviceDatabase->service->destination->server;
@@ -345,23 +344,18 @@ class ServiceDatabasesController extends Controller
                 'errors' => ['public_port' => ['A public port is required when the database is public.']],
             ], 422);
         }
-        if ($isPublic && $publicPort && isPublicPortAlreadyUsed($server, (int) $publicPort, $serviceDatabase->id)) {
+        if ($changesPublicAccess && $isPublic && $publicPort && isPublicPortAlreadyUsed($server, (int) $publicPort, $serviceDatabase)) {
             return response()->json(['message' => 'Public port already used by another database.'], 400);
         }
-
-        // The boolean rule also accepts 0, 1, "0", and "1".
-        $requestedPublic = array_key_exists('is_public', $payload) ? (bool) $payload['is_public'] : null;
-        $shouldStartProxy = $requestedPublic === true && ! $serviceDatabase->is_public;
-        $shouldStopProxy = $requestedPublic === false && $serviceDatabase->is_public;
 
         $serviceDatabase->fill($payload);
         $serviceDatabase->save();
         $serviceDatabase->refresh();
         updateCompose($serviceDatabase);
 
-        if ($shouldStartProxy) {
+        if ($proxyChange === 'start') {
             StartDatabaseProxy::dispatch($serviceDatabase);
-        } elseif ($shouldStopProxy) {
+        } elseif ($proxyChange === 'stop') {
             StopDatabaseProxy::dispatch($serviceDatabase);
         }
 

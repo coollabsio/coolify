@@ -64,7 +64,7 @@ class ReplaceManagedDnsRecord
             $result->toast('error', CreateManagedDnsRecord::busyMessage($hostname));
         } catch (\Throwable $e) {
             $result->resolvedDnsConflicts[] = $key;
-            $result->toast('error', $e->getMessage());
+            $result->toast('error', userErrorMessage($e));
         }
     }
 }

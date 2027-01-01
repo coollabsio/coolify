@@ -24,6 +24,13 @@ class All extends Component
 
     public ?string $variables = null;
 
+    /** Whether the page renders one list per service, which all read the same task_uuid (a cluster stack). */
+    #[Locked]
+    public bool $isOneOfSeveralLists = false;
+
+    #[Locked]
+    public string $sectionId = 'scheduled-tasks-section';
+
     #[Url(as: 'task_uuid', except: '')]
     public string $taskUuid = '';
 
@@ -48,10 +55,18 @@ class All extends Component
             } else {
                 $this->containerNames = collect([]);
             }
+        } else {
+            // A cluster application has one container per server.
+            $this->containerNames = collect([]);
         }
 
         if ($this->taskUuid !== '') {
-            $this->openTask($this->taskUuid);
+            // On a stack page only the list of the service that has the task opens it.
+            if ($this->isOneOfSeveralLists && ! $this->resource->scheduled_tasks()->where('uuid', $this->taskUuid)->exists()) {
+                $this->taskUuid = '';
+            } else {
+                $this->openTask($this->taskUuid);
+            }
         }
     }
 

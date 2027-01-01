@@ -106,6 +106,7 @@ class BitbucketCloudWebhookVariant implements BitbucketWebhookVariant
                 sourceRepository: data_get($pullRequest, 'source.repository.uuid'),
                 targetRepository: data_get($pullRequest, 'destination.repository.uuid'),
                 webhookRepository: data_get($payload, 'repository.uuid'),
+                sourceBranch: $this->webhookString(data_get($pullRequest, 'source.branch.name')),
             );
         }
 

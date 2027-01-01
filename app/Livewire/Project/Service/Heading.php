@@ -168,6 +168,12 @@ class Heading extends Component
     {
         try {
             $this->authorizeService('deploy');
+            $this->checkDeployments();
+            if ($this->isDeploymentProgress) {
+                $this->dispatch('error', 'There is a deployment in progress.');
+
+                return;
+            }
             $activity = StartService::run($this->service, pullLatestImages: true);
             $this->auditServiceAction('ui.service.started');
             $this->markDeploymentRunning($activity->id);

@@ -18,7 +18,7 @@ class BuildServerListRows
 
     /**
      * @param  Collection<int, Server>  $servers
-     * @return SupportCollection<int, array{uuid: string, name: string, description: string|null, href: string, patchesHref: string, status: string, statusType: string, resourceCount: int, patchStatus: array{failed: bool, updates: int, security: int, rebootRequired: bool}|null, patchBadges: list<array{label: string, type: string}>, patchCheckedAt: string|null}>
+     * @return SupportCollection<int, array{uuid: string, name: string, description: string|null, href: string, patchesHref: string, status: string, statusType: string, resourceCount: int, patchStatus: array{failed: bool, updates: int, security: int, rebootRequired: bool}|null, patchBadges: list<array{label: string, type: string}>, rebooting: bool, patchCheckedAt: string|null}>
      */
     public function handle(Collection $servers, bool $absoluteUrls = true): SupportCollection
     {
@@ -49,6 +49,7 @@ class BuildServerListRows
             };
 
             $patchStatus = auth()->user()?->can('viewSecurity', $server) ? $server->settings->patchStatus() : null;
+            $rebooting = $patchStatus !== null && RebootServer::isRebooting($server);
             $patchBadges = [];
             if ($patchStatus !== null) {
                 $patchBadges[] = match (true) {
@@ -57,7 +58,9 @@ class BuildServerListRows
                     $patchStatus['updates'] > 0 => ['label' => $patchStatus['updates'].' '.str('update')->plural($patchStatus['updates']), 'type' => 'warning'],
                     default => ['label' => 'Up to date', 'type' => 'success'],
                 };
-                if ($patchStatus['error'] === null && $patchStatus['reboot_required']) {
+                if ($rebooting) {
+                    $patchBadges[] = ['label' => 'Rebooting…', 'type' => 'warning'];
+                } elseif ($patchStatus['error'] === null && $patchStatus['reboot_required']) {
                     $patchBadges[] = ['label' => 'Reboot required', 'type' => 'warning'];
                 }
             }
@@ -78,6 +81,7 @@ class BuildServerListRows
                     'rebootRequired' => $patchStatus['error'] === null && $patchStatus['reboot_required'],
                 ],
                 'patchBadges' => $patchBadges,
+                'rebooting' => $rebooting,
                 'patchCheckedAt' => $patchStatus === null ? null : 'Patches checked '.$patchStatus['checked_at']->diffForHumans(),
             ];
         })->values();

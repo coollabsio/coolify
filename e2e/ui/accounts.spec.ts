@@ -174,8 +174,8 @@ test('the profile name and the team settings are saved', async ({ api, name }) =
     const team = { name: name('account-team'), description: 'Changed by the e2e suite' };
     await updateTeam(user, team);
     await user.reload();
-    await expect(user.getByLabel('Name', { exact: true })).toHaveValue(team.name);
-    await expect(user.getByLabel('Description', { exact: true })).toHaveValue(team.description);
+    await expect(user.getByLabel('Name', { exact: true }).filter({ visible: true })).toHaveValue(team.name);
+    await expect(user.getByLabel('Description', { exact: true }).filter({ visible: true })).toHaveValue(team.description);
 
     tokens.read = await createApiToken(user, { description: name('account-read'), permissions: ['read'] });
     const reader = await api.as(tokens.read);

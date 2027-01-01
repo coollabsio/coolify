@@ -1,0 +1,7 @@
+#!/bin/sh
+# Stands in for ssh: writes its arguments and variables to the working directory, and runs the remote command here.
+printf '%s\n' "$@" > ssh.args
+env | grep -v -e '^SHLVL=' -e '^_=' -e '^PATH=' -e '^PWD=' -e '^OLDPWD=' | sort > ssh.env
+echo $$ > ssh.pid
+for last; do :; done
+exec sh -c "$last"

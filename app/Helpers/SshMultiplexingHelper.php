@@ -3,6 +3,7 @@
 namespace App\Helpers;
 
 use App\Jobs\ServerConnectionCheckJob;
+use App\Models\Node;
 use App\Models\PrivateKey;
 use App\Models\Server;
 use App\Models\ServerSetting;
@@ -45,7 +46,7 @@ class SshMultiplexingHelper
 
     public const HOST_KEY_CHANGED_MESSAGE = 'The SSH host key of this server changed, so Coolify did not connect. An admin must check the new key on the Security page of the server.';
 
-    public static function serverSshConfiguration(Server $server): array
+    public static function serverSshConfiguration(Server|Node $server): array
     {
         $privateKey = PrivateKey::where('team_id', $server->team_id)->findOrFail($server->private_key_id);
 
@@ -55,7 +56,7 @@ class SshMultiplexingHelper
         ];
     }
 
-    public static function ensureMultiplexedConnection(Server $server): bool
+    public static function ensureMultiplexedConnection(Server|Node $server): bool
     {
         if (! self::isMultiplexingEnabled()) {
             return false;
@@ -106,15 +107,19 @@ class SshMultiplexingHelper
     /**
      * A disabled server, such as the archive of a transferred server, gets no SSH or scp connection.
      */
-    private static function assertNotDisabled(Server $server): void
+    private static function assertNotDisabled(Server|Node $server): void
     {
+        if (! $server instanceof Server) {
+            return;
+        }
+
         // Read the saved flag too: a job that loaded the server before a transfer finished must stop.
         if ($server->settings->force_disabled || ($server->exists && $server->settings()->value('force_disabled'))) {
             throw new \RuntimeException('Server is disabled.');
         }
     }
 
-    public static function establishNewMultiplexedConnection(Server $server): bool
+    public static function establishNewMultiplexedConnection(Server|Node $server): bool
     {
         self::assertNotDisabled($server);
         $sshConfig = self::serverSshConfiguration($server);
@@ -145,7 +150,7 @@ class SshMultiplexingHelper
         return true;
     }
 
-    public static function removeMuxFile(Server $server): void
+    public static function removeMuxFile(Server|Node $server): void
     {
         $checkProcess = self::runMuxControlCommand($server, 'check');
         $pid = $checkProcess && preg_match('/pid=(\d+)/', $checkProcess->output().$checkProcess->errorOutput(), $matches)
@@ -194,7 +199,7 @@ class SshMultiplexingHelper
         Cache::forget(self::muxProcessRetirementKey($pid, $muxSocket, $processStartTime));
     }
 
-    public static function generateScpCommand(Server $server, string $source, string $dest): string
+    public static function generateScpCommand(Server|Node $server, string $source, string $dest): string
     {
         self::assertNotDisabled($server);
         $sshConfig = self::serverSshConfiguration($server);
@@ -235,7 +240,7 @@ class SshMultiplexingHelper
     /**
      * Build an SCP command that downloads a remote file onto the Coolify host.
      */
-    public static function generateScpDownloadCommand(Server $server, string $remoteSource, string $localDest): string
+    public static function generateScpDownloadCommand(Server|Node $server, string $remoteSource, string $localDest): string
     {
         self::assertNotDisabled($server);
         $sshConfig = self::serverSshConfiguration($server);
@@ -273,7 +278,7 @@ class SshMultiplexingHelper
         return $scpCommand.'-- '.self::escapedUserAtHost($server).':'.escapeshellarg($remoteSource).' '.escapeshellarg($localDest);
     }
 
-    public static function generateSshCommand(Server $server, string $command, bool $disableMultiplexing = false, ?int $commandTimeout = null): string
+    public static function generateSshCommand(Server|Node $server, string $command, bool $disableMultiplexing = false, ?int $commandTimeout = null): string
     {
         $sshCommand = self::sshCommandPrefix($server, $disableMultiplexing, $commandTimeout);
 
@@ -292,7 +297,7 @@ class SshMultiplexingHelper
      * (database passwords, registry passwords, tokens), and it is not limited to 128 KiB.
      * Like the quoted heredoc of generateSshCommand(), the batch gets no local shell expansion.
      */
-    public static function generateSshBatchCommand(Server $server, bool $disableMultiplexing = false, ?int $commandTimeout = null): string
+    public static function generateSshBatchCommand(Server|Node $server, bool $disableMultiplexing = false, ?int $commandTimeout = null): string
     {
         return self::generateSshStdinCommand($server, self::remoteShellCommand(), $disableMultiplexing, $commandTimeout);
     }
@@ -310,7 +315,7 @@ class SshMultiplexingHelper
      * Large content must go through stdin: Linux limits one exec argument to 128 KiB, and
      * generateSshCommand() puts the whole script into one `sh -c` argument.
      */
-    public static function generateSshStdinCommand(Server $server, string $remoteCommand, bool $disableMultiplexing = false, ?int $commandTimeout = null): string
+    public static function generateSshStdinCommand(Server|Node $server, string $remoteCommand, bool $disableMultiplexing = false, ?int $commandTimeout = null): string
     {
         return self::sshCommandPrefix($server, $disableMultiplexing, $commandTimeout)
             .'-- '.self::escapedUserAtHost($server).' '.escapeshellarg($remoteCommand);
@@ -329,7 +334,7 @@ class SshMultiplexingHelper
         ];
     }
 
-    private static function sshCommandPrefix(Server $server, bool $disableMultiplexing, ?int $commandTimeout, string $firstOptions = ''): string
+    private static function sshCommandPrefix(Server|Node $server, bool $disableMultiplexing, ?int $commandTimeout, string $firstOptions = ''): string
     {
         self::assertNotDisabled($server);
 
@@ -370,7 +375,7 @@ class SshMultiplexingHelper
         return 'sh -c "if command -v bash >/dev/null 2>&1; then exec bash -se; else exec sh -se; fi"';
     }
 
-    public static function getConnectionTimeout(Server $server): int
+    public static function getConnectionTimeout(Server|Node $server): int
     {
         $timeout = data_get($server, 'settings.connection_timeout');
 
@@ -379,7 +384,7 @@ class SshMultiplexingHelper
             : (int) config('constants.ssh.connection_timeout');
     }
 
-    public static function isConnectionHealthy(Server $server): bool
+    public static function isConnectionHealthy(Server|Node $server): bool
     {
         $sshConfig = self::serverSshConfiguration($server);
         $muxSocket = $sshConfig['muxFilename'];
@@ -410,14 +415,14 @@ class SshMultiplexingHelper
         return $process?->exitCode() === 0 && str_contains($process->output(), 'health_check_ok');
     }
 
-    public static function refreshMultiplexedConnection(Server $server): bool
+    public static function refreshMultiplexedConnection(Server|Node $server): bool
     {
         self::removeMuxFile($server);
 
         return self::establishNewMultiplexedConnection($server);
     }
 
-    private static function connectionLockKey(Server $server): string
+    private static function connectionLockKey(Server|Node $server): string
     {
         return 'ssh_mux_lock_'.(gethostname() ?: 'unknown').'_'.$server->uuid;
     }
@@ -444,7 +449,7 @@ class SshMultiplexingHelper
         return $fields[19] ?? null;
     }
 
-    private static function masterConnectionExists(Server $server): bool
+    private static function masterConnectionExists(Server|Node $server): bool
     {
         return self::runMuxControlCommand($server, 'check')?->successful() === true;
     }
@@ -460,7 +465,7 @@ class SshMultiplexingHelper
         );
     }
 
-    private static function runMuxControlCommand(Server $server, string $operation): ?ProcessResult
+    private static function runMuxControlCommand(Server|Node $server, string $operation): ?ProcessResult
     {
         return self::runWithTimeout(self::muxControlCommand($server, $operation), (int) config('constants.ssh.mux_health_check_timeout'));
     }
@@ -478,7 +483,7 @@ class SshMultiplexingHelper
         }
     }
 
-    private static function connectionIsReusable(Server $server): bool
+    private static function connectionIsReusable(Server|Node $server): bool
     {
         if (! self::masterConnectionExists($server)) {
             return false;
@@ -491,7 +496,7 @@ class SshMultiplexingHelper
         return true;
     }
 
-    private static function muxControlCommand(Server $server, string $operation): string
+    private static function muxControlCommand(Server|Node $server, string $operation): string
     {
         $command = "ssh -F /dev/null -O {$operation} -o ControlPath=".escapeshellarg(self::muxSocket($server)).' ';
         if (data_get($server, 'settings.is_cloudflare_tunnel')) {
@@ -501,19 +506,19 @@ class SshMultiplexingHelper
         return $command.'-- '.self::escapedUserAtHost($server);
     }
 
-    private static function multiplexingOptions(Server $server): string
+    private static function multiplexingOptions(Server|Node $server): string
     {
         return '-o ControlMaster=auto '
             .'-o ControlPath='.escapeshellarg(self::muxSocket($server)).' '
             .'-o ControlPersist='.config('constants.ssh.mux_persist_time').' ';
     }
 
-    private static function muxSocket(Server $server): string
+    private static function muxSocket(Server|Node $server): string
     {
         return '/var/www/html/storage/app/ssh/mux/'.$server->muxFilename();
     }
 
-    private static function escapedUserAtHost(Server $server): string
+    private static function escapedUserAtHost(Server|Node $server): string
     {
         // ssh and scp read an argument that starts with "-" as an option, also after escaping.
         // Validation rejects such values; this also stops rows that were saved before it did.
@@ -565,7 +570,7 @@ class SshMultiplexingHelper
         self::giveToSshDirectoryOwner($keyLocation, $keyLocation.'.lock');
     }
 
-    private static function getCommonSshOptions(Server $server, string $sshKeyLocation, int $connectionTimeout, int $serverInterval, bool $isScp = false): string
+    private static function getCommonSshOptions(Server|Node $server, string $sshKeyLocation, int $connectionTimeout, int $serverInterval, bool $isScp = false): string
     {
         $options = '-i '.escapeshellarg($sshKeyLocation).' '
             .self::hostKeyOptions($server)
@@ -631,8 +636,11 @@ class SshMultiplexingHelper
      * (git in a deployment) can print the same text for its own SSH connection. Without strict checking (warn
      * mode), ssh names only the known_hosts file.
      */
-    public static function noticeHostKeyMismatch(Server $server, ProcessResult $result): void
+    public static function noticeHostKeyMismatch(Server|Node $server, ProcessResult $result): void
     {
+        if ($server instanceof Node) {
+            return;
+        }
         $errorOutput = $result->errorOutput();
         $namesThisServer = str_contains($errorOutput, self::hostKeyAlias($server))
             || str_contains($errorOutput, '/known_hosts_'.$server->uuid.'_');
@@ -856,8 +864,12 @@ class SshMultiplexingHelper
         return 'ssh_host_key_scan_failed_'.self::hostKeyCheckingMode($server).'_'.$server->uuid;
     }
 
-    private static function hostKeyOptions(Server $server): string
+    private static function hostKeyOptions(Server|Node $server): string
     {
+        // Nodes have no saved host key yet, so they connect without host key pinning.
+        if ($server instanceof Node) {
+            return '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null ';
+        }
         self::loadSavedHostKeySettings($server);
         self::learnHostKey($server);
         $mode = self::hostKeyCheckingMode($server);

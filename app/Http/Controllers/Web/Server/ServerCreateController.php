@@ -62,7 +62,7 @@ class ServerCreateController extends Controller
         $tokenUuid = $type && $type !== 'manual' ? $token_uuid : null;
         $props = [
             // The Livewire page shows the title of its child (livewire/server/create.blade.php) on every route.
-            'title' => 'New Server | Coolify',
+            'title' => 'Add Docker server | Coolify',
             'type' => $type,
             'limitReached' => isCloud() ? Team::serverLimitReached() : false,
             'canViewProviders' => Gate::allows('viewAny', CloudProviderToken::class),
@@ -70,6 +70,7 @@ class ServerCreateController extends Controller
             'subscriptionUrl' => route('subscription.show', absolute: false),
             'urls' => [
                 'create' => route('server.create', absolute: false),
+                'servers' => route('server.index', absolute: false),
                 ...collect(['manual', 'hetzner', 'vultr', 'digital-ocean', 'hostinger'])
                     ->mapWithKeys(fn (string $method): array => [$method => route('server.create.type', ['type' => $method], absolute: false)])
                     ->all(),

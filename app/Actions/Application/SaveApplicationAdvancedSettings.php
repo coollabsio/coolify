@@ -55,6 +55,11 @@ class SaveApplicationAdvancedSettings
     ];
 
     /**
+     * The fields of SETTINGS_COLUMNS that Livewire has in Project\Application\IngressOptions, not in Advanced.
+     */
+    public const INGRESS_FIELDS = ['isGzipEnabled', 'isStripprefixEnabled'];
+
+    /**
      * The #[Validate] rules of the Livewire properties that syncData(true) validates, plus `required` for the typed
      * properties that cannot be null.
      *
@@ -160,7 +165,7 @@ class SaveApplicationAdvancedSettings
      * Writes the settings. Stopping older builds also cancels older queued deployments, so the returned values have
      * isAutoCancelQueuedDeploymentsEnabled turned on with isAutoCancelBuildingDeploymentsEnabled.
      *
-     * @param  array<string, mixed>  $values  The fields of SETTINGS_COLUMNS.
+     * @param  array<string, mixed>  $values  The fields of SETTINGS_COLUMNS. INGRESS_FIELDS that are missing keep their saved values.
      * @return array<string, mixed>
      *
      * @throws ValidationException
@@ -176,6 +181,9 @@ class SaveApplicationAdvancedSettings
             Gate::authorize('useBuildServers', $application);
         }
         foreach (self::SETTINGS_COLUMNS as $field => $column) {
+            if (in_array($field, self::INGRESS_FIELDS, true) && ! array_key_exists($field, $values)) {
+                continue;
+            }
             $settings->{$column} = $values[$field];
         }
         $changedFields = array_keys($settings->getDirty());

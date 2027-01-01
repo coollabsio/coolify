@@ -2,9 +2,7 @@
 
 namespace App\Http\Controllers\Web\Deployments;
 
-use App\Actions\Dashboard\LoadDashboardDeployments;
 use App\Http\Controllers\Controller;
-use App\Models\ApplicationDeploymentQueue;
 use App\Services\Dashboard\TeamDeployments;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -34,7 +32,7 @@ class DeploymentsController extends Controller
             'filters' => [...$filters, 'perPage' => $perPage],
             ...$teamDeployments->filterOptions(),
             'deployments' => [
-                'data' => collect($deployments->items())->map(fn (ApplicationDeploymentQueue $deployment): array => $this->deploymentItem($deployment))->all(),
+                'data' => collect($deployments->items())->map(fn (array $deployment): array => $this->deploymentItem($deployment))->all(),
                 'from' => $deployments->firstItem() ?? 0,
                 'to' => $deployments->lastItem() ?? 0,
                 'total' => $deployments->total(),
@@ -45,25 +43,23 @@ class DeploymentsController extends Controller
     }
 
     /**
+     * @param  array<string, mixed>  $deployment  a row of TeamDeployments::paginate()
      * @return array<string, mixed>
      */
-    private function deploymentItem(ApplicationDeploymentQueue $deployment): array
+    private function deploymentItem(array $deployment): array
     {
-        [$status, $statusType] = LoadDashboardDeployments::statusMeta($deployment);
-        $environment = $deployment->application?->environment;
-
         return [
-            'uuid' => $deployment->deployment_uuid,
-            'url' => $deployment->deployment_url,
-            'applicationName' => $deployment->application_name,
-            'pullRequestId' => $deployment->pull_request_id ?: null,
-            'environmentPath' => collect([$environment?->project?->name, $environment?->name])->filter()->join(' / '),
-            'serverName' => $deployment->server_name,
-            'status' => $status,
-            'statusType' => $statusType,
-            'spinning' => $deployment->status === 'in_progress',
-            'createdAtTitle' => $deployment->created_at?->toDayDateTimeString(),
-            'createdAtHuman' => $deployment->created_at?->diffForHumans(),
+            'key' => $deployment['key'],
+            'url' => $deployment['href'],
+            'applicationName' => $deployment['name'],
+            'detail' => $deployment['detail'],
+            'environmentPath' => $deployment['environment'],
+            'serverName' => $deployment['server'],
+            'status' => $deployment['status'],
+            'statusType' => $deployment['statusType'],
+            'spinning' => $deployment['spinning'],
+            'createdAtTitle' => $deployment['createdAt']?->toDayDateTimeString(),
+            'createdAtHuman' => $deployment['createdAt']?->diffForHumans(),
         ];
     }
 }

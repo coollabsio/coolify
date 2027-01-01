@@ -1,0 +1,1 @@
+POST /api/v1/internal/sentinel/control/events

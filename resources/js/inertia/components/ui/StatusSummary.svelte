@@ -1,5 +1,5 @@
 <script lang="ts" module>
-    type DotType = 'success' | 'warning' | 'error';
+    type DotType = 'success' | 'warning' | 'error' | 'neutral';
 
     /** StopProgress::of(): a stop that runs replaces the label with a countdown. */
     export type StopProgress = { timeout: number; secondsLeft: number; startedAt: number };
@@ -37,7 +37,9 @@
             healthStatus = match[2].trim();
         }
 
-        const containerLabel = headline(containerStatus || 'unknown');
+        // A cluster resource before its first deployment: a neutral state, not an error.
+        const notDeployed = containerStatus === 'not deployed';
+        const containerLabel = notDeployed ? 'Not deployed' : headline(containerStatus || 'unknown');
         const healthLabel = monitoringExcluded
             ? 'Monitoring disabled'
             : healthStatus === 'healthy'
@@ -46,24 +48,30 @@
                 ? 'Unhealthy'
                 : healthStatus === 'starting'
                   ? 'Starting'
-                  : 'Not configured';
+                  : healthStatus === 'restarting'
+                    ? 'Restarting'
+                    : 'Not configured';
 
-        const containerType: DotType = containerStatus.startsWith('running')
-            ? 'success'
-            : ['starting', 'restarting', 'degraded'].some((prefix) => containerStatus.startsWith(prefix))
-              ? 'warning'
-              : 'error';
+        const containerType: DotType = notDeployed
+            ? 'neutral'
+            : containerStatus.startsWith('running')
+              ? 'success'
+              : ['starting', 'restarting', 'degraded'].some((prefix) => containerStatus.startsWith(prefix))
+                ? 'warning'
+                : 'error';
 
         const healthType: DotType = monitoringExcluded
             ? 'warning'
             : healthStatus === 'healthy'
               ? 'success'
-              : healthStatus === 'unhealthy'
+              : healthStatus === 'unhealthy' || healthStatus === 'restarting'
                 ? 'error'
                 : 'warning';
 
         let summary: [string, DotType];
-        if (containerType === 'error') {
+        if (notDeployed) {
+            summary = [containerLabel, 'neutral'];
+        } else if (containerType === 'error') {
             summary = [containerLabel, 'error'];
         } else if (containerStatus.startsWith('degraded')) {
             summary = ['Degraded', 'warning'];
@@ -124,7 +132,7 @@
 
     const parts = $derived(statusSummaryParts(status));
     const healthHelper = 'No healthcheck is configured, so Coolify can only report the container state. Traffic can still be routed to the container, but Coolify cannot verify that the application inside it is ready to receive requests.';
-    const dotClasses: Record<DotType, string> = { success: 'bg-success', warning: 'bg-warning', error: 'bg-error' };
+    const dotClasses: Record<DotType, string> = { success: 'bg-success', warning: 'bg-warning', error: 'bg-error', neutral: 'bg-neutral-400 dark:bg-neutral-500' };
 
     let open = $state(false);
 

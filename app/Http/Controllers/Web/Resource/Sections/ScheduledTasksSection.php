@@ -10,6 +10,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Resource\ConfigurationResource;
 use App\Http\Controllers\Web\Resource\SectionResponse;
 use App\Models\Application;
+use App\Models\NodeWorkload;
 use App\Models\ScheduledTask;
 use App\Models\ScheduledTaskExecution;
 use App\Models\Service;
@@ -23,8 +24,9 @@ use Illuminate\Support\Facades\Route;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * The Scheduled tasks section of applications and services (Livewire Project\Shared\ScheduledTask\All with its
- * Add, Show, and Executions children): components/resource/sections/ScheduledTasks.svelte.
+ * The Scheduled tasks section of applications, services, and cluster applications or databases (Livewire
+ * Project\Shared\ScheduledTask\All with its Add, Show, and Executions children): components/resource/sections/ScheduledTasks.svelte.
+ * The page of a cluster stack has one list for each service (ClusterStackScheduledTasksSection).
  *
  * The task dialog opens with ?task_uuid= like the #[Url] property of All. The executions of the open task load with
  * a POST (the Livewire wire:poll), so SwitchToResourceTeam never runs for a poll.
@@ -36,7 +38,7 @@ class ScheduledTasksSection extends Controller implements ResourceSection, Secti
 
     public static function routeNames(): array
     {
-        return ['project.application.scheduled-tasks.show', 'project.service.scheduled-tasks.show'];
+        return ['project.application.scheduled-tasks.show', 'project.service.scheduled-tasks.show', 'project.cluster-application.scheduled-tasks'];
     }
 
     public static function component(): string
@@ -46,14 +48,24 @@ class ScheduledTasksSection extends Controller implements ResourceSection, Secti
 
     public static function props(Model $resource, Request $request): array
     {
-        /** @var Application|Service $resource */
+        /** @var Application|Service|NodeWorkload $resource */
+        return self::listProps($resource, $request->route()->parameters(), (string) $request->query('task_uuid', ''));
+    }
+
+    /**
+     * The props of one task list.
+     *
+     * @param  array<string, string>  $parameters  The route parameters of the resource.
+     * @param  string  $taskUuid  The task whose dialog is open, or ''.
+     * @return array<string, mixed>
+     */
+    public static function listProps(Application|Service|NodeWorkload $resource, array $parameters, string $taskUuid): array
+    {
         $canUpdate = Gate::allows('update', $resource);
         $type = $resource->type();
-        $parameters = $request->route()->parameters();
         $tasks = $resource->scheduled_tasks()->get();
 
         $openTask = null;
-        $taskUuid = (string) $request->query('task_uuid', '');
         if ($taskUuid !== '') {
             // All::openTask(): a task of another resource is a 404.
             Gate::authorize('view', $resource);
@@ -66,7 +78,9 @@ class ScheduledTasksSection extends Controller implements ResourceSection, Secti
             'canDelete' => Gate::allows('delete', $resource),
             'isRunning' => $resource->isRunning(),
             'containerNames' => self::containerNames($resource)->values()->all(),
-            'serverTimezone' => getServerTimezone($resource->destination?->server),
+            'serverTimezone' => $resource instanceof NodeWorkload
+                ? (instanceSettings()->instance_timezone ?: config('app.timezone'))
+                : getServerTimezone($resource->destination?->server),
             'openTask' => $openTask,
             'logLinesPerPage' => self::LOG_LINES_PER_PAGE,
             'tasks' => $tasks->map(fn (ScheduledTask $task): array => [
@@ -91,7 +105,7 @@ class ScheduledTasksSection extends Controller implements ResourceSection, Secti
 
     public static function routes(string $type): void
     {
-        if (! in_array($type, ['application', 'service'], true)) {
+        if (! in_array($type, ['application', 'service', 'cluster-application'], true)) {
             return;
         }
         Route::post('/scheduled-tasks', [self::class, 'add'])->name("project.{$type}.scheduled-tasks.add");
@@ -111,6 +125,9 @@ class ScheduledTasksSection extends Controller implements ResourceSection, Secti
     {
         $resource = $this->resource($request);
         $this->authorize('update', $resource);
+        if ($resource instanceof NodeWorkload && ! nodesEnabled()) {
+            return SectionResponse::error('Nodes are turned off. Turn them on in Settings > Advanced to add a scheduled task.');
+        }
         $request->validate([
             'name' => 'required|string',
             'command' => 'required|string',
@@ -224,7 +241,7 @@ class ScheduledTasksSection extends Controller implements ResourceSection, Secti
         $this->authorize('view', $resource);
         $request->validate(['selected' => ['nullable', 'integer']]);
 
-        $server = $resource->destination?->server;
+        $server = $resource instanceof NodeWorkload ? null : $resource->destination?->server;
         $canReadOutput = Gate::allows('update', $resource);
         $executions = $task->executions()->take(20)->get();
         $selected = $request->filled('selected') ? $task->executions()->find($request->integer('selected')) : null;
@@ -267,10 +284,10 @@ class ScheduledTasksSection extends Controller implements ResourceSection, Secti
         }, 'task-execution-'.$execution->id.'.log');
     }
 
-    private function resource(Request $request): Application|Service
+    private function resource(Request $request): Application|Service|NodeWorkload
     {
         $resource = ConfigurationResource::fromRequest($request)->resource;
-        abort_unless($resource instanceof Application || $resource instanceof Service, 404);
+        abort_unless($resource instanceof Application || $resource instanceof Service || $resource instanceof NodeWorkload, 404);
 
         return $resource;
     }
@@ -278,7 +295,7 @@ class ScheduledTasksSection extends Controller implements ResourceSection, Secti
     /**
      * The task of the route, on the resource of the route (Show::mount() scopes it to the resource).
      *
-     * @return array{0: Application|Service, 1: ScheduledTask}
+     * @return array{0: Application|Service|NodeWorkload, 1: ScheduledTask}
      */
     private function task(Request $request): array
     {
@@ -293,12 +310,13 @@ class ScheduledTasksSection extends Controller implements ResourceSection, Secti
      *
      * @return Collection<int, string>
      */
-    private static function containerNames(Application|Service $resource): Collection
+    private static function containerNames(Application|Service|NodeWorkload $resource): Collection
     {
         if ($resource instanceof Service) {
             return $resource->applications()->pluck('name')->merge($resource->databases()->pluck('name'));
         }
-        if ($resource->build_pack === 'dockercompose') {
+        // A cluster application has one container per server.
+        if ($resource instanceof Application && $resource->build_pack === 'dockercompose') {
             return collect($resource->composeServicesWithoutParse())->keys();
         }
 

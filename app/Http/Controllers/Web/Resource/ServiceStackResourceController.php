@@ -102,8 +102,8 @@ class ServiceStackResourceController extends Controller
                 $isApplication = $resource instanceof ServiceApplication;
                 $status = (string) $resource->status;
                 $statusType = match (true) {
-                    str($status)->contains('running') && ! str($status)->contains('starting') => 'success',
-                    str($status)->contains(['starting', 'restarting', 'degraded']) => 'warning',
+                    str($status)->contains('running') && ! str($status)->contains(['starting', 'unhealthy']) => 'success',
+                    str($status)->contains(['running', 'starting', 'restarting', 'degraded']) => 'warning',
                     default => 'error',
                 };
                 $restartLimit = null;

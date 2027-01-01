@@ -126,6 +126,7 @@ class VolumeBackupController extends Controller
         $databaseTargets = $application->databases()->get()->filter(
             fn (ServiceDatabase $database): bool => $database->isBackupSolutionAvailable() && ! $database->is_removed_from_compose,
         );
+        $hasBackupTargets = CreateVolumeBackupSchedule::hasTargets($application);
         $readParameters = ['type' => 'application', 'uuid' => $application->uuid];
 
         return Inertia::render('Resource/ApplicationBackups', [
@@ -153,7 +154,9 @@ class VolumeBackupController extends Controller
                     ])
                     ->all(),
             ],
-            'create' => $canManageBackups ? $this->createProps($resolved) : null,
+            'create' => $canManageBackups && $hasBackupTargets ? $this->createProps($resolved) : null,
+            // The Persistent Storage page of an application without a volume, a directory, or a database to back up.
+            'addStorageUrl' => ! $hasBackupTargets && $databaseTargets->isEmpty() ? route('project.application.persistent-storage', $resolved->routeParameters(), absolute: false) : null,
             // Livewire Project\Database\CreateScheduledBackup of the application: the databases with a backup solution.
             'databaseCreate' => $canManageBackups && $databaseTargets->isNotEmpty() ? [
                 'options' => $databaseTargets->map(fn (ServiceDatabase $database): array => [

@@ -2,7 +2,11 @@
 
 namespace App\Services;
 
+use App\Actions\Node\OpenNodeWorkloadTerminal;
 use App\Helpers\SshMultiplexingHelper;
+use App\Models\Node;
+use App\Models\NodeContainer;
+use App\Models\NodeWorkload;
 use App\Models\Server;
 use App\Models\User;
 use App\Support\ValidationPatterns;
@@ -24,14 +28,20 @@ class TerminalSessionService
      * @param  string|null  $clientIp  Browser IP. Later requests come from the terminal server, not the browser.
      * @param  string|null  $userAgent  Browser user agent, for the same reason.
      */
-    public function issue(User $user, Server $server, ?string $container = null, string $mode = 'shell', ?string $clientIp = null, ?string $userAgent = null): string
+    public function issue(User $user, Server|Node $server, ?string $container = null, string $mode = 'shell', ?string $clientIp = null, ?string $userAgent = null): string
     {
+        if ($server instanceof Node && $container !== null) {
+            // Only containers of cluster applications, never other containers of the Node.
+            $this->clusterWorkload($user, $server, $container);
+            $mode = 'shell';
+        }
         $token = Str::random(64);
 
         Cache::put($this->cacheKey($token), [
             'user_id' => $user->id,
             'team_id' => $user->currentTeam()->id,
             'server_uuid' => $server->uuid,
+            'target_type' => $server instanceof Node ? 'node' : 'server',
             'container' => $container,
             'mode' => $mode === 'attach' ? 'attach' : 'shell',
             'client_ip' => $clientIp,
@@ -58,6 +68,10 @@ class TerminalSessionService
             || ! is_string(data_get($payload, 'server_uuid'))
             || ! array_key_exists('container', $payload)) {
             throw new AccessDeniedHttpException('Invalid or expired terminal token.');
+        }
+
+        if (data_get($payload, 'target_type') === 'node') {
+            return $this->redeemNode($user, $payload);
         }
 
         $server = Server::ownedByCurrentTeam()
@@ -113,6 +127,38 @@ class TerminalSessionService
     }
 
     /**
+     * The cluster application that runs `$container` on the Node, when the user may open a terminal in it:
+     * an admin of the team of the application, with two-factor authentication when that team requires it.
+     * Uses the team of the Node and the application, not the session team.
+     */
+    public function clusterWorkload(User $user, Node $node, string $container): NodeWorkload
+    {
+        $inventory = ValidationPatterns::isValidContainerName($container)
+            ? NodeContainer::query()
+                ->where('node_id', $node->id)
+                ->where('name', $container)
+                ->where('state', 'running')
+                ->first()
+            : null;
+        $workload = $inventory?->workload;
+
+        if (! nodesEnabled()
+            || ! $workload instanceof NodeWorkload
+            || $workload->team_id !== $node->team_id
+            || ! str_starts_with($container, 'coolify-'.$workload->uuid.'-')
+            // The replica of the container must still be placed on the Node (decision 0042).
+            || ! $workload->isPlacedOn($node, $inventory->instance())
+            || ! $user->can('update', $workload)
+            || ($workload->team()?->is_two_factor_required && blank($user->two_factor_confirmed_at))
+            || ! $node->is_reachable
+            || ! $node->is_usable) {
+            throw new AccessDeniedHttpException('Terminal container is not authorized.');
+        }
+
+        return $workload;
+    }
+
+    /**
      * Check again that the user may keep a live session open. Uses the team of the server,
      * not the session team, because the user can switch teams while the terminal runs.
      */
@@ -122,6 +168,27 @@ class TerminalSessionService
 
         if (! is_array($session) || data_get($session, 'user_id') !== $user->id) {
             throw new AccessDeniedHttpException('Terminal session is not active.');
+        }
+
+        if (data_get($session, 'target_type') === 'node') {
+            $node = Node::query()
+                ->where('team_id', data_get($session, 'team_id'))
+                ->where('uuid', data_get($session, 'server_uuid'))
+                ->first();
+            if (! $node) {
+                throw new AccessDeniedHttpException('Terminal session is no longer authorized.');
+            }
+            // A container session follows the rule of its start (write access to the application); the host shell needs a team admin.
+            if (is_string(data_get($session, 'container'))) {
+                $this->clusterWorkload($user, $node, $session['container']);
+
+                return;
+            }
+            if (! nodesEnabled() || ! $user->isAdminOfTeam($node->team_id) || ($node->team?->is_two_factor_required && blank($user->two_factor_confirmed_at)) || ! $node->is_reachable || ! $node->is_usable) {
+                throw new AccessDeniedHttpException('Terminal session is no longer authorized.');
+            }
+
+            return;
         }
 
         $server = Server::query()
@@ -200,6 +267,95 @@ class TerminalSessionService
             'actor_user_agent' => $session['user_agent'] ?? null,
             'audit_description' => "Terminal session {$action} on {$session['server_name']} ({$target})",
         ];
+    }
+
+    /** @param array{server_uuid: string, container: ?string} $payload */
+    /** @return array{command: string, session_id: string} */
+    private function redeemNode(User $user, array $payload): array
+    {
+        if (! nodesEnabled()) {
+            throw new AccessDeniedHttpException('Terminal target is not authorized.');
+        }
+
+        $node = Node::query()
+            ->where('team_id', $user->currentTeam()->id)
+            ->where('uuid', $payload['server_uuid'])
+            ->with('privateKey')
+            ->firstOrFail();
+
+        if ($payload['container'] !== null) {
+            return $this->redeemNodeContainer($user, $node, $payload);
+        }
+
+        if (! $user->isAdminOfTeam($node->team_id)
+            || ! $node->is_reachable
+            || ! $node->is_usable
+            || ! $node->privateKey
+            || $node->privateKey->team_id !== $user->currentTeam()->id) {
+            throw new AccessDeniedHttpException('Terminal target is not authorized.');
+        }
+
+        $sshCommand = SshMultiplexingHelper::generateSshCommand(
+            $node,
+            $this->shellCommand(),
+            commandTimeout: (int) config('constants.terminal.command_timeout')
+        );
+
+        $sessionId = Str::random(64);
+        $session = [
+            'user_id' => $user->id,
+            'team_id' => $node->team_id,
+            'server_uuid' => $node->uuid,
+            'server_name' => $node->name,
+            'target_type' => 'node',
+            'container' => null,
+            'mode' => 'host',
+            'client_ip' => data_get($payload, 'client_ip'),
+            'user_agent' => data_get($payload, 'user_agent'),
+            'started_at' => now()->getTimestamp(),
+        ];
+        Cache::put($this->liveSessionKey($sessionId), $session, now()->addSeconds(self::LIVE_SESSION_TTL_SECONDS));
+
+        auditLog('terminal.session.started', $this->auditContext($session, 'started'));
+
+        return ['command' => $sshCommand, 'session_id' => $sessionId];
+    }
+
+    /**
+     * Opens the shell through Flux (decision 0018). The terminal server attaches with the one-time ticket.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array{flux: array{url: string, ticket: string}, session_id: string}
+     */
+    private function redeemNodeContainer(User $user, Node $node, array $payload): array
+    {
+        $container = (string) $payload['container'];
+        $this->clusterWorkload($user, $node, $container);
+
+        try {
+            $flux = OpenNodeWorkloadTerminal::run($node, $container);
+        } catch (\RuntimeException $exception) {
+            throw new AccessDeniedHttpException($exception->getMessage(), $exception);
+        }
+
+        $sessionId = Str::random(64);
+        $session = [
+            'user_id' => $user->id,
+            'team_id' => $node->team_id,
+            'server_uuid' => $node->uuid,
+            'server_name' => $node->name,
+            'target_type' => 'node',
+            'container' => $container,
+            'mode' => 'shell',
+            'client_ip' => data_get($payload, 'client_ip'),
+            'user_agent' => data_get($payload, 'user_agent'),
+            'started_at' => now()->getTimestamp(),
+        ];
+        Cache::put($this->liveSessionKey($sessionId), $session, now()->addSeconds(self::LIVE_SESSION_TTL_SECONDS));
+
+        auditLog('terminal.session.started', $this->auditContext($session, 'started'));
+
+        return ['flux' => $flux, 'session_id' => $sessionId];
     }
 
     /**

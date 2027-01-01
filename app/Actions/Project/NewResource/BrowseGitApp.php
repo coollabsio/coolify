@@ -59,7 +59,7 @@ class BrowseGitApp
             $response = Http::GitHub($githubApp->api_url, $token)
                 ->timeout(20)
                 ->retry(3, 200, throw: false)
-                ->get("/repos/{$owner}/{$repository}/branches", [
+                ->get('/repos/'.encodeGithubPathSegment($owner).'/'.encodeGithubPathSegment($repository).'/branches', [
                     'per_page' => 100,
                     'page' => $page,
                 ]);

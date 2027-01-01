@@ -36,12 +36,13 @@
     // (submit()); a listbox with onChange="instantSave" posts it at once (instantSave()). The server answers
     // with the page, whose `form` prop is the form after the request, like the Livewire properties.
     import { router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import SettingsLayout from '@/components/settings/SettingsLayout.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
+    import { postAction } from '@/components/security/api';
     import Callout from '@/components/ui/Callout.svelte';
     import CopyButton from '@/components/ui/CopyButton.svelte';
+    import ExperimentalBadge from '@/components/ui/ExperimentalBadge.svelte';
     import Input from '@/components/ui/Input.svelte';
     import Listbox, { type ListboxOption } from '@/components/ui/Listbox.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
@@ -50,8 +51,10 @@
     import Textarea from '@/components/ui/Textarea.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import InstanceCustomTheme, { type InstanceCustomThemeProps } from '@/components/settings/InstanceCustomTheme.svelte';
+    import { formState } from '@/lib/formState.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
-    let { form: serverForm, fieldErrors, canUpdate, storageOptions, isCloud, isDev, mcpUrl, baseUrl, apiTokensUrl, domainConnect, urls, customTheme }: {
+    let { form: serverForm, fieldErrors, canUpdate, storageOptions, isCloud, isDev, mcpUrl, baseUrl, apiTokensUrl, domainConnect, urls, customTheme, nodes, flux }: {
         form: Partial<AdvancedSettingsForm>;
         fieldErrors: Partial<Record<keyof AdvancedSettingsForm, string>>;
         canUpdate: boolean;
@@ -62,29 +65,19 @@
         baseUrl: string;
         apiTokensUrl: string;
         domainConnect: { keyConfigured: boolean; envKeyConfigured: boolean } | null;
-        urls: { submit: string; instantSave: string; clearDomainConnectPrivateKey: string };
+        urls: { submit: string; instantSave: string; clearDomainConnectPrivateKey: string; nodes: string; fluxUrl: string };
         customTheme: InstanceCustomThemeProps;
+        nodes: { enabled: boolean };
+        flux: { host: string | null; port: string | null; defaultPort: string; fluxUrl: string | null; fluxDefaultHost: string | null; fluxUrlFromEnvironment: boolean };
     } = $props();
 
-    // svelte-ignore state_referenced_locally
-    let form = $state<AdvancedSettingsForm>({ ...(serverForm as AdvancedSettingsForm) });
-    // The form as the server last saw it (the Livewire snapshot that wire:dirty compares with).
-    // svelte-ignore state_referenced_locally
-    let snapshot = $state<AdvancedSettingsForm>({ ...(serverForm as AdvancedSettingsForm) });
+    const { form, snapshot, isDirty, isFormDirty, load, markSaved } = formState(() => serverForm as AdvancedSettingsForm);
     let saving = $state(false);
 
     // Each response carries the form after the request. A typed Domain Connect key is not sent back, so the
     // field keeps it until a save clears it.
-    $effect.pre(() => {
-        const next = serverForm;
-        untrack(() => {
-            form = { ...form, ...next };
-            snapshot = { ...snapshot, ...next };
-        });
-    });
+    onPropReload('form', () => load());
 
-    const isDirty = (field: keyof AdvancedSettingsForm): boolean => (form[field] ?? '') !== (snapshot[field] ?? '');
-    const formDirty = $derived(unsavedBarFields.some((field) => isDirty(field)));
 
     // The callouts follow the last request, like the Blade @if blocks that render on the server.
     const isOpenToEverySource = $derived(
@@ -101,7 +94,7 @@
 
     function post(url: string): Promise<void> {
         const sent = { ...form };
-        snapshot = sent;
+        markSaved();
         saving = true;
 
         return new Promise((resolve) => {
@@ -121,6 +114,36 @@
 
     const submit = (): Promise<void> => post(urls.submit);
     const instantSave = (): Promise<void> => post(urls.instantSave);
+
+    // svelte-ignore state_referenced_locally
+    let nodesEnabled = $state(nodes.enabled ? '1' : '0');
+    // svelte-ignore state_referenced_locally
+    let fluxHost = $state(flux.host);
+    // svelte-ignore state_referenced_locally
+    let fluxPort = $state(flux.port);
+    // svelte-ignore state_referenced_locally
+    let fluxSnapshot = $state({ host: flux.host, port: flux.port });
+    let savingFlux = $state(false);
+    const fluxUrlPort = $derived(flux.fluxUrl ? (flux.fluxUrl.match(/:(\d+)\/?$/)?.[1] ?? '') : '');
+
+    /** Livewire saveNodesEnabled(): the answer loads the page again, so the navigation follows the setting. */
+    const saveNodesEnabled = (): void => router.post(urls.nodes, { enabled: nodesEnabled === '1' }, { preserveScroll: true, preserveState: true });
+
+    async function saveFluxUrl(): Promise<void> {
+        savingFlux = true;
+        const sent = { host: fluxHost, port: fluxPort === null || fluxPort === '' ? null : String(fluxPort) };
+        fluxSnapshot = sent;
+        try {
+            const body = await postAction(urls.fluxUrl, sent);
+            fluxHost = body.host as string | null;
+            fluxSnapshot = { ...sent, host: fluxHost };
+            router.reload({ only: ['flux'] });
+        } catch {
+            // postAction() showed the error toast.
+        } finally {
+            savingFlux = false;
+        }
+    }
 
     /** A Blade listbox with boolean option values, bound to a boolean field. */
     function booleanOptions(options: [boolean, string][]): ListboxOption[] {
@@ -143,7 +166,7 @@
 
 <SettingsLayout>
     <form onsubmit={(event) => { event.preventDefault(); submit(); }} class="application-settings-form flex min-w-0 flex-col gap-6">
-        <UnsavedBar dirty={formDirty} {saving} onsave={submit} />
+        <UnsavedBar dirty={isFormDirty(unsavedBarFields)} {saving} onsave={submit} />
 
         <SettingsSection id="access-section" title="Access and API">
             <div class="grid gap-4 lg:grid-cols-2">
@@ -241,6 +264,55 @@
                     </div>
                 </div>
             </SettingsSubsection>
+        </SettingsSection>
+
+        <SettingsSection id="nodes-section" title="Nodes and clusters">
+            {#snippet badges()}
+                <ExperimentalBadge />
+            {/snippet}
+            <div class="grid gap-4 lg:grid-cols-2">
+                <Listbox id="is_nodes_enabled" label="Nodes" options={enabledOptions} disabled={!canUpdate}
+                    helper="Show cluster servers and clusters to all teams. Only instance admins can change this setting. If you disable Nodes, existing Nodes stay connected and their applications continue to run, but users cannot open or change them."
+                    bind:value={nodesEnabled} onchange={saveNodesEnabled} />
+                <div class="flex flex-col gap-4 lg:col-span-2">
+                    <div class="grid gap-4 lg:grid-cols-2">
+                        <Input id="flux_host" label="Flux host" bind:value={fluxHost} disabled={!canUpdate} dirty={(fluxHost ?? '') !== (fluxSnapshot.host ?? '')}
+                            helper="The DNS name or IP address of this server that Nodes use to reach Flux. Empty uses the instance domain, else the public IP address."
+                            placeholder={flux.fluxDefaultHost ?? 'flux.example.com'} />
+                        <Input id="flux_port" type="number" min="1" max="65535" label="Flux port" bind:value={fluxPort} disabled={!canUpdate}
+                            dirty={String(fluxPort ?? '') !== (fluxSnapshot.port ?? '')}
+                            helper="The TCP port that Nodes connect to. Coolify publishes Flux on host port {flux.defaultPort} (FLUX_PORT)."
+                            placeholder={flux.defaultPort} />
+                    </div>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <Button type="button" disabled={!canUpdate} loading={savingFlux} onclick={saveFluxUrl}>Save Flux URL</Button>
+                    </div>
+                    {#if flux.fluxUrlFromEnvironment}
+                        <StatusBadge status="Using FLUX_PUBLIC_URL from environment" type="neutral" />
+                    {/if}
+                    {#if flux.fluxUrl}
+                        <Callout type="info" title="Open the Flux port">
+                            Nodes connect to <span class="font-mono">{flux.fluxUrl}</span>. Allow inbound TCP port
+                            {fluxUrlPort} from every Node to this server in its firewall.
+                            Node onboarding checks this connection before it installs Sentinel.
+                        </Callout>
+                    {:else}
+                        <Callout type="warning" title="No Flux URL">
+                            Set the Flux host, or set the instance domain or public IP address, before you add a Node.
+                        </Callout>
+                    {/if}
+                </div>
+                {#if nodesEnabled !== '1'}
+                    <div class="lg:col-span-2">
+                        <Callout type="warning" title="Cluster applications continue to run">
+                            Coolify hides the cluster pages and blocks new clusters, cluster servers, and cluster
+                            applications. Existing Nodes stay connected and their applications continue to run.
+                            Webhooks and the API can still deploy existing cluster applications.
+                            To stop a cluster application, enable Nodes and stop the application first.
+                        </Callout>
+                    </div>
+                {/if}
+            </div>
         </SettingsSection>
 
         <SettingsSection id="interface-section" title="Interface and telemetry">

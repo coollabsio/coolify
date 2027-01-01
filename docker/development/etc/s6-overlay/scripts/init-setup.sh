@@ -32,7 +32,12 @@ echo "👉 init-setup: composer install..."
 composer install --no-interaction
 
 echo "👉 init-setup: migrate..."
-php artisan migrate --step --force
+if [ "${DB_CONNECTION:-}" = sqlite ]; then
+    # The schema of SQLite comes from Go.
+    coolify migrate
+else
+    php artisan migrate --step --force
+fi
 
 echo "👉 init-setup: artisan dev --init..."
 php artisan dev --init

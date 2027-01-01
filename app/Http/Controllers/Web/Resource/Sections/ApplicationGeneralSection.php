@@ -7,8 +7,6 @@ use App\Actions\Application\GenerateApplicationLabels;
 use App\Actions\Application\ReadApplicationGeneralSettings;
 use App\Actions\Application\SaveApplicationGeneralSettings;
 use App\Enums\ApplicationRecommendation;
-use App\Enums\HttpBasicAuthHashAlgorithm;
-use App\Enums\ProxyTypes;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Resource\ConfigurationResource;
 use App\Http\Controllers\Web\Resource\SectionResponse;
@@ -45,16 +43,13 @@ class ApplicationGeneralSection extends Controller implements ResourceSection, S
         'dockerfileLocation', 'dockerfileTargetBuild', 'dockerRegistryImageName', 'dockerRegistryImageTag',
         'dockerComposeLocation', 'dockerComposeCustomStartCommand', 'dockerComposeCustomBuildCommand', 'customLabels',
         'customDockerRunOptions', 'customDockerBuildOptions', 'preDeploymentCommand', 'preDeploymentCommandContainer', 'postDeploymentCommand',
-        'postDeploymentCommandContainer', 'customNginxConfiguration', 'httpBasicAuthUsername', 'httpBasicAuthPassword',
-        'httpBasicAuthHashAlgorithm', 'ipAllowlist', 'watchPaths',
+        'postDeploymentCommandContainer', 'customNginxConfiguration', 'watchPaths',
     ];
 
     private const BOOLEAN_FIELDS = [
-        'isHttpBasicAuthEnabled', 'isStatic', 'isSpa', 'isBuildServerEnabled', 'isPreserveRepositoryEnabled',
+        'isStatic', 'isSpa', 'isBuildServerEnabled', 'isPreserveRepositoryEnabled',
         'isContainerLabelEscapeEnabled', 'isContainerLabelReadonlyEnabled',
     ];
-
-    private const INTEGER_FIELDS = ['httpBasicAuthBcryptCost', 'httpBasicAuthArgon2idMemoryCost', 'httpBasicAuthArgon2idTimeCost'];
 
     public static function routeNames(): array
     {
@@ -104,8 +99,6 @@ class ApplicationGeneralSection extends Controller implements ResourceSection, S
 
         $parameters = $request->route()->parameters();
         $url = fn (string $name): string => route("project.application.general.{$name}", $parameters, absolute: false);
-        $usesArgon2id = $form['httpBasicAuthHashAlgorithm'] === HttpBasicAuthHashAlgorithm::ARGON2ID->value;
-        $supportsArgon2id = $server->caddySupportsArgon2idBasicAuth();
 
         return [
             'canUpdate' => $canUpdate,
@@ -147,14 +140,7 @@ class ApplicationGeneralSection extends Controller implements ResourceSection, S
             'server' => [
                 'isSwarm' => (bool) $server->isSwarm(),
                 'canBuildApplications' => $server->canBuildApplications(),
-                'supportsArgon2id' => $supportsArgon2id,
-                'argon2idDescription' => match (true) {
-                    $supportsArgon2id => 'Memory-hard, more resistant to cracking',
-                    $server->proxyType() === ProxyTypes::CADDY->value => 'Needs Caddy 2.11 or newer on this server',
-                    default => 'Only supported by the Caddy proxy',
-                },
             ],
-            'usesArgon2id' => $usesArgon2id,
             'hasBuildServers' => Server::buildServers($application->team()?->id)->exists(),
             'buildServerFallbackPolicy' => $application->environment->project->team->is_build_server_fallback_enabled
                 ? 'If no usable build server is available, Coolify builds on the deployment server.'
@@ -399,9 +385,6 @@ class ApplicationGeneralSection extends Controller implements ResourceSection, S
         foreach (self::BOOLEAN_FIELDS as $field) {
             $rules[$field] = ['required', 'boolean'];
         }
-        foreach (self::INTEGER_FIELDS as $field) {
-            $rules[$field] = ['required', 'integer'];
-        }
         $input = $request->validate(['form' => ['required', 'array'], ...collect($rules)->mapWithKeys(fn (array $rule, string $field) => ["form.{$field}" => $rule])->all()])['form'];
 
         $data = [
@@ -416,9 +399,6 @@ class ApplicationGeneralSection extends Controller implements ResourceSection, S
         }
         foreach (self::BOOLEAN_FIELDS as $field) {
             $data[$field] = filter_var($input[$field], FILTER_VALIDATE_BOOLEAN);
-        }
-        foreach (self::INTEGER_FIELDS as $field) {
-            $data[$field] = (int) $input[$field];
         }
 
         return new SaveApplicationGeneralSettings($application, $request->user(), $data);
@@ -441,7 +421,7 @@ class ApplicationGeneralSection extends Controller implements ResourceSection, S
      */
     private static function clientFields(array $data): array
     {
-        return collect($data)->only([...self::STRING_FIELDS, ...self::BOOLEAN_FIELDS, ...self::INTEGER_FIELDS])->all();
+        return collect($data)->only([...self::STRING_FIELDS, ...self::BOOLEAN_FIELDS])->all();
     }
 
     /**

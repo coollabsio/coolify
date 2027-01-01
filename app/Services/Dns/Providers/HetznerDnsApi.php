@@ -23,6 +23,12 @@ class HetznerDnsApi implements DnsProviderApi
     /** Hetzner applies a change in an action; Coolify waits this long for it. */
     private const ACTION_WAIT_SECONDS = 30;
 
+    public static function isNameServer(string $nameServer): bool
+    {
+        // https://docs.hetzner.com/networking/dns/faq/nameservers
+        return in_array($nameServer, ['hydrogen.ns.hetzner.com', 'oxygen.ns.hetzner.com', 'helium.ns.hetzner.de'], true);
+    }
+
     public function listZones(IntegrationToken $token): array
     {
         $zones = [];

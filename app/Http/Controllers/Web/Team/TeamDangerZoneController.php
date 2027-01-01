@@ -26,6 +26,7 @@ class TeamDangerZoneController extends Controller
     private const BLOCKERS = [
         'projects' => ['label' => 'project', 'route' => 'project.index'],
         'servers' => ['label' => 'server', 'route' => 'server.index'],
+        'nodes' => ['label' => 'node', 'route' => 'server.index'],
         'sources' => ['label' => 'Git source', 'route' => 'source.all'],
     ];
 

@@ -22,11 +22,12 @@
     // The frame of every server page: livewire/server/navbar.blade.php (top bar context with the server switcher,
     // status summary, and star; proxy actions and logs; pending proxy changes) and components/server/sidebar.blade.php
     // (the server menu in the main sidebar). The live state comes from ServerLayoutController (poll, team events).
-    import { page } from '@inertiajs/svelte';
     import { untrack } from 'svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import ProcessDialog from '@/components/ui/ProcessDialog.svelte';
+    import PendingChangesWarning from '@/components/ui/PendingChangesWarning.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
+    import StarButton from '@/components/ui/StarButton.svelte';
     import SplitAction from '@/components/ui/SplitAction.svelte';
     import StarredMenuGroup from '@/components/starred-menu/StarredMenuGroup.svelte';
     import StarredMenuToggle from '@/components/starred-menu/StarredMenuToggle.svelte';
@@ -37,8 +38,11 @@
     import { alpineFade } from '@/lib/transitions';
     import ActivityLog from './ActivityLog.svelte';
     import ServerStatusSummary from './ServerStatusSummary.svelte';
-    import { listenTeamEvent, requestJson, teleport } from './api';
+    import { listenTeamEvent, teleport } from './api';
+    import { requestJson } from '@/lib/http';
     import type { ServerLayoutStatus } from './types';
+    import { onPropReload } from '@/lib/propReload';
+    import { currentTeamId } from '@/lib/realtime';
 
     let { serverLayout: layout, activeMenu, activeSubMenu = null, children, canvas = false }: ServerLayoutProps = $props();
 
@@ -51,8 +55,6 @@
     let lastNotifiedStatus: string | null = null;
     let switcherOpen = $state(false);
     let switcherSearch = $state('');
-    let warningOpen = $state(false);
-    let warningOpenMobile = $state(false);
     let logsOpen = $state(false);
     let activityUrl = $state<string | null>(null);
     let restartConfirmOpen = $state(false);
@@ -65,16 +67,13 @@
     // components/starred-menu: a disabled page cannot be opened, so it is not starrable.
     const starrable = $derived(layout.menu.flatMap((group) => group.items).filter((item) => !item.disabled)
         .map((item) => ({ key: item.route, label: item.label, icon: item.icon, href: item.href, active: activeMenu === item.key, navigate: item.navigate })));
-    const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
+    const teamId = $derived(currentTeamId());
     const filteredServers = $derived(layout.switcher.filter((item) => item.name.toLowerCase().includes(switcherSearch.toLowerCase())));
     const showDesktopActions = $derived(layout.showProxyActions && status.proxySet && (layout.canManageProxy || status.traefikDashboardUrl !== null));
 
-    $effect(() => {
-        void layout;
-        untrack(() => {
-            liveStatus = null;
-            starred = layout.starred;
-        });
+    onPropReload('serverLayout', () => {
+        liveStatus = null;
+        starred = layout.starred;
     });
 
     // components/server/sidebar.blade.php: Sentinel becomes out of sync when no report arrives before the timeout.
@@ -101,7 +100,7 @@
     });
 
     async function refreshStatus(): Promise<ServerLayoutStatus | null> {
-        const body = await requestJson<ServerLayoutStatus>(layout.urls.status);
+        const body = await requestJson<ServerLayoutStatus>(layout.urls.status, { quiet: true });
         if (body) {
             liveStatus = body;
         }
@@ -167,13 +166,6 @@
         };
     });
 
-    async function toggleStar(): Promise<void> {
-        const body = await requestJson<{ starred: boolean }>(layout.urls.star, { method: 'POST' });
-        if (body) {
-            starred = body.starred;
-        }
-    }
-
     /** Livewire Navbar::checkProxyStatus(). */
     async function checkProxyStatus(): Promise<void> {
         if (checking) {
@@ -232,58 +224,20 @@
         await requestJson<{ ok: boolean }>(layout.urls.proxyStop, { method: 'POST' });
         return true;
     }
-
-    function openRestartConfirmation(): void {
-        warningOpen = false;
-        warningOpenMobile = false;
-        restartConfirmOpen = true;
-    }
 </script>
 
-{#snippet star(key: string)}
-    <button type="button" onclick={toggleStar} data-star={key}
-        title={starred ? 'Remove from the dashboard' : 'Add to the dashboard'}
-        aria-label={starred ? 'Unstar' : 'Star'} aria-pressed={starred ? 'true' : 'false'}
-        class={[
-            'flex size-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-neutral-100 dark:hover:bg-white/[0.05]',
-            starred ? 'text-warning' : 'text-neutral-400 hover:text-black dark:text-fg-faint dark:hover:text-fg',
-        ]}>
-        <Reicon name={starred ? 'star-filled' : 'star'} />
-    </button>
-{/snippet}
-
-{#snippet configurationWarning(mobile: boolean)}
-    <!-- components/proxy-configuration-warning.blade.php -->
-    <div class="relative" use:clickOutside={() => (mobile ? (warningOpenMobile = false) : (warningOpen = false))}>
-        <button type="button" aria-label="Proxy changes not applied" aria-haspopup="dialog" aria-expanded={mobile ? warningOpenMobile : warningOpen}
-            onclick={() => (mobile ? (warningOpenMobile = !warningOpenMobile) : (warningOpen = !warningOpen))}
-            class="flex h-8 items-center justify-center gap-1.5 rounded-lg px-2 text-amber-700 transition-colors hover:bg-amber-100 dark:text-warning dark:hover:bg-warning/10">
-            <Reicon name="alert-triangle" />
-            <span class="hidden text-xs font-medium lg:inline">Changes pending</span>
-        </button>
-        {#if mobile ? warningOpenMobile : warningOpen}
-            <div transition:alpineFade={{ duration: 150 }} role="dialog"
-                class="surface-popover fixed top-14 left-1/2 z-[1100] w-[calc(100vw-2rem)] max-w-sm -translate-x-1/2 rounded-lg p-3 lg:absolute lg:top-full lg:right-0 lg:left-auto lg:mt-2 lg:translate-x-0">
-                <div class="flex items-start gap-2.5">
-                    <span class="flex size-7 shrink-0 items-center justify-center rounded-md bg-amber-100 text-amber-700 dark:bg-warning/10 dark:text-warning">
-                        <Reicon name="alert-triangle" />
-                    </span>
-                    <div class="min-w-0 flex-1">
-                        <p class="text-[13px] leading-4 font-semibold text-neutral-950 dark:text-fg">
-                            Your configuration changed, please restart the proxy.
-                        </p>
-                        {#if layout.canManageProxy}
-                            <button type="button" onclick={openRestartConfirmation}
-                                class="mt-0.5 inline-flex items-center gap-0.5 text-[11px] leading-4 font-semibold text-coollabs transition-colors hover:text-coollabs-100 dark:text-brand-light dark:hover:text-brand-light/80">
-                                Restart proxy
-                                <Reicon name="arrow-right" class="size-2.5" />
-                            </button>
-                        {/if}
-                    </div>
-                </div>
-            </div>
-        {/if}
-    </div>
+{#snippet configurationWarning()}
+    <PendingChangesWarning label="Proxy changes not applied" title="Your configuration changed, please restart the proxy.">
+        {#snippet children(close)}
+            {#if layout.canManageProxy}
+                <button type="button" onclick={() => { close(); restartConfirmOpen = true; }}
+                    class="mt-0.5 inline-flex items-center gap-0.5 text-[11px] leading-4 font-semibold text-coollabs transition-colors hover:text-coollabs-100 dark:text-brand-light dark:hover:text-brand-light/80">
+                    Restart proxy
+                    <Reicon name="arrow-right" class="size-2.5" />
+                </button>
+            {/if}
+        {/snippet}
+    </PendingChangesWarning>
 {/snippet}
 
 {#snippet proxyActions(id: string, className: string)}
@@ -367,7 +321,7 @@
 
 <div class={canvas ? 'flex h-full flex-col' : undefined}>
     <nav class="w-full max-w-none pb-3 lg:pb-0">
-        <div use:teleport={'resource-star-slot-mobile'}>{@render star('mobile')}</div>
+        <div use:teleport={'resource-star-slot-mobile'}><StarButton bind:starred url={layout.urls.star} placement="mobile" /></div>
 
         <ProcessDialog title="Proxy Startup Logs" closeWithX bind:open={logsOpen} onclose={() => (activityUrl = null)}>
             {#snippet content()}
@@ -387,8 +341,8 @@
         </ProcessDialog>
 
         {#if status.proxyConfigurationPending}
-            <div use:teleport={'configuration-warning-hud-slot'}>{@render configurationWarning(false)}</div>
-            <div use:teleport={'configuration-warning-hud-slot-mobile'}>{@render configurationWarning(true)}</div>
+            <div use:teleport={'configuration-warning-hud-slot'}>{@render configurationWarning()}</div>
+            <div use:teleport={'configuration-warning-hud-slot-mobile'}>{@render configurationWarning()}</div>
         {/if}
 
         <div use:teleport={'server-topbar-context'}>
@@ -428,7 +382,7 @@
                     {/if}
                 </span>
                 <ServerStatusSummary layout={live} canRefresh={layout.canManageProxy} refreshing={checking} onrefresh={checkProxyStatus} />
-                {@render star('desktop')}
+                <StarButton bind:starred url={layout.urls.star} placement="desktop" />
             </div>
         </div>
 
@@ -469,7 +423,13 @@
                                 {/snippet}
                             </ModalConfirmation>
                             <ModalConfirmation title="Confirm Proxy Stopping?" buttonTitle="Stop Proxy" bind:open={stopConfirmOpen}
-                                actions={['The Coolify proxy will be stopped.', 'All resources hosted on Coolify will be unavailable.']}
+                                actions={[
+                                    'The Coolify proxy will be stopped.',
+                                    'All resources hosted on Coolify will be unavailable.',
+                                    ...(layout.forwardedHosts.length > 0
+                                        ? [`The proxy forwards domains of resources that moved to a cluster: ${layout.forwardedHosts.join(', ')}. Clients with an old DNS answer get an error.`]
+                                        : []),
+                                ]}
                                 confirmWithText={false} confirmWithPassword={false} step2ButtonText="Stop Proxy" onsubmit={stopProxy}>
                                 {#snippet trigger()}
                                     <button id="server-mobile-stop-proxy-trigger" type="button">Stop Proxy</button>

@@ -37,7 +37,10 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import { clickOutside, visit } from '@/lib/shell.svelte';
     import { alpineFade } from '@/lib/transitions';
-    import { listenTeamEvent, requestJson, showToasts, type ServerToast } from './api';
+    import { listenTeamEvent } from './api';
+    import { requestJson } from '@/lib/http';
+    import { showToasts, type ServerToast } from '@/lib/toast';
+    import { onPropReload } from '@/lib/propReload';
 
     let { data, canUpdate = false, serverUuid, teamId, refreshUrl: listRefreshUrl, onchanged }: {
         data: unknown;
@@ -57,16 +60,13 @@
     let showDone = $state(false);
     let checking = $state(false);
 
-    $effect.pre(() => {
-        const next = data as TransferFinishData | null;
-        untrack(() => (finish = next));
-    });
+    onPropReload('transferFinish', () => (finish = data as TransferFinishData | null));
 
     const doneCount = $derived(finish ? finish.totalCount - finish.openCount : 0);
     const skipped = $derived((finish?.openGroups ?? []).flatMap((group) => group.items).map((step) => 'Skipped: ' + step.label));
 
-    async function post(url: string, body: Record<string, unknown> = {}): Promise<void> {
-        const answer = await requestJson<{ transferFinish: TransferFinishData | null; toasts: ServerToast[] }>(url, { method: 'POST', data: body });
+    async function post(url: string, body: Record<string, unknown> = {}, quiet = false): Promise<void> {
+        const answer = await requestJson<{ transferFinish: TransferFinishData | null; toasts: ServerToast[] }>(url, { method: 'POST', data: body, quiet });
         if (!answer) {
             return;
         }
@@ -88,8 +88,8 @@
         if (!isOpen || !url) {
             return;
         }
-        untrack(() => post(url));
-        const timer = setInterval(() => document.visibilityState === 'visible' && post(url), 15000);
+        untrack(() => post(url, {}, true));
+        const timer = setInterval(() => document.visibilityState === 'visible' && post(url, {}, true), 15000);
         return () => clearInterval(timer);
     });
 
@@ -99,7 +99,7 @@
         const url = listRefreshUrl;
         return listenTeamEvent(teamId, 'TransferFinishChanged', (payload) => {
             if (payload.serverUuid === serverUuid) {
-                post(url);
+                post(url, {}, true);
             }
         });
     });

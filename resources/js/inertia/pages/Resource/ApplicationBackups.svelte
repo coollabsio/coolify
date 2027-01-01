@@ -21,12 +21,14 @@
     import type { CreateProps, ScheduleRow, ServiceExecutionsPage } from '@/components/volume-backups/types';
     import { onTeamEvent } from '@/lib/realtime';
 
-    let { layout, backups, search, isCompose, create, databaseCreate, executions, executionUrls, backup }: {
+    let { layout, backups, search, isCompose, create, addStorageUrl, databaseCreate, executions, executionUrls, backup }: {
         layout: ResourceLayoutData;
         backups: ScheduleRow[];
         search: string;
         isCompose: boolean;
         create: CreateProps | null;
+        /** Set when the application has nothing to back up: the page that adds a volume. */
+        addStorageUrl: string | null;
         databaseCreate: { options: ListboxOption[]; url: string } | null;
         executions: ServiceExecutionsPage;
         executionUrls: { list: string; download: string; downloadStatus: string };
@@ -46,8 +48,10 @@
     let backupOpen = $state(backup !== null);
     // svelte-ignore state_referenced_locally
     let backupOpenedOnLoad = $state(backup !== null);
+    // A boolean: a reload of the rows must not open a dialog again that the user just closed.
+    const hasBackup = $derived(backup !== null);
     $effect(() => {
-        backupOpen = backup !== null;
+        backupOpen = hasBackup;
     });
 
     function urlWith(backupUuid: string | null): string {
@@ -131,7 +135,7 @@
         <ScheduleTable variant="application" rows={backups} {search}
             helper="Database, persistent volume, and directory backup schedules for this application."
             emptyDescription="Add a database, persistent volume, or directory backup schedule to protect application data."
-            onopen={openSchedule} {opening} />
+            {addStorageUrl} onopen={openSchedule} {opening} />
 
         <ServiceExecutions {executions} urls={executionUrls} resourceKind="application" />
     </div>

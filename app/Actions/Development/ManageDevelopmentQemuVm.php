@@ -5,6 +5,7 @@ namespace App\Actions\Development;
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Process;
+use InvalidArgumentException;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 class ManageDevelopmentQemuVm
@@ -22,8 +23,18 @@ class ManageDevelopmentQemuVm
     {
         $profileNames = is_array($profileNames) ? array_values(array_unique($profileNames)) : [$profileNames];
 
-        foreach ($profileNames as $index => $profileName) {
+        if ($asLocalhost && collect($profileNames)->contains(fn (string $profileName) => in_array(config("development-qemu.profiles.{$profileName}.runtime"), ['podman', 'naked'], true))) {
+            throw new InvalidArgumentException('Node profiles cannot be used as localhost.');
+        }
+
+        $seededProfileCount = 0;
+        foreach ($profileNames as $profileName) {
             StartDevelopmentQemuVm::run($profileName, $fresh, $gpu);
+
+            if (config("development-qemu.profiles.{$profileName}.runtime") === 'naked') {
+                continue;
+            }
+            $index = $seededProfileCount++;
 
             if ($gpu) {
                 $this->seedInContainer($profileName, $index > 0, $asLocalhost, true)->throw();

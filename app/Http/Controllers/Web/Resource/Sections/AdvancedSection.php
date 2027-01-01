@@ -4,20 +4,18 @@ namespace App\Http\Controllers\Web\Resource\Sections;
 
 use App\Actions\Application\RefreshApplicationGpus;
 use App\Actions\Application\SaveApplicationAdvancedSettings;
-use App\Actions\Application\SaveApplicationCertificateResolver;
-use App\Enums\ProxyTypes;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Resource\ConfigurationResource;
 use App\Http\Controllers\Web\Resource\SectionResponse;
 use App\Models\Application;
 use App\Models\ApplicationSetting;
 use App\Models\Server;
-use App\Models\ServerSetting;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
@@ -38,7 +36,6 @@ class AdvancedSection extends Controller implements ResourceSection, SectionRout
         'submit',
         'saveCustomName',
         'saveCustomNamePrefix',
-        'saveCertificateResolver',
         'saveStopGracePeriod',
         'saveRollingUpdateDrainSeconds',
         'saveMaxRestartCount',
@@ -60,7 +57,6 @@ class AdvancedSection extends Controller implements ResourceSection, SectionRout
      */
     public static function props(Model $resource, Request $request): array
     {
-        $server = $resource->destination?->server;
         $gpuServers = $resource->maintenanceServers();
 
         return [
@@ -69,9 +65,6 @@ class AdvancedSection extends Controller implements ResourceSection, SectionRout
             'isGitBased' => $resource->git_based(),
             'isArchiveSource' => (bool) $resource->is_archive_source,
             'isCompose' => $resource->build_pack === 'dockercompose',
-            'labelsManagedByCoolify' => (bool) $resource->settings->is_container_label_readonly_enabled,
-            'isTraefikProxy' => $server?->proxyType() === ProxyTypes::TRAEFIK->value,
-            'serverCertificateResolver' => $server?->traefikCertificateResolver() ?? ServerSetting::TRAEFIK_CERTIFICATE_RESOLVER_NONE,
             'maxContainerNamePrefixLength' => ApplicationSetting::MAX_CONTAINER_NAME_PREFIX_LENGTH,
             'stopGracePeriod' => ['default' => DEFAULT_STOP_GRACE_PERIOD_SECONDS, 'min' => MIN_STOP_GRACE_PERIOD_SECONDS, 'max' => MAX_STOP_GRACE_PERIOD_SECONDS],
             'rollingUpdateDrain' => ['default' => DEFAULT_ROLLING_UPDATE_DRAIN_SECONDS, 'max' => MAX_ROLLING_UPDATE_DRAIN_SECONDS],
@@ -81,8 +74,8 @@ class AdvancedSection extends Controller implements ResourceSection, SectionRout
                 'canUpdateServer' => $gpuServers->first() ? Gate::allows('update', $gpuServers->first()) : false,
                 'servers' => $gpuServers->map(fn (Server $gpuServer): array => self::gpuServer($gpuServer))->values()->all(),
             ],
-            'form' => SaveApplicationAdvancedSettings::fields($resource),
-            'generalUrl' => route('project.application.configuration', $request->route()->parameters(), absolute: false).'#container-labels-section',
+            'form' => Arr::except(SaveApplicationAdvancedSettings::fields($resource), [...SaveApplicationAdvancedSettings::INGRESS_FIELDS, 'certificateResolverMode', 'certificateResolverName']),
+            'domainsUrl' => route('project.application.domains', $request->route()->parameters(), absolute: false),
             'url' => route('project.application.advanced.save', $request->route()->parameters(), absolute: false),
         ];
     }
@@ -144,7 +137,6 @@ class AdvancedSection extends Controller implements ResourceSection, SectionRout
                 'submit' => $this->submit($application, $request),
                 'saveCustomName' => $this->saveCustomName($application, $request),
                 'saveCustomNamePrefix' => $this->saveCustomNamePrefix($application, $request),
-                'saveCertificateResolver' => $this->saveCertificateResolver($application, $request),
                 'saveStopGracePeriod' => $this->saveStopGracePeriod($application, $request),
                 'saveRollingUpdateDrainSeconds' => $this->saveRollingUpdateDrainSeconds($application, $request),
                 'saveMaxRestartCount' => $this->saveMaxRestartCount($application, $request),
@@ -176,9 +168,7 @@ class AdvancedSection extends Controller implements ResourceSection, SectionRout
 
             return SectionResponse::error('Log drain is not enabled on this server.');
         }
-        $reset = $application->isForceHttpsEnabled() !== $values['isForceHttpsEnabled']
-            || $application->isGzipEnabled() !== $values['isGzipEnabled']
-            || $application->isStripprefixEnabled() !== $values['isStripprefixEnabled'];
+        $reset = $application->isForceHttpsEnabled() !== $values['isForceHttpsEnabled'];
 
         if ($application->settings->is_raw_compose_deployment_enabled) {
             $application->oldRawParser();
@@ -240,24 +230,6 @@ class AdvancedSection extends Controller implements ResourceSection, SectionRout
     }
 
     /**
-     * Livewire saveCertificateResolverMode() and saveCertificateResolver(). Validation errors show under the field.
-     */
-    private function saveCertificateResolver(Application $application, Request $request): JsonResponse
-    {
-        $data = [
-            'certificateResolverMode' => (string) $request->input('certificateResolverMode', ''),
-            'certificateResolverName' => $request->input('certificateResolverName'),
-        ];
-        $validator = validator($data, SaveApplicationCertificateResolver::rules(), SaveApplicationCertificateResolver::messages(), SaveApplicationCertificateResolver::attributes());
-        if ($validator->fails()) {
-            throw (new ValidationException($validator))->errorBag('fields');
-        }
-        SaveApplicationCertificateResolver::run($application, $data['certificateResolverMode'], $data['certificateResolverName']);
-
-        return SectionResponse::success('Certificate resolver saved.');
-    }
-
-    /**
      * Livewire saveStopGracePeriod(). Validation errors show under the field.
      */
     private function saveStopGracePeriod(Application $application, Request $request): JsonResponse
@@ -310,7 +282,7 @@ class AdvancedSection extends Controller implements ResourceSection, SectionRout
     }
 
     /**
-     * The settings fields of the request, validated like the Livewire properties (syncData(true) calls validate()).
+     * The settings fields of the request (compression and path prefixes are in Ingress options), validated like the Livewire properties (syncData(true) calls validate()).
      *
      * @param  array<string, mixed>  $overrides
      * @return array<string, mixed>
@@ -319,8 +291,9 @@ class AdvancedSection extends Controller implements ResourceSection, SectionRout
      */
     private function form(Request $request, array $overrides = [], bool $validate = true): array
     {
+        $rules = Arr::except(SaveApplicationAdvancedSettings::rules(), SaveApplicationAdvancedSettings::INGRESS_FIELDS);
         $data = [];
-        foreach (array_keys(SaveApplicationAdvancedSettings::rules()) as $field) {
+        foreach (array_keys($rules) as $field) {
             $value = $request->input($field);
             // Number inputs send numbers; the Livewire properties of these fields are strings.
             $data[$field] = is_int($value) && in_array($field, ['gpuCount', 'stopGracePeriod'], true) ? (string) $value : $value;
@@ -328,10 +301,10 @@ class AdvancedSection extends Controller implements ResourceSection, SectionRout
         $data['gpuDriver'] ??= '';
         $data = [...$data, ...$overrides];
         if ($validate) {
-            $data = [...$data, ...validator($data, SaveApplicationAdvancedSettings::rules())->validate()];
+            $data = [...$data, ...validator($data, $rules)->validate()];
         }
-        foreach (SaveApplicationAdvancedSettings::rules() as $field => $rules) {
-            if ($rules === ['required', 'boolean'] && $data[$field] !== null) {
+        foreach ($rules as $field => $fieldRules) {
+            if ($fieldRules === ['required', 'boolean'] && $data[$field] !== null) {
                 $data[$field] = filter_var($data[$field], FILTER_VALIDATE_BOOLEAN);
             }
         }

@@ -6,6 +6,7 @@ use App\Jobs\CheckHelperImageJob;
 use App\Models\InstanceSettings;
 use App\Models\ScheduledDatabaseBackupExecution;
 use App\Models\ScheduledTaskExecution;
+use App\Support\DevelopmentIngressTarget;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Artisan;
@@ -49,13 +50,18 @@ class Dev extends Command
             echo "   INFO  Instance already initialized.\n";
         }
 
+        DevelopmentIngressTarget::write();
+
         // Clean up stuck jobs and stale locks on development startup
-        try {
-            echo "   INFO  Cleaning up Redis (stuck jobs and stale locks)...\n";
-            Artisan::call('cleanup:redis', ['--restart' => true, '--clear-locks' => true]);
-            echo "   INFO  Redis cleanup completed.\n";
-        } catch (\Throwable $e) {
-            echo "   ERROR  Redis cleanup failed: {$e->getMessage()}\n";
+        // An instance with SQLite has no Redis.
+        if (config('database.default') !== 'sqlite') {
+            try {
+                echo "   INFO  Cleaning up Redis (stuck jobs and stale locks)...\n";
+                Artisan::call('cleanup:redis', ['--restart' => true, '--clear-locks' => true]);
+                echo "   INFO  Redis cleanup completed.\n";
+            } catch (\Throwable $e) {
+                echo "   ERROR  Redis cleanup failed: {$e->getMessage()}\n";
+            }
         }
 
         try {

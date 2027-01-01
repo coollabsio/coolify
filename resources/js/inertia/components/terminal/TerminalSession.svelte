@@ -8,6 +8,7 @@
     import Empty from '@/components/ui/Empty.svelte';
     import { toast } from '@/lib/toast';
     import type { TerminalBridge, TerminalConfig } from './bridge.svelte';
+    import { sendJson } from '@/lib/http';
 
     let { bridge, config, keepAliveUrl, autoStart = false }: {
         bridge: TerminalBridge;
@@ -56,17 +57,7 @@
         if (!bridge.connected) {
             return;
         }
-        keepAlive = setInterval(() => {
-            fetch(keepAliveUrl, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: {
-                    Accept: 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-                },
-            }).catch(() => {});
-        }, 30000);
+        keepAlive = setInterval(() => void sendJson(keepAliveUrl, { method: 'POST' }), 30000);
 
         return () => clearInterval(keepAlive);
     });

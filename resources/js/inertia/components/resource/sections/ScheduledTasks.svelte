@@ -12,18 +12,16 @@
     import TaskDialog from '@/components/scheduled-tasks/TaskDialog.svelte';
     import { taskStatus, type ScheduledTasksProps, type Task } from '@/components/scheduled-tasks/types';
 
-    let { sectionProps }: { resource: SectionResource; sectionProps: ScheduledTasksProps } = $props();
+    let { sectionProps, sectionId = 'scheduled-tasks-section' }: { resource: SectionResource; sectionProps: ScheduledTasksProps; sectionId?: string } = $props();
 
     let addOpen = $state(false);
     // The task of the dialog: the open task of the URL on the first render, then the row the user clicks.
     let openUuid = $state<string | null>(null);
-    let openedFromUrl = $state(false);
     let initialised = false;
     $effect.pre(() => {
         if (!initialised) {
             initialised = true;
             openUuid = sectionProps.openTask;
-            openedFromUrl = sectionProps.openTask !== null;
         }
     });
 
@@ -41,7 +39,6 @@
 
     function open(task: Task): void {
         openUuid = task.uuid;
-        openedFromUrl = false;
         setTaskQuery(task.uuid);
     }
 
@@ -54,11 +51,11 @@
 <div>
     {#if openTask}
         {#key openTask.uuid}
-            <TaskDialog task={openTask} {sectionProps} onclose={close} fromUrl={openedFromUrl} />
+            <TaskDialog task={openTask} {sectionProps} onclose={close} />
         {/key}
     {/if}
 
-    <SettingsSection id="scheduled-tasks-section" title="Scheduled tasks"
+    <SettingsSection id={sectionId} title="Scheduled tasks"
         helper="Run commands inside this resource automatically using a cron schedule." flush>
         {#snippet actions()}
             {#if sectionProps.canUpdate}

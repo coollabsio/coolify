@@ -22,8 +22,8 @@
  * the case only checks that the template parses without an error, and it writes the file.
  *
  * Before/after check of a parser change for every template:
- *   ./scripts/parser-snapshot-diff save       (before the change)
- *   ./scripts/parser-snapshot-diff baseline   (after the change; or: ./scripts/parser-snapshot-diff <git-ref>)
+ *   ./scripts/snapshot-diff parser save       (before the change)
+ *   ./scripts/snapshot-diff parser baseline   (after the change; or: ./scripts/snapshot-diff parser <git-ref>)
  * When a change of the reference output is intended, regenerate the files and review the diff:
  *   UPDATE_PARSER_SNAPSHOTS=1 php artisan test --compact tests/Feature/ServiceParserReferenceTest.php
  */

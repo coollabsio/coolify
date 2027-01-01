@@ -3,7 +3,6 @@
     // Project\Shared\Storages\VolumeBackups: the schedule, archive, S3, and retention settings of one volume or
     // directory backup. With `actionsInHeader` (the application schedule page) Enable/Disable and "Back up now" of the
     // section header show only below xl; ScheduleHeaderActions puts them into the top bar.
-    import { untrack } from 'svelte';
     import { sectionRequest } from '@/components/resource/section';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
@@ -15,6 +14,7 @@
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { backupNow, toggleSchedule } from './actions';
     import type { ScheduleFields, ScheduleProps } from './types';
+    import { onPropReload } from '@/lib/propReload';
 
     let {
         schedule,
@@ -40,20 +40,13 @@
     let togglingS3 = $state(false);
 
     // A reload brings the saved schedule: like Livewire after a request, the saved values replace the sent ones.
-    // svelte-ignore state_referenced_locally
-    let lastFields = schedule.fields;
-    $effect(() => {
+    onPropReload('schedule', () => {
         const fields = schedule.fields;
-        untrack(() => {
-            if (fields !== lastFields) {
-                lastFields = fields;
-                form.enabled = fields.enabled;
-                form.saveToS3 = fields.saveToS3;
-                form.disableLocalBackup = fields.disableLocalBackup;
-                form.s3StorageIds = [...fields.s3StorageIds];
-                synced = { ...copy(synced), enabled: fields.enabled, saveToS3: fields.saveToS3, disableLocalBackup: fields.disableLocalBackup, s3StorageIds: [...fields.s3StorageIds] };
-            }
-        });
+        form.enabled = fields.enabled;
+        form.saveToS3 = fields.saveToS3;
+        form.disableLocalBackup = fields.disableLocalBackup;
+        form.s3StorageIds = [...fields.s3StorageIds];
+        synced = { ...copy(synced), enabled: fields.enabled, saveToS3: fields.saveToS3, disableLocalBackup: fields.disableLocalBackup, s3StorageIds: [...fields.s3StorageIds] };
     });
 
     const dirty = $derived(JSON.stringify(form) !== JSON.stringify(synced));

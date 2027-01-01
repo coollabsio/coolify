@@ -116,7 +116,7 @@ class SecurityController extends Controller
             return invalidTokenResponse();
         }
 
-        $key = PrivateKey::where('team_id', $teamId)->where('uuid', $request->uuid)->first();
+        $key = PrivateKey::where('team_id', $teamId)->where('uuid', $request->route('uuid'))->first();
 
         if (is_null($key)) {
             return response()->json([
@@ -348,7 +348,7 @@ class SecurityController extends Controller
                 'errors' => $errors,
             ], 422);
         }
-        $foundKey = PrivateKey::where('team_id', $teamId)->where('uuid', $request->uuid)->first();
+        $foundKey = PrivateKey::where('team_id', $teamId)->where('uuid', $request->route('uuid'))->first();
         if (is_null($foundKey)) {
             return response()->json([
                 'message' => 'Private Key not found.',
@@ -437,11 +437,11 @@ class SecurityController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'UUID is required.'], 422);
         }
 
-        $key = PrivateKey::where('team_id', $teamId)->where('uuid', $request->uuid)->first();
+        $key = PrivateKey::where('team_id', $teamId)->where('uuid', $request->route('uuid'))->first();
         if (is_null($key)) {
             return response()->json(['message' => 'Private Key not found.'], 404);
         }

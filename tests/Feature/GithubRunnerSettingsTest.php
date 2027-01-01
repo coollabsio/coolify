@@ -808,26 +808,28 @@ describe('new GitHub App purpose', function () {
             ->set('name', 'runner-purpose-app')
             ->set('organization', 'acme')
             ->set('use_for_pull_request_previews', false)
+            ->set('use_for_github_deployments', false)
             ->set('use_for_github_runners', true)
             ->call('createGitHubApp')
             ->assertHasNoErrors()
-            ->assertRedirectContains('previews=0&runners=1');
+            ->assertRedirectContains('previews=0&deployments=0&runners=1');
 
         $githubApp = GithubApp::where('name', 'runner-purpose-app')->sole();
         expect($githubApp->organization)->toBe('acme');
     });
 
-    it('prefills the registration options from the selected purposes', function (array $query, bool $previews, bool $runners, ?string $organization) {
+    it('prefills the registration options from the selected purposes', function (array $query, bool $previews, bool $deployments, bool $runners, ?string $organization) {
         $unregistered = GithubApp::create(['name' => 'prefill', 'organization' => $organization, 'api_url' => 'https://api.github.com', 'html_url' => 'https://github.com', 'custom_user' => 'git', 'custom_port' => 22, 'team_id' => $this->team->id, 'is_system_wide' => false]);
 
         Livewire::withQueryParams(['github_app_uuid' => $unregistered->uuid, ...$query])
             ->actingAs($this->owner)
             ->test(Change::class)
             ->assertSet('preview_deployment_permissions', $previews)
+            ->assertSet('deployment_status_permissions', $deployments)
             ->assertSet('github_runners', $runners);
     })->with([
-        'defaults' => [[], true, false, 'acme'],
-        'runners only' => [['previews' => '0', 'runners' => '1'], false, true, 'acme'],
-        'runners without organization' => [['runners' => '1'], true, false, null],
+        'defaults' => [[], true, true, false, 'acme'],
+        'runners only' => [['previews' => '0', 'deployments' => '0', 'runners' => '1'], false, false, true, 'acme'],
+        'runners without organization' => [['runners' => '1'], true, true, false, null],
     ]);
 });

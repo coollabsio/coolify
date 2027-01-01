@@ -14,6 +14,7 @@ use App\Http\Middleware\CheckForcePasswordReset;
 use App\Http\Middleware\DecideWhatToDoWithUser;
 use App\Http\Middleware\EncryptCookies;
 use App\Http\Middleware\EnsureMcpEnabled;
+use App\Http\Middleware\EnsureNodesEnabled;
 use App\Http\Middleware\EnsureTeamMcpEnabled;
 use App\Http\Middleware\EnsureTeamTerminalApiEnabled;
 use App\Http\Middleware\EnsureTeamWideAccess;
@@ -87,6 +88,7 @@ class Kernel extends HttpKernel
             KeepConcurrentTeamSwitch::class,
             ShareErrorsFromSession::class,
             VerifyCsrfToken::class,
+            AuthenticateSession::class,
             SubstituteBindings::class,
             CheckForcePasswordReset::class,
             SwitchToResourceTeam::class,
@@ -133,6 +135,7 @@ class Kernel extends HttpKernel
         'mcp.enabled' => EnsureMcpEnabled::class,
         'api.ip.allowed' => ApiIpAllowed::class,
         'mcp.team.enabled' => EnsureTeamMcpEnabled::class,
+        'nodes.enabled' => EnsureNodesEnabled::class,
         'terminal.team.enabled' => EnsureTeamTerminalApiEnabled::class,
     ];
 }

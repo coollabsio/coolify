@@ -76,23 +76,7 @@
         {@render content()}
     </button>
 {:else}
-<span {title} data-tooltip={tooltip ?? undefined} class={['inline-flex max-w-full items-center whitespace-nowrap text-neutral-700 dark:text-fg', sizeClasses[size], className]}>
-    {#if spinning}
-        <!-- Centered on the dot's box, so icons and labels line up with dot badges. -->
-        <span class="relative flex size-1.5 shrink-0 items-center justify-center">
-            <svg class="loading-indicator absolute size-3 max-w-none animate-spin text-coollabs dark:text-brand-light" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <circle class="opacity-25" cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3" />
-                <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
-            </svg>
-        </span>
-    {:else}
-        <span class="relative flex size-1.5 shrink-0">
-            {#if pulse}
-                <span class="absolute inline-flex size-full rounded-full opacity-75 motion-safe:animate-ping {dot}"></span>
-            {/if}
-            <span class="relative inline-flex size-1.5 rounded-full {dot}"></span>
-        </span>
-    {/if}
-    <span class="truncate">{text}</span>
-</span>
+    <span {title} data-tooltip={tooltip ?? undefined} class={[baseClasses, className]}>
+        {@render content()}
+    </span>
 {/if}

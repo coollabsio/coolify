@@ -1,0 +1,2488 @@
+{
+    "source": "tests/Feature/NodeIngressTest.php",
+    "recordings": [
+        {
+            "tests": [
+                "`routes and firewall` → it allows only the ingress Nodes to every container that a route reaches"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.2/32",
+                        "listen_port": 51820,
+                        "revision": 4,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:3>",
+                                "endpoint": "<ip:1>:51820",
+                                "allowed_ips": [
+                                    "10.240.0.3/32",
+                                    "198.18.1.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:4>",
+                        "revision": 4,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.2",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": [
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "100.64.0.10",
+                                "protocol": "tcp",
+                                "port": 8080
+                            },
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "100.64.1.10",
+                                "protocol": "tcp",
+                                "port": 8080
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:5>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:6>",
+                        "bind_address": "10.240.0.2",
+                        "node_dns_name": "ingress-worker-1",
+                        "peers": [
+                            "10.240.0.3:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:7>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.3/32",
+                        "listen_port": 51820,
+                        "revision": 4,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:1>",
+                                "endpoint": "<ip:2>:51820",
+                                "allowed_ips": [
+                                    "10.240.0.2/32",
+                                    "198.18.0.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:8>",
+                        "revision": 4,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.3",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": [
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "100.64.0.10",
+                                "protocol": "tcp",
+                                "port": 8080
+                            },
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "100.64.1.10",
+                                "protocol": "tcp",
+                                "port": 8080
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:9>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:6>",
+                        "bind_address": "10.240.0.3",
+                        "node_dns_name": "ingress-worker-2",
+                        "peers": [
+                            "10.240.0.2:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:10>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:11>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:12>",
+                        "enabled": true,
+                        "caddy_version": "v2.11.7",
+                        "revision": 4,
+                        "routes": [
+                            {
+                                "host": "shop.example.com",
+                                "workload_id": "<id:13>",
+                                "namespace": "default",
+                                "port": 8080
+                            },
+                            {
+                                "host": "www.example.com",
+                                "workload_id": "<id:13>",
+                                "namespace": "default",
+                                "port": 8080
+                            }
+                        ],
+                        "names": [
+                            {
+                                "name": "app-<random:1>",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            },
+                            {
+                                "name": "app-<random:2>",
+                                "workload_id": "<id:14>",
+                                "namespace": "default"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:15>",
+                        "enabled": false,
+                        "caddy_version": "v2.11.7",
+                        "revision": 4,
+                        "routes": [
+                            {
+                                "host": "shop.example.com",
+                                "workload_id": "<id:13>",
+                                "namespace": "default",
+                                "port": 8080
+                            },
+                            {
+                                "host": "www.example.com",
+                                "workload_id": "<id:13>",
+                                "namespace": "default",
+                                "port": 8080
+                            }
+                        ],
+                        "names": [
+                            {
+                                "name": "app-<random:1>",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            },
+                            {
+                                "name": "app-<random:2>",
+                                "workload_id": "<id:14>",
+                                "namespace": "default"
+                            }
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "`network reconciliation` → it sends ingress last with the full routes and names to every Node and enables Caddy only on ingress Nodes"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.2/32",
+                        "listen_port": 51820,
+                        "revision": 4,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:3>",
+                                "endpoint": "<ip:1>:51820",
+                                "allowed_ips": [
+                                    "10.240.0.3/32",
+                                    "198.18.1.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:4>",
+                        "revision": 4,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.2",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": [
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "100.64.1.10",
+                                "protocol": "tcp",
+                                "port": 3000
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:5>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:6>",
+                        "bind_address": "10.240.0.2",
+                        "node_dns_name": "ingress-worker-1",
+                        "peers": [
+                            "10.240.0.3:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:7>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.3/32",
+                        "listen_port": 51820,
+                        "revision": 4,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:1>",
+                                "endpoint": "<ip:2>:51820",
+                                "allowed_ips": [
+                                    "10.240.0.2/32",
+                                    "198.18.0.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:8>",
+                        "revision": 4,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.3",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": [
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "100.64.1.10",
+                                "protocol": "tcp",
+                                "port": 3000
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:9>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:6>",
+                        "bind_address": "10.240.0.3",
+                        "node_dns_name": "ingress-worker-2",
+                        "peers": [
+                            "10.240.0.2:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:10>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:11>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:12>",
+                        "enabled": true,
+                        "caddy_version": "v2.11.7",
+                        "revision": 4,
+                        "routes": [
+                            {
+                                "host": "shop.example.com",
+                                "workload_id": "<id:13>",
+                                "namespace": "default",
+                                "port": 3000
+                            }
+                        ],
+                        "names": [
+                            {
+                                "name": "shop",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:14>",
+                        "enabled": false,
+                        "caddy_version": "v2.11.7",
+                        "revision": 4,
+                        "routes": [
+                            {
+                                "host": "shop.example.com",
+                                "workload_id": "<id:13>",
+                                "namespace": "default",
+                                "port": 3000
+                            }
+                        ],
+                        "names": [
+                            {
+                                "name": "shop",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            }
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "`network reconciliation` → it does not apply the network on a Node whose Sentinel cannot apply routes and names"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.2/32",
+                        "listen_port": 51820,
+                        "revision": 4,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:3>",
+                                "endpoint": "<ip:1>:51820",
+                                "allowed_ips": [
+                                    "10.240.0.3/32",
+                                    "198.18.1.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:4>",
+                        "revision": 4,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.2",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": []
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:5>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:6>",
+                        "bind_address": "10.240.0.2",
+                        "node_dns_name": "ingress-worker-1",
+                        "peers": [
+                            "10.240.0.3:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:7>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:8>",
+                        "enabled": false,
+                        "caddy_version": "v2.11.7",
+                        "revision": 4,
+                        "routes": [],
+                        "names": []
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "`network reconciliation` → it fails the Node whose Sentinel reports a different internal name count"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.2/32",
+                        "listen_port": 51820,
+                        "revision": 4,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:3>",
+                                "endpoint": "<ip:1>:51820",
+                                "allowed_ips": [
+                                    "10.240.0.3/32",
+                                    "198.18.1.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:4>",
+                        "revision": 4,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.2",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": []
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:5>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:6>",
+                        "bind_address": "10.240.0.2",
+                        "node_dns_name": "ingress-worker-1",
+                        "peers": [
+                            "10.240.0.3:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:7>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.3/32",
+                        "listen_port": 51820,
+                        "revision": 4,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:1>",
+                                "endpoint": "<ip:2>:51820",
+                                "allowed_ips": [
+                                    "10.240.0.2/32",
+                                    "198.18.0.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:8>",
+                        "revision": 4,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.3",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": []
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:9>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:6>",
+                        "bind_address": "10.240.0.3",
+                        "node_dns_name": "ingress-worker-2",
+                        "peers": [
+                            "10.240.0.2:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:10>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:11>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:12>",
+                        "enabled": false,
+                        "caddy_version": "v2.11.7",
+                        "revision": 4,
+                        "routes": [],
+                        "names": [
+                            {
+                                "name": "shop",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:14>",
+                        "enabled": false,
+                        "caddy_version": "v2.11.7",
+                        "revision": 4,
+                        "routes": [],
+                        "names": [
+                            {
+                                "name": "shop",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            }
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "`network reconciliation` → it marks only the Node with an invalid ingress result as failed"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.2/32",
+                        "listen_port": 51820,
+                        "revision": 4,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:3>",
+                                "endpoint": "<ip:1>:51820",
+                                "allowed_ips": [
+                                    "10.240.0.3/32",
+                                    "198.18.1.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:4>",
+                        "revision": 4,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.2",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": [
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "100.64.1.10",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "100.64.1.10",
+                                "protocol": "tcp",
+                                "port": 80
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:5>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:6>",
+                        "bind_address": "10.240.0.2",
+                        "node_dns_name": "ingress-worker-1",
+                        "peers": [
+                            "10.240.0.3:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:7>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.3/32",
+                        "listen_port": 51820,
+                        "revision": 4,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:1>",
+                                "endpoint": "<ip:2>:51820",
+                                "allowed_ips": [
+                                    "10.240.0.2/32",
+                                    "198.18.0.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:8>",
+                        "revision": 4,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.3",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": [
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "100.64.1.10",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "100.64.1.10",
+                                "protocol": "tcp",
+                                "port": 80
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:9>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:6>",
+                        "bind_address": "10.240.0.3",
+                        "node_dns_name": "ingress-worker-2",
+                        "peers": [
+                            "10.240.0.2:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:10>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:11>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:12>",
+                        "enabled": true,
+                        "caddy_version": "v2.11.7",
+                        "revision": 4,
+                        "routes": [
+                            {
+                                "host": "shop.example.com",
+                                "workload_id": "<id:13>",
+                                "namespace": "default",
+                                "port": 80
+                            }
+                        ],
+                        "names": [
+                            {
+                                "name": "app-<random:1>",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:14>",
+                        "enabled": true,
+                        "caddy_version": "v2.11.7",
+                        "revision": 4,
+                        "routes": [
+                            {
+                                "host": "shop.example.com",
+                                "workload_id": "<id:13>",
+                                "namespace": "default",
+                                "port": 80
+                            }
+                        ],
+                        "names": [
+                            {
+                                "name": "app-<random:1>",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            }
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "`make-before-break move` → it allows the target on every Node before it deploys and lets ingress settle before it removes the source"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.2/32",
+                        "listen_port": 51820,
+                        "revision": 4,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:3>",
+                                "endpoint": "<ip:1>:51820",
+                                "allowed_ips": [
+                                    "10.240.0.3/32",
+                                    "198.18.1.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:4>",
+                        "revision": 4,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.2",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": [
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.0.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "198.18.0.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:5>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:6>",
+                        "bind_address": "10.240.0.2",
+                        "node_dns_name": "ingress-worker-1",
+                        "peers": [
+                            "10.240.0.3:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:7>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.3/32",
+                        "listen_port": 51820,
+                        "revision": 4,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:1>",
+                                "endpoint": "<ip:2>:51820",
+                                "allowed_ips": [
+                                    "10.240.0.2/32",
+                                    "198.18.0.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:8>",
+                        "revision": 4,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.3",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": [
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.0.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "198.18.0.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:9>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:6>",
+                        "bind_address": "10.240.0.3",
+                        "node_dns_name": "ingress-worker-2",
+                        "peers": [
+                            "10.240.0.2:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:10>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:11>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:12>",
+                        "enabled": true,
+                        "caddy_version": "v2.11.7",
+                        "revision": 4,
+                        "routes": [
+                            {
+                                "host": "app.example.com",
+                                "workload_id": "<id:13>",
+                                "namespace": "default",
+                                "port": 80
+                            }
+                        ],
+                        "names": [
+                            {
+                                "name": "app-<random:1>",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:14>",
+                        "enabled": true,
+                        "caddy_version": "v2.11.7",
+                        "revision": 4,
+                        "routes": [
+                            {
+                                "host": "app.example.com",
+                                "workload_id": "<id:13>",
+                                "namespace": "default",
+                                "port": 80
+                            }
+                        ],
+                        "names": [
+                            {
+                                "name": "app-<random:1>",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:15>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.2/32",
+                        "listen_port": 51820,
+                        "revision": 4,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:3>",
+                                "endpoint": "<ip:1>:51820",
+                                "allowed_ips": [
+                                    "10.240.0.3/32",
+                                    "198.18.1.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:16>",
+                        "revision": 4,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.2",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": [
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.0.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "198.18.0.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:17>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:6>",
+                        "bind_address": "10.240.0.2",
+                        "node_dns_name": "ingress-worker-1",
+                        "peers": [
+                            "10.240.0.3:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:18>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.3/32",
+                        "listen_port": 51820,
+                        "revision": 4,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:1>",
+                                "endpoint": "<ip:2>:51820",
+                                "allowed_ips": [
+                                    "10.240.0.2/32",
+                                    "198.18.0.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:19>",
+                        "revision": 4,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.3",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": [
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.0.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "198.18.0.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:20>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:6>",
+                        "bind_address": "10.240.0.3",
+                        "node_dns_name": "ingress-worker-2",
+                        "peers": [
+                            "10.240.0.2:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:21>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:22>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:23>",
+                        "enabled": true,
+                        "caddy_version": "v2.11.7",
+                        "revision": 4,
+                        "routes": [
+                            {
+                                "host": "app.example.com",
+                                "workload_id": "<id:13>",
+                                "namespace": "default",
+                                "port": 80
+                            }
+                        ],
+                        "names": [
+                            {
+                                "name": "app-<random:1>",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:24>",
+                        "enabled": true,
+                        "caddy_version": "v2.11.7",
+                        "revision": 4,
+                        "routes": [
+                            {
+                                "host": "app.example.com",
+                                "workload_id": "<id:13>",
+                                "namespace": "default",
+                                "port": 80
+                            }
+                        ],
+                        "names": [
+                            {
+                                "name": "app-<random:1>",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:25>",
+                        "name": "coolify-<id:13>-main",
+                        "image": "<image:1>:latest",
+                        "command": [],
+                        "environment": {},
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:13>",
+                            "coolify.revision": "<id:26>",
+                            "coolify.component": "main",
+                            "coolify.project": "<id:27>",
+                            "coolify.environment": "<id:28>"
+                        },
+                        "restart_policy": "unless-stopped",
+                        "pull_policy": "missing",
+                        "network_name": "coolify-<id:3>",
+                        "network_subnet": "198.18.1.0/24",
+                        "container_ip": "198.18.1.2",
+                        "dns_server": "10.240.0.3",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:3>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:3>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:3>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:3>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:3>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:3>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:29>",
+                        "name": "coolify-<id:13>-main",
+                        "action": "remove"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:30>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.2/32",
+                        "listen_port": 51820,
+                        "revision": 5,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:3>",
+                                "endpoint": "<ip:1>:51820",
+                                "allowed_ips": [
+                                    "10.240.0.3/32",
+                                    "198.18.1.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:31>",
+                        "revision": 5,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.2",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": [
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:32>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:6>",
+                        "bind_address": "10.240.0.2",
+                        "node_dns_name": "ingress-worker-1",
+                        "peers": [
+                            "10.240.0.3:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:33>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.3/32",
+                        "listen_port": 51820,
+                        "revision": 5,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:1>",
+                                "endpoint": "<ip:2>:51820",
+                                "allowed_ips": [
+                                    "10.240.0.2/32",
+                                    "198.18.0.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:34>",
+                        "revision": 5,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.3",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": [
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:35>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:6>",
+                        "bind_address": "10.240.0.3",
+                        "node_dns_name": "ingress-worker-2",
+                        "peers": [
+                            "10.240.0.2:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:36>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:37>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:38>",
+                        "enabled": true,
+                        "caddy_version": "v2.11.7",
+                        "revision": 5,
+                        "routes": [
+                            {
+                                "host": "app.example.com",
+                                "workload_id": "<id:13>",
+                                "namespace": "default",
+                                "port": 80
+                            }
+                        ],
+                        "names": [
+                            {
+                                "name": "app-<random:1>",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:39>",
+                        "enabled": true,
+                        "caddy_version": "v2.11.7",
+                        "revision": 5,
+                        "routes": [
+                            {
+                                "host": "app.example.com",
+                                "workload_id": "<id:13>",
+                                "namespace": "default",
+                                "port": 80
+                            }
+                        ],
+                        "names": [
+                            {
+                                "name": "app-<random:1>",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            }
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "`make-before-break move` → it fails at once when a Node cannot apply the network for the target"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.2/32",
+                        "listen_port": 51820,
+                        "revision": 4,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:3>",
+                                "endpoint": "<ip:1>:51820",
+                                "allowed_ips": [
+                                    "10.240.0.3/32",
+                                    "198.18.1.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:4>",
+                        "revision": 4,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.2",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": [
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.0.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "198.18.0.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:5>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:6>",
+                        "bind_address": "10.240.0.2",
+                        "node_dns_name": "ingress-worker-1",
+                        "peers": [
+                            "10.240.0.3:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:7>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.3/32",
+                        "listen_port": 51820,
+                        "revision": 4,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:1>",
+                                "endpoint": "<ip:2>:51820",
+                                "allowed_ips": [
+                                    "10.240.0.2/32",
+                                    "198.18.0.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:8>",
+                        "revision": 4,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.3",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": [
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.0.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "198.18.0.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:9>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:6>",
+                        "bind_address": "10.240.0.3",
+                        "node_dns_name": "ingress-worker-2",
+                        "peers": [
+                            "10.240.0.2:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:10>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:11>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:12>",
+                        "enabled": true,
+                        "caddy_version": "v2.11.7",
+                        "revision": 4,
+                        "routes": [
+                            {
+                                "host": "app.example.com",
+                                "workload_id": "<id:13>",
+                                "namespace": "default",
+                                "port": 80
+                            }
+                        ],
+                        "names": [
+                            {
+                                "name": "app-<random:1>",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:14>",
+                        "enabled": true,
+                        "caddy_version": "v2.11.7",
+                        "revision": 4,
+                        "routes": [
+                            {
+                                "host": "app.example.com",
+                                "workload_id": "<id:13>",
+                                "namespace": "default",
+                                "port": 80
+                            }
+                        ],
+                        "names": [
+                            {
+                                "name": "app-<random:1>",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:15>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.2/32",
+                        "listen_port": 51820,
+                        "revision": 4,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:3>",
+                                "endpoint": "<ip:1>:51820",
+                                "allowed_ips": [
+                                    "10.240.0.3/32",
+                                    "198.18.1.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:16>",
+                        "revision": 4,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.2",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": [
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.0.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "198.18.0.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:17>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:6>",
+                        "bind_address": "10.240.0.2",
+                        "node_dns_name": "ingress-worker-1",
+                        "peers": [
+                            "10.240.0.3:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:18>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.3/32",
+                        "listen_port": 51820,
+                        "revision": 4,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:1>",
+                                "endpoint": "<ip:2>:51820",
+                                "allowed_ips": [
+                                    "10.240.0.2/32",
+                                    "198.18.0.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:19>",
+                        "revision": 4,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.3",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": [
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.0.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "198.18.0.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "198.18.1.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:20>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:6>",
+                        "bind_address": "10.240.0.3",
+                        "node_dns_name": "ingress-worker-2",
+                        "peers": [
+                            "10.240.0.2:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:21>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:22>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:23>",
+                        "enabled": true,
+                        "caddy_version": "v2.11.7",
+                        "revision": 4,
+                        "routes": [
+                            {
+                                "host": "app.example.com",
+                                "workload_id": "<id:13>",
+                                "namespace": "default",
+                                "port": 80
+                            }
+                        ],
+                        "names": [
+                            {
+                                "name": "app-<random:1>",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:24>",
+                        "enabled": true,
+                        "caddy_version": "v2.11.7",
+                        "revision": 4,
+                        "routes": [
+                            {
+                                "host": "app.example.com",
+                                "workload_id": "<id:13>",
+                                "namespace": "default",
+                                "port": 80
+                            }
+                        ],
+                        "names": [
+                            {
+                                "name": "app-<random:1>",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:25>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.2/32",
+                        "listen_port": 51820,
+                        "revision": 5,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:3>",
+                                "endpoint": "<ip:1>:51820",
+                                "allowed_ips": [
+                                    "10.240.0.3/32",
+                                    "198.18.1.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:26>",
+                        "revision": 5,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.2",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": [
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.0.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "198.18.0.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:27>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:6>",
+                        "bind_address": "10.240.0.2",
+                        "node_dns_name": "ingress-worker-1",
+                        "peers": [
+                            "10.240.0.3:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.wireguard.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:28>",
+                        "interface": "coolify0",
+                        "address": "10.240.0.3/32",
+                        "listen_port": 51820,
+                        "revision": 5,
+                        "peers": [
+                            {
+                                "public_key": "public-<id:1>",
+                                "endpoint": "<ip:2>:51820",
+                                "allowed_ips": [
+                                    "10.240.0.2/32",
+                                    "198.18.0.0/24"
+                                ],
+                                "persistent_keepalive_seconds": 25
+                            }
+                        ],
+                        "flux_probe_host": ""
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/network.firewall.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:29>",
+                        "revision": 5,
+                        "wireguard_port": 51820,
+                        "wireguard_interface": "coolify0",
+                        "cluster_cidr": "10.240.0.0/24",
+                        "local_node_ip": "10.240.0.3",
+                        "flux_probe_host": "",
+                        "workload_cidrs": [
+                            "198.18.0.0/24",
+                            "198.18.1.0/24"
+                        ],
+                        "rules": [
+                            {
+                                "source_ip": "10.240.0.2",
+                                "destination_ip": "198.18.0.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            },
+                            {
+                                "source_ip": "10.240.0.3",
+                                "destination_ip": "198.18.0.2",
+                                "protocol": "tcp",
+                                "port": 80
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:30>",
+                        "version": "v1.0.0",
+                        "cluster_id": "<id:6>",
+                        "bind_address": "10.240.0.3",
+                        "node_dns_name": "ingress-worker-2",
+                        "peers": [
+                            "10.240.0.2:8787"
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:31>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/discovery.corrosion.inspect",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:32>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:33>",
+                        "enabled": true,
+                        "caddy_version": "v2.11.7",
+                        "revision": 5,
+                        "routes": [
+                            {
+                                "host": "app.example.com",
+                                "workload_id": "<id:13>",
+                                "namespace": "default",
+                                "port": 80
+                            }
+                        ],
+                        "names": [
+                            {
+                                "name": "app-<random:1>",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/ingress.reconcile",
+                    "body": {
+                        "server_id": "<id:3>",
+                        "command_id": "<id:34>",
+                        "enabled": true,
+                        "caddy_version": "v2.11.7",
+                        "revision": 5,
+                        "routes": [
+                            {
+                                "host": "app.example.com",
+                                "workload_id": "<id:13>",
+                                "namespace": "default",
+                                "port": 80
+                            }
+                        ],
+                        "names": [
+                            {
+                                "name": "app-<random:1>",
+                                "workload_id": "<id:13>",
+                                "namespace": "default"
+                            }
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "tests": [
+                "`make-before-break move` → it moves a workload without ingress routes without waiting"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.deploy",
+                    "body": {
+                        "server_id": "<id:1>",
+                        "command_id": "<id:2>",
+                        "name": "coolify-<id:3>-main",
+                        "image": "<image:1>:latest",
+                        "command": [],
+                        "environment": {},
+                        "ports": [],
+                        "labels": {
+                            "coolify.managed": "true",
+                            "coolify.instance": "0c5d1f3e-6a27-4b89-9c1d-2e4f6a8b0c1d",
+                            "coolify.workload": "<id:3>",
+                            "coolify.revision": "<id:4>",
+                            "coolify.component": "main",
+                            "coolify.project": "<id:5>",
+                            "coolify.environment": "<id:6>"
+                        },
+                        "restart_policy": "unless-stopped",
+                        "pull_policy": "missing",
+                        "network_name": "coolify-<id:1>",
+                        "network_subnet": "198.18.1.0/24",
+                        "container_ip": "198.18.1.2",
+                        "dns_server": "10.240.0.3",
+                        "cpu_limit": null,
+                        "cpu_reservation": null,
+                        "memory_limit_bytes": null,
+                        "memory_reservation_bytes": null
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/workload.lifecycle",
+                    "body": {
+                        "server_id": "<id:7>",
+                        "command_id": "<id:8>",
+                        "name": "coolify-<id:3>-main",
+                        "action": "remove"
+                    }
+                },
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/container.list",
+                    "body": {
+                        "server_id": "<id:7>"
+                    }
+                }
+            ]
+        }
+    ]
+}

@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\CloudInitScript;
 use App\Models\CloudProviderToken;
 use App\Models\IntegrationToken;
+use App\Models\RegistryCredential;
 
 /**
  * The props of resources/js/inertia/components/security/SecurityLayout.svelte, the Svelte version of
@@ -23,6 +24,7 @@ class SecurityLayout
             ['label' => 'API Tokens', 'route' => 'security.api-tokens'],
             $user?->can('viewAny', CloudProviderToken::class) ? ['label' => 'Cloud Tokens', 'route' => 'security.cloud-tokens'] : null,
             $user?->can('viewAny', IntegrationToken::class) ? ['label' => 'Integration Tokens', 'route' => 'security.integration-tokens'] : null,
+            nodesEnabled() && $user?->can('viewAny', RegistryCredential::class) ? ['label' => 'Registry Credentials', 'route' => 'security.registry-credentials'] : null,
             $user?->can('viewAny', CloudInitScript::class) ? ['label' => 'Cloud-Init Scripts', 'route' => 'security.cloud-init-scripts'] : null,
         ])->filter()->values();
 

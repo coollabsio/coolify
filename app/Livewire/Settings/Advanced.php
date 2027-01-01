@@ -2,7 +2,9 @@
 
 namespace App\Livewire\Settings;
 
+use App\Actions\Settings\SetNodesEnabled;
 use App\Actions\Settings\UpdateAdvancedSettings;
+use App\Actions\Settings\UpdateFluxUrl;
 use App\Models\InstanceSettings;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Validate;
@@ -49,6 +51,12 @@ class Advanced extends Component
 
     #[Validate('boolean')]
     public bool $is_mcp_server_enabled;
+
+    public bool $is_nodes_enabled = false;
+
+    public ?string $flux_host = null;
+
+    public ?string $flux_port = null;
 
     #[Validate('boolean')]
     public bool $is_terminal_api_enabled;
@@ -100,6 +108,9 @@ class Advanced extends Component
         $this->is_sponsorship_popup_enabled = $this->settings->is_sponsorship_popup_enabled;
         $this->is_wire_navigate_enabled = $this->settings->is_wire_navigate_enabled ?? true;
         $this->is_mcp_server_enabled = $this->settings->is_mcp_server_enabled ?? false;
+        $this->is_nodes_enabled = (bool) $this->settings->is_nodes_enabled;
+        $this->flux_host = $this->settings->flux_host;
+        $this->flux_port = $this->settings->flux_port === null ? null : (string) $this->settings->flux_port;
         $this->is_terminal_api_enabled = $this->settings->is_terminal_api_enabled ?? false;
         $this->webhook_allowed_internal_hosts = collect($this->settings->webhook_allowed_internal_hosts ?? [])->implode(',');
         $this->webhook_allow_localhost = $this->settings->webhook_allow_localhost ?? false;
@@ -222,6 +233,37 @@ class Advanced extends Component
     }
 
     /**
+     * Turning Nodes off hides the cluster pages and blocks new cluster work. Existing Nodes stay connected
+     * (see nodesInUse()), so their workloads keep running. The page reloads so the navigation follows the setting.
+     */
+    public function saveNodesEnabled(): void
+    {
+        try {
+            $this->authorize('update', $this->settings);
+            $this->validateOnly('is_nodes_enabled', ['is_nodes_enabled' => 'boolean']);
+            SetNodesEnabled::run($this->settings, $this->is_nodes_enabled);
+            $this->redirectRoute('settings.advanced', navigate: false);
+        } catch (\Exception $e) {
+            handleError($e, $this);
+        }
+    }
+
+    /**
+     * The host and port that Nodes use to reach Flux. A new host needs a Flux certificate for it, so Flux restarts.
+     * While Flux is down, it gets the certificate when it starts (FluxRuntime).
+     */
+    public function saveFluxUrl(): void
+    {
+        try {
+            $this->authorize('update', $this->settings);
+            $this->flux_host = UpdateFluxUrl::normalizeHost($this->flux_host);
+            $this->dispatch('success', UpdateFluxUrl::run($this->settings, $this->flux_host, $this->flux_port));
+        } catch (\Exception $e) {
+            handleError($e, $this);
+        }
+    }
+
+    /**
      * Selecting a storage adds the CORS rule for browser uploads and an auto-delete lifecycle rule to its bucket.
      * The setting is refused when the bucket is listable by anonymous users, because it holds uploaded files such as database backups.
      *
@@ -261,6 +303,6 @@ class Advanced extends Component
 
     public function render()
     {
-        return view('livewire.settings.advanced');
+        return view('livewire.settings.advanced', UpdateFluxUrl::pageData());
     }
 }

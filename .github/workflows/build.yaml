@@ -14,6 +14,10 @@ on:
         description: The Coolify version to build, the version release.json sets for the branch when empty
         type: string
         default: ""
+      target:
+        description: The Dockerfile target to build, the image with PHP when empty
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -99,6 +103,7 @@ jobs:
         with:
           context: .
           file: docker/production/Dockerfile
+          target: ${{ inputs.target }}
           platforms: ${{ matrix.platform }}
           tags: coollabsio/coolify:test
           outputs: type=oci,dest=${{ runner.temp }}/image,tar=false,rewrite-timestamp=true,compression=zstd,compression-level=11,force-compression=true

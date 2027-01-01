@@ -132,24 +132,22 @@ it('redirects the old servers page of an application to the Scaling page', funct
     $this->get("{$this->path}/servers")->assertRedirect("{$this->path}/scaling");
 });
 
-it('saves the custom Docker build options and the IP allowlist from General', function () {
+it('saves the custom Docker build options from General and the IP allowlist from Ingress options', function () {
     $form = $this->get($this->path)->assertOk()->viewData('page')['props']['sectionProps']['form'];
 
     $this->postJson("{$this->path}/general", ['form' => [
         ...$form,
         'customDockerBuildOptions' => '--add-host example.test:127.0.0.1',
-        'ipAllowlist' => '203.0.113.5, 10.0.0.0/8',
     ]])->assertOk();
+    $this->postJson("{$this->path}/domains/ingress/ip-allowlist", ['ipAllowlist' => '203.0.113.5, 10.0.0.0/8'])->assertOk();
 
     $application = $this->application->fresh();
     expect($application->custom_docker_build_options)->toBe('--add-host example.test:127.0.0.1')
         ->and($application->ip_allowlist)->toBe('203.0.113.5,10.0.0.0/8');
 });
 
-it('rejects an invalid IP allowlist from General', function () {
-    $form = $this->get($this->path)->assertOk()->viewData('page')['props']['sectionProps']['form'];
-
-    $this->postJson("{$this->path}/general", ['form' => [...$form, 'ipAllowlist' => 'not-an-ip']])
+it('rejects an invalid IP allowlist from Ingress options', function () {
+    $this->postJson("{$this->path}/domains/ingress/ip-allowlist", ['ipAllowlist' => 'not-an-ip'])
         ->assertOk()
         ->assertJsonPath('toasts.0.type', 'error')
         ->assertJsonPath('toasts.0.description', 'The following entries are not valid IP addresses or CIDR ranges: not-an-ip');

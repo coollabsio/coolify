@@ -6,6 +6,7 @@ use App\Actions\Shared\SaveResourceHealthCheck;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Resource\ConfigurationResource;
 use App\Http\Controllers\Web\Resource\SectionResponse;
+use App\Models\NodeWorkload;
 use App\Services\ProjectConfig\ManagedResources;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
@@ -15,14 +16,14 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 
 /**
- * The Healthcheck section (Livewire Project\Shared\HealthChecks) of applications:
- * components/resource/sections/HealthCheck.svelte. Databases use Livewire Project\Database\Health.
+ * The Healthcheck section (Livewire Project\Shared\HealthChecks) of applications, cluster applications, and cluster
+ * databases: components/resource/sections/HealthCheck.svelte. Databases use Livewire Project\Database\Health.
  */
 class HealthCheckSection extends Controller implements ResourceSection, SectionRoutes
 {
     public static function routeNames(): array
     {
-        return ['project.application.healthcheck'];
+        return ['project.application.healthcheck', 'project.cluster-application.healthcheck'];
     }
 
     public static function component(): string
@@ -33,6 +34,7 @@ class HealthCheckSection extends Controller implements ResourceSection, SectionR
     public static function props(Model $resource, Request $request): array
     {
         $canUpdate = Gate::allows('update', $resource);
+        $type = $resource instanceof NodeWorkload ? 'cluster-application' : 'application';
         $parameters = $request->route()->parameters();
 
         return [
@@ -41,19 +43,19 @@ class HealthCheckSection extends Controller implements ResourceSection, SectionR
             'healthcheckSource' => data_get($resource, 'build_pack') === 'dockerimage' ? 'image' : 'Dockerfile',
             'form' => SaveResourceHealthCheck::fields($resource, ManagedResources::canUpdateIgnoringFile($request->user(), $resource)),
             'urls' => [
-                'save' => route('project.application.healthcheck.save', $parameters, absolute: false),
-                'toggle' => route('project.application.healthcheck.toggle', $parameters, absolute: false),
+                'save' => route("project.{$type}.healthcheck.save", $parameters, absolute: false),
+                'toggle' => route("project.{$type}.healthcheck.toggle", $parameters, absolute: false),
             ],
         ];
     }
 
     public static function routes(string $type): void
     {
-        if ($type !== 'application') {
+        if (! in_array($type, ['application', 'cluster-application'], true)) {
             return;
         }
-        Route::post('/healthcheck', [self::class, 'save'])->name('project.application.healthcheck.save');
-        Route::post('/healthcheck/toggle', [self::class, 'toggle'])->name('project.application.healthcheck.toggle');
+        Route::post('/healthcheck', [self::class, 'save'])->name("project.{$type}.healthcheck.save");
+        Route::post('/healthcheck/toggle', [self::class, 'toggle'])->name("project.{$type}.healthcheck.toggle");
     }
 
     /**

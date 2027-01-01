@@ -92,7 +92,7 @@
     import { page } from '@inertiajs/svelte';
     import { tick } from 'svelte';
     import { portal } from '@/lib/portal';
-    import { trapFocus } from '@/lib/focusTrap';
+    import { trap } from '@/lib/focusTrap';
     import { easeIn, easeOut, opacity, popover } from '@/lib/transitions';
     import { toast } from '@/lib/toast';
     import Button from './Button.svelte';
@@ -243,10 +243,6 @@
         }
     }
 
-    function trap(node: HTMLElement): { destroy(): void } {
-        return { destroy: trapFocus(node) };
-    }
-
     function focusOnMount(node: HTMLElement): void {
         tick().then(() => node.focus());
     }
@@ -284,7 +280,7 @@
         </Button>
     {:else if content}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-        <div onclick={() => (open = true)}>
+        <div class={buttonFullWidth ? 'w-full min-w-0' : undefined} onclick={() => (open = true)}>
             {@render content()}
         </div>
     {:else if disabled}
@@ -292,11 +288,11 @@
             {@render titleContent()}
         </Button>
     {:else if isErrorButton}
-        <Button class={buttonFullWidth ? 'w-full' : ''} isError {loading} onclick={() => (open = true)}>
+        <Button class={buttonFullWidth ? 'w-full' : ''} isError loading={loading || submitting} onclick={() => (open = true)}>
             {@render titleContent()}
         </Button>
     {:else}
-        <Button class={['flex gap-2', buttonFullWidth && 'w-full'].filter(Boolean).join(' ')} isHighlighted={isHighlightedButton} {loading} onclick={() => (open = true)}>
+        <Button class={['flex gap-2', buttonFullWidth && 'w-full'].filter(Boolean).join(' ')} isHighlighted={isHighlightedButton} loading={loading || submitting} onclick={() => (open = true)}>
             {@render titleContent()}
         </Button>
     {/if}

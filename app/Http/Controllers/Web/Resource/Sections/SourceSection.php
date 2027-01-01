@@ -80,19 +80,18 @@ class SourceSection extends Controller implements ResourceSection, SectionRoutes
             'showHttpsCredentials' => $resource->deploymentType() === 'other',
             'privateKey' => filled($fields['privateKeyId']) ? ['id' => $fields['privateKeyId'], 'name' => $fields['privateKeyName']] : null,
             'privateKeys' => $canUpdate ? $privateKeys->map(fn (PrivateKey $key): array => ['id' => $key->id, 'name' => $key->name])->values()->all() : [],
-            'currentSource' => $canUpdate && $source ? self::source($source, 'Connected source') : null,
-            'sources' => $canUpdate ? $sources->map(fn (Model $other): array => self::source($other, 'Git source'))->values()->all() : [],
-            'sourcesUrl' => route('source.all', absolute: false),
+            'currentSource' => $source ? self::source($source) : null,
+            'sources' => $canUpdate ? $sources->map(self::source(...))->values()->all() : [],
             'url' => route('project.application.source.save', $request->route()->parameters(), absolute: false),
         ];
     }
 
     /**
-     * A source card of the Git source section: name, morph class, and the subtitle of the Blade match().
+     * An option of the Source list: name, morph class, and the subtitle of the Blade match().
      *
      * @return array{id: int, type: string, name: string, subtitle: string}
      */
-    private static function source(Model $source, string $fallback): array
+    private static function source(Model $source): array
     {
         $subtitle = match (true) {
             $source instanceof GithubApp && filled($source->accountName()) => 'GitHub · '.$source->accountName(),
@@ -101,7 +100,7 @@ class SourceSection extends Controller implements ResourceSection, SectionRoutes
             $source instanceof GitlabApp => 'GitLab · Personal account',
             $source instanceof GiteaApp && filled(data_get($source, 'organization')) => 'Gitea · '.$source->organization,
             $source instanceof GiteaApp => 'Gitea · Personal account',
-            default => $fallback,
+            default => 'Git source',
         };
 
         return ['id' => $source->id, 'type' => $source->getMorphClass(), 'name' => (string) $source->name, 'subtitle' => $subtitle];

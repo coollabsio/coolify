@@ -123,7 +123,8 @@ function repositoryScanMemberSetup(Team $team, User $user, callable $grants, boo
     ]);
     $team->members()->attach($user->id, ['role' => 'member', 'access' => json_encode($grants($project))]);
 
-    return [$environment, $destination];
+    // The project was read before the user joined the team, when they could not see it.
+    return [$environment->unsetRelation('project'), $destination];
 }
 
 function startRepositoryScan(Environment $environment, $destination): Testable

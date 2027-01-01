@@ -11,6 +11,7 @@
     import Checkbox from '@/components/ui/Checkbox.svelte';
     import CopyInput from '@/components/ui/CopyInput.svelte';
     import DangerZone from '@/components/ui/DangerZone.svelte';
+    import ExperimentalBadge from '@/components/ui/ExperimentalBadge.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import Input from '@/components/ui/Input.svelte';
     import Listbox from '@/components/ui/Listbox.svelte';
@@ -20,7 +21,9 @@
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
     import { submitConfirmation } from '@/lib/confirmation';
-    import { toast, type ToastType } from '@/lib/toast';
+    import { toast, type FlashToast } from '@/lib/toast';
+    import { onPropReload } from '@/lib/propReload';
+    import { sendJson, showAnswer } from '@/lib/http';
 
     type SourceType = 'public' | 'github_app' | 'gitlab_app' | 'gitea_app' | 'deploy_key';
     type Destination = { uuid: string; server_uuid: string; name: string };
@@ -73,36 +76,15 @@
     const revisionUrl = (template: string, uuid: string): string => template.replace('__revision__', encodeURIComponent(uuid));
     const reload = (): void => router.reload();
 
-    type Answer = { toast?: { type: ToastType; title: string; description?: string }; message?: string; errors?: Record<string, string[]> } & Record<string, unknown>;
+    type Answer = { toast?: FlashToast } & Record<string, unknown>;
 
     /** Sends a JSON request to an endpoint of the page, shows its toast (or its error), and returns the body. */
     async function send(url: string, data: Record<string, unknown> = {}): Promise<{ ok: boolean; body: Answer }> {
-        let response: Response;
-        try {
-            response = await fetch(url, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: {
-                    Accept: 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-                },
-                body: JSON.stringify(data),
-            });
-        } catch {
-            toast('error', 'Something went wrong.');
-            return { ok: false, body: {} };
-        }
-        const body = (await response.json().catch(() => ({}))) as Answer;
-        if (body.toast) {
-            toast(body.toast.type, body.toast.title, body.toast.description);
-        } else if (!response.ok) {
-            const firstError = body.errors ? Object.values(body.errors)[0]?.[0] : undefined;
-            toast('error', 'Error', firstError ?? body.message ?? 'Something went wrong.');
-        }
+        const answer = await sendJson<Answer>(url, { method: 'POST', data });
+        showAnswer(answer);
+        const body = answer.body ?? {};
 
-        return { ok: response.ok && body.toast?.type !== 'error', body };
+        return { ok: answer.ok && body.toast?.type !== 'error', body };
     }
 
     // After a server change of a Git link, the newest revision before the change (awaitingPlanAfter). The page
@@ -118,7 +100,7 @@
         }
         const timer = setInterval(() => {
             if (document.visibilityState === 'visible') {
-                router.reload();
+                router.reload({ only: ['link', 'status', 'polls', 'latest', 'waiting', 'revisions', 'webhook', 'connectSources'] });
             }
         }, 3000);
 
@@ -137,10 +119,9 @@
     }
 
     // Apply safe changes automatically (instantSave="saveAutoApply").
-    let autoApply = $state(false);
-    $effect.pre(() => {
-        autoApply = props.link?.autoApply ?? true;
-    });
+    // svelte-ignore state_referenced_locally
+    let autoApply = $state(props.link?.autoApply ?? true);
+    onPropReload('link', () => (autoApply = props.link?.autoApply ?? true));
     async function saveAutoApply(checked: boolean): Promise<void> {
         await send(props.urls.autoApply, { auto_apply: checked });
         router.reload({ only: ['link'] });
@@ -297,15 +278,7 @@
             <div class="min-w-0">
                 <div class="flex items-center gap-3">
                     <h1 class="truncate text-[24px]! leading-7! font-semibold! tracking-tight!">Config as code</h1>
-                    <!-- components/experimental-icon.blade.php (label="Beta") -->
-                    <span role="img" aria-label="Beta" data-tooltip="Beta"
-                        class="inline-flex cursor-help text-coollabs dark:text-brand-light shrink-0 [&>svg]:size-4">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"
-                            class="size-3.5" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round"
-                                d="M9.75 3.104v5.714a2.25 2.25 0 0 1-.659 1.591L5 14.5M9.75 3.104c-.251.023-.501.05-.75.082m.75-.082a24.301 24.301 0 0 1 4.5 0m0 0v5.714c0 .597.237 1.17.659 1.591L19.8 15.3M14.25 3.104c.251.023.501.05.75.082M19.8 15.3l-1.57.393A9.065 9.065 0 0 1 12 15a9.065 9.065 0 0 0-6.23-.693L5 14.5m14.8.8 1.402 1.402c1.232 1.232.65 3.318-1.067 3.611A48.309 48.309 0 0 1 12 21c-2.773 0-5.491-.235-8.135-.687-1.718-.293-2.3-2.379-1.067-3.61L5 14.5" />
-                        </svg>
-                    </span>
+                    <ExperimentalBadge class="shrink-0" />
                 </div>
                 {#if link && status}
                     <div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-neutral-500 dark:text-fg-dim">

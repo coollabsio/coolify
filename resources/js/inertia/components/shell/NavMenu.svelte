@@ -4,6 +4,7 @@
     import { page } from '@inertiajs/svelte';
     import { tick, untrack } from 'svelte';
     import AttentionMark from '@/components/ui/AttentionMark.svelte';
+    import ExperimentalIcon from '@/components/ui/ExperimentalIcon.svelte';
     import Icon from '@/components/ui/Reicon.svelte';
     import UserMenu from './UserMenu.svelte';
     import NavbarDeleteTeam from '@/components/subscription/NavbarDeleteTeam.svelte';
@@ -52,11 +53,14 @@
         navLevel = navContext.at(-1)?.depth ?? -1;
     }
 
-    // Every page visit opens the menu of the new page.
+    // The page that the menu belongs to. A string, because Inertia makes new `nav` and `navContext` objects on each
+    // partial reload (a poll), and that must not close the menu that the user opened. A page changes its own query
+    // string (a tab, a filter), so the query is not a part of it.
+    const currentPageMenu = $derived(JSON.stringify([page.url.split(/[?#]/)[0], nav?.activeSubmenu, navContext.map((level) => level.depth)]));
+
+    // Every visit to another page opens the menu of that page.
     $effect(() => {
-        void page.url;
-        void nav;
-        void navContext;
+        void currentPageMenu;
         untrack(() => {
             showCurrentPageMenu();
             if (desktop) {
@@ -70,6 +74,11 @@
                 }
             }
         });
+    });
+
+    $effect(() => {
+        void page.url;
+        void nav;
         tick().then(() => (hasPageSearch = currentPageSearchItems().length > 0));
     });
 
@@ -233,6 +242,8 @@
                                     <span class={['menu-item-label', collapsedHidden]}>{child.label}</span>
                                     {#if child.warning}
                                         <AttentionMark class={[collapsedHidden]} />
+                                    {:else if child.experimental}
+                                        <ExperimentalIcon class={['ml-auto shrink-0', collapsedHidden]} />
                                     {/if}
                                 </a>
                             </li>
@@ -280,6 +291,9 @@
                                         class={['menu-item', item.active && 'menu-item-active', collapsedItem]}>
                                         <Icon name={item.icon ?? ''} class="menu-item-icon" />
                                         <span class={['menu-item-label flex-1', collapsedHidden]}>{item.label}</span>
+                                        {#if item.experimental}
+                                            <ExperimentalIcon class={['shrink-0', collapsedHidden]} />
+                                        {/if}
                                     </a>
                                 {/if}
                             </li>

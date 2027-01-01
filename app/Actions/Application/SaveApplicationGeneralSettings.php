@@ -9,6 +9,7 @@ use App\Services\Dns\ResourceDnsRecords;
 use App\Support\ValidationPatterns;
 use App\Traits\AuditsApplicationSettings;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -54,6 +55,7 @@ class SaveApplicationGeneralSettings
      */
     public function __construct(private Application $application, private User $user, public array $data)
     {
+        $this->data = self::withoutIngressFields($data);
         $this->initialDockerComposeLocation = $application->docker_compose_location;
         $this->parsedServiceDomains = ReadApplicationGeneralSettings::composeDomainsForForm(
             $application->docker_compose_domains ? (json_decode($application->docker_compose_domains, true) ?? []) : []
@@ -227,15 +229,11 @@ class SaveApplicationGeneralSettings
             $oldIsContainerLabelEscapeEnabled = $application->settings->is_container_label_escape_enabled;
             $oldIsPreserveRepositoryEnabled = $application->settings->is_preserve_repository_enabled;
             $oldIsSpa = $application->settings->is_spa;
-            $oldIsHttpBasicAuthEnabled = $application->is_http_basic_auth_enabled;
 
             $this->syncToModel();
 
             if ($oldIsSpa !== $this->data['isSpa']) {
                 $this->generateNginxConfiguration($this->data['isSpa'] ? 'spa' : 'static');
-            }
-            if ($oldIsHttpBasicAuthEnabled !== $this->data['isHttpBasicAuthEnabled'] || $application->isDirty(['http_basic_auth_hash_algorithm', 'http_basic_auth_bcrypt_cost', 'http_basic_auth_argon2id_memory_cost', 'http_basic_auth_argon2id_time_cost'])) {
-                $application->save();
             }
 
             $this->toasts[] = ['success', 'Success', 'Settings saved.'];
@@ -429,9 +427,26 @@ class SaveApplicationGeneralSettings
         return true;
     }
 
+    /**
+     * The proxy fields are in Ingress options (SaveApplicationIngressOptions): this form does not check or save them.
+     *
+     * @param  array<string, mixed>  $values
+     * @return array<string, mixed>
+     */
+    private static function withoutIngressFields(array $values): array
+    {
+        return Arr::except($values, array_keys(FillApplicationGeneralSettings::INGRESS_COLUMNS));
+    }
+
     private function validate(): void
     {
-        ValidateApplicationGeneralSettings::run($this->application, [...$this->data, 'parsedServiceDomains' => $this->parsedServiceDomains]);
+        $data = [...$this->data, 'parsedServiceDomains' => $this->parsedServiceDomains];
+        Validator::make(
+            $data,
+            self::withoutIngressFields(ValidateApplicationGeneralSettings::rules($this->application, $data)),
+            ValidateApplicationGeneralSettings::messages(),
+            ValidateApplicationGeneralSettings::attributes(),
+        )->validate();
     }
 
     /**
@@ -456,7 +471,7 @@ class SaveApplicationGeneralSettings
      */
     private function syncFromModel(): void
     {
-        $this->data = [...$this->data, ...ReadApplicationGeneralSettings::run($this->application, $this->user)];
+        $this->data = [...$this->data, ...self::withoutIngressFields(ReadApplicationGeneralSettings::run($this->application, $this->user))];
     }
 
     private function parsedServices(): mixed

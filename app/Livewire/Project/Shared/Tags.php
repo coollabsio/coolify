@@ -81,9 +81,14 @@ class Tags extends Component
         }
     }
 
+    public function canCreateTags(): bool
+    {
+        return AddResourceTags::canCreateTags($this->resource, auth()->user());
+    }
+
     private function resourceTags(): Builder
     {
-        return Tag::visibleInTeam(auth()->user(), $this->resource->team()?->id);
+        return Tag::visibleInTeam(auth()->user(), AddResourceTags::resourceTeamId($this->resource));
     }
 
     public function refresh()

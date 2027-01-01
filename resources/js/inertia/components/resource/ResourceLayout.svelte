@@ -18,6 +18,8 @@
         navOnly?: boolean;
         /** The application configuration checker (pages without livewire:project.shared.configuration-checker hide it). */
         checker?: boolean;
+        /** Page props that depend on the container status: they reload together with `layout` after a status check. */
+        statusProps?: string[];
     };
 </script>
 
@@ -27,10 +29,11 @@
     // bar, confirmations, startup log), the resource meta of the top breadcrumb (status component and star), and the
     // sidebar (components/{application,database,service}/configuration-sidebar.blade.php). The live state comes from
     // ResourceLayoutController (10 s poll and team events), like the Livewire polls and listeners.
-    import { page, router } from '@inertiajs/svelte';
+    import { router } from '@inertiajs/svelte';
     import { onMount, untrack } from 'svelte';
     import ActivityLog from '@/components/server/ActivityLog.svelte';
-    import { listenTeamEvent, requestJson, teleport } from '@/components/server/api';
+    import { listenTeamEvent, teleport } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import LoadingOnButton from '@/components/ui/LoadingOnButton.svelte';
@@ -38,19 +41,23 @@
     import type { ConfirmationPayload } from '@/lib/confirmation';
     import ProcessDialog from '@/components/ui/ProcessDialog.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
+    import StarButton from '@/components/ui/StarButton.svelte';
     import SplitAction from '@/components/ui/SplitAction.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import StatusSummary from '@/components/ui/StatusSummary.svelte';
     import HudChip from '@/components/project-config/HudChip.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
-    import { visit, openPage } from '@/lib/shell.svelte';
-    import { toast } from '@/lib/toast';
+    import { openPage } from '@/lib/shell.svelte';
+    import { toast, showToasts } from '@/lib/toast';
     import ConfigurationChecker from './ConfigurationChecker.svelte';
+    import DeployingIndicator from './DeployingIndicator.svelte';
     import ImageScanGate from './ImageScanGate.svelte';
     import LinksMenu from './LinksMenu.svelte';
     import ResourceMenu from './ResourceMenu.svelte';
     import ServiceMissingEnvActions from './ServiceMissingEnvActions.svelte';
     import type { ResourceLive } from './types';
+    import { onPropReload } from '@/lib/propReload';
+    import { currentTeamId } from '@/lib/realtime';
 
     let {
         layout,
@@ -61,6 +68,7 @@
         gridClass = 'grid min-w-0 gap-8 xl:grid-cols-[210px_minmax(0,1fr)] xl:gap-8',
         navOnly = false,
         checker = true,
+        statusProps = [],
     }: ResourceLayoutProps = $props();
 
     type ActionAnswer = {
@@ -68,16 +76,16 @@
         live?: ResourceLive;
         redirect?: string;
         activityId?: number;
-        restartPlan?: { builds: boolean; reasons: string[] };
+        restartPlan?: { builds: boolean; reasons: string[]; outdatedImageReason?: string | null };
         reload?: boolean;
     };
 
-    // The live state; a new `layout` prop (page visit or partial reload) replaces it.
+    // The live state; a new `layout` prop from the server (page visit or partial reload) replaces it.
     let liveOverride = $state<ResourceLive | null>(null);
     let starred = $state(untrack(() => layout.live.starred));
     // Alpine `busy` (database) and `deploying` (service) of the headings.
     let busy = $state(false);
-    let restartPlan = $state<{ builds: boolean; reasons: string[] }>({ builds: false, reasons: [] });
+    let restartPlan = $state<{ builds: boolean; reasons: string[]; outdatedImageReason?: string | null }>({ builds: false, reasons: [] });
     let stopOpen = $state(false);
     let restartOpen = $state(false);
     let logsOpen = $state(false);
@@ -89,19 +97,26 @@
     const type = $derived(layout.type);
     const status = $derived(live.status || '');
     const exited = $derived(status.startsWith('exited'));
-    const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
+    const teamId = $derived(currentTeamId());
     const statusTitle = $derived(type === 'database' ? 'Database status' : type === 'service' ? 'Service status' : 'Application status');
     const containerName = $derived(type === 'service' ? 'Containers' : live.containerName ?? 'Container');
     const onGeneralPage = $derived(layout.menu.some((group) => group.items.some((item) => item.active && item.key === 'project.application.configuration')));
     const restartReasons = $derived(restartPlan.reasons.slice(0, 3).join(', ') + (restartPlan.reasons.length > 3 ? ` and ${restartPlan.reasons.length - 3} more` : ''));
     const dockerCleanup = $derived([{ id: 'docker_cleanup', label: layout.texts.dockerCleanup, checked: true }]);
 
+    // The container of an application can change with its status and with each deployment.
+    let containerState = '';
     $effect(() => {
-        void layout;
-        untrack(() => {
-            liveOverride = null;
-            starred = layout.live.starred;
-        });
+        const next = [live.status, live.containerName, live.deploying].join('|');
+        if (containerState !== '' && next !== containerState) {
+            window.dispatchEvent(new CustomEvent('resource-container-changed'));
+        }
+        containerState = next;
+    });
+
+    onPropReload('layout', () => {
+        liveOverride = null;
+        starred = layout.live.starred;
     });
 
     function actionUrl(action: string): string {
@@ -119,9 +134,7 @@
         if (!body) {
             return null;
         }
-        for (const item of body.toasts ?? []) {
-            toast(item.type, item.title, item.description ?? '');
-        }
+        showToasts(body.toasts);
         if (body.live) {
             liveOverride = body.live;
         }
@@ -142,7 +155,7 @@
     }
 
     async function refreshLive(): Promise<void> {
-        const body = await requestJson<ResourceLive>(layout.urls.status);
+        const body = await requestJson<ResourceLive>(layout.urls.status, { quiet: true });
         if (body) {
             liveOverride = body;
         }
@@ -153,7 +166,7 @@
 
     /** Heading::checkStatus(): the 10 s poll and ServiceStatusChanged. */
     async function checkStatus(): Promise<void> {
-        const body = await requestJson<{ live: ResourceLive; toasts: ActionAnswer['toasts']; resourceStatuses?: string }>(layout.urls.check, { method: 'POST' });
+        const body = await requestJson<{ live: ResourceLive; toasts: ActionAnswer['toasts']; resourceStatuses?: string }>(layout.urls.check, { method: 'POST', quiet: true });
         if (!body) {
             return;
         }
@@ -183,11 +196,12 @@
         }, 10000);
         const stops = [
             listenTeamEvent(id, 'ServiceStatusChanged', () => checkStatus()),
-            listenTeamEvent(id, 'ServiceChecked', async () => {
-                // Database\Heading::activityFinished() and Service\Heading::serviceChecked().
-                if (untrack(() => layout.type) !== 'application') {
-                    await requestJson(actionUrl('checked'), { method: 'POST' }).then((body) => body && (liveOverride = (body as ActionAnswer).live ?? liveOverride));
+            listenTeamEvent(id, 'ServiceChecked', () => {
+                const props = untrack(() => statusProps);
+                if (props.length) {
+                    router.reload({ only: ['layout', ...props] });
                 } else {
+                    // Not a page request: SwitchToResourceTeam must not switch the session team on a poll.
                     refreshLive();
                 }
             }),
@@ -210,13 +224,6 @@
             stops.forEach((stop) => stop());
         };
     });
-
-    async function toggleStar(): Promise<void> {
-        const body = await requestJson<{ starred: boolean }>(layout.urls.star, { method: 'POST' });
-        if (body) {
-            starred = body.starred;
-        }
-    }
 
     // --- Application ---
 
@@ -273,34 +280,11 @@
     }
 </script>
 
-{#snippet star(key: string)}
-    <button type="button" onclick={toggleStar} data-star={key}
-        title={starred ? 'Remove from the dashboard' : 'Add to the dashboard'}
-        aria-label={starred ? 'Unstar' : 'Star'} aria-pressed={starred ? 'true' : 'false'}
-        class={[
-            'flex size-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-neutral-100 dark:hover:bg-white/[0.05]',
-            starred ? 'text-warning' : 'text-neutral-400 hover:text-black dark:text-fg-faint dark:hover:text-fg',
-        ]}>
-        <Reicon name={starred ? 'star-filled' : 'star'} />
-    </button>
-{/snippet}
-
 {#snippet restartLimit()}
     {#if live.restartLimit}
         <StatusBadge status="Restart limit reached" type="warning"
             title={`Container has crashed and Coolify stopped it after ${live.restartLimit.count} restart attempts.`} />
     {/if}
-{/snippet}
-
-{#snippet deployingIndicator(label: string, className: string)}
-    <!-- components/deploying-indicator.blade.php -->
-    <button type="button" onclick={() => runAction('reopen')} title="{label}… View the log" aria-label="{label}… View the log"
-        class={['inline-flex size-7 shrink-0 items-center justify-center rounded-md text-coollabs transition-colors hover:bg-neutral-100 dark:text-brand-light dark:hover:bg-white/[0.06]', className]}>
-        <svg class="size-3.5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.5" opacity="0.25" />
-            <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />
-        </svg>
-    </button>
 {/snippet}
 
 {#snippet exitedApplicationMenu(close: () => void)}
@@ -492,7 +476,7 @@
     {/if}
 
     <nav class="w-full max-w-none">
-        <div use:teleport={'resource-star-slot-mobile'}>{@render star('mobile')}</div>
+        <div use:teleport={'resource-star-slot-mobile'}><StarButton bind:starred url={layout.urls.star} placement="mobile" /></div>
         {#if layout.configLink}
             <!-- The headings teleport components/project-config/hud-chip.blade.php into the top bar. -->
             <div use:teleport={'configuration-warning-hud-slot'}><div><HudChip configLink={layout.configLink} /></div></div>
@@ -509,7 +493,7 @@
                     {/if}
                 </div>
             </div>
-            {@render star('desktop')}
+            <StarButton bind:starred url={layout.urls.star} placement="desktop" />
         </div>
 
         {#if type !== 'application'}
@@ -546,7 +530,7 @@
                                 <LinksMenu kind="service" links={live.links} compact />
                             {/if}
                             {#if type !== 'application' && live.isDeploymentProgress}
-                                {@render deployingIndicator(type === 'database' ? 'Working' : 'Deploying', '')}
+                                <DeployingIndicator label={type === 'database' ? 'Working' : 'Deploying'} onclick={() => runAction('reopen')} />
                             {/if}
                         </div>
                         <div class="flex w-full flex-wrap gap-1">
@@ -594,7 +578,7 @@
                                 {@render applicationActions('application-desktop-actions')}
                             {:else if type === 'database'}
                                 {#if live.isDeploymentProgress}
-                                    {@render deployingIndicator('Working', 'mr-1')}
+                                    <DeployingIndicator label="Working" class="mr-1" onclick={() => runAction('reopen')} />
                                 {/if}
                                 {#if live.serverStatus}
                                     {@render databaseActions('database-desktop-actions')}
@@ -603,7 +587,7 @@
                                 {/if}
                             {:else}
                                 {#if live.isDeploymentProgress}
-                                    {@render deployingIndicator('Deploying', 'mr-1')}
+                                    <DeployingIndicator class="mr-1" onclick={() => runAction('reopen')} />
                                 {/if}
                                 {#if live.isDeployable}
                                     <div class="resource-heading-menus shrink-0">
@@ -632,7 +616,9 @@
                     {#snippet trigger()}<button type="button">Stop</button>{/snippet}
                 </ModalConfirmation>
                 <ModalConfirmation title="Confirm Application Restart?" buttonTitle="Restart" bind:open={restartOpen}
-                    warningMessage={restartPlan.builds
+                    warningMessage={restartPlan.outdatedImageReason
+                        ? "This restart builds a new image because " + restartPlan.outdatedImageReason + "."
+                        : restartPlan.builds
                         ? `This restart builds a new image, because a build setting changed: ${restartReasons}.`
                         : 'This restart does not build. It recreates the container from the current image.'}
                     actions={restartPlan.builds

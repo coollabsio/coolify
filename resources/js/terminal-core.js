@@ -15,6 +15,7 @@ import {
     resolveTerminalCloseOutcome,
     terminalSessionStartMethods,
 } from './terminal-connection.js';
+import { copyText } from './clipboard.js';
 import { isTerminalTheme, refreshSystemTerminalTheme, terminalTheme, terminalThemeNames } from './terminal-themes.js';
 
 export const TERMINAL_RECONNECT = Object.freeze({
@@ -1203,9 +1204,8 @@ export class TerminalController {
             }
 
             if (arg.ctrlKey && arg.code === 'KeyC' && arg.type === 'keydown') {
-                const selection = this.term.getSelection();
-                if (selection) {
-                    navigator.clipboard.writeText(selection);
+                if (this.term.getSelection()) {
+                    this.copyTerminalSelection();
                     return false;
                 }
             }
@@ -1269,7 +1269,7 @@ export class TerminalController {
         }
 
         try {
-            await navigator.clipboard.writeText(selection);
+            await copyText(selection);
         } catch (error) {
             logTerminal('warn', '[Terminal] Clipboard copy failed:', error);
             this.notifyError('Clipboard copy permission was denied.');

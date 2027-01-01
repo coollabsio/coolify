@@ -8,7 +8,7 @@
         </x-modal-input>
     @endif
 
-    <x-application.settings-section id="scheduled-tasks-section" title="Scheduled tasks"
+    <x-application.settings-section :id="$sectionId" title="Scheduled tasks"
         helper="Run commands inside this resource automatically using a cron schedule." flush>
         <x-slot:actions>
             @can('update', $resource)

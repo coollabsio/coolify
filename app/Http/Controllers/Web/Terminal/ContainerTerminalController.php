@@ -9,6 +9,8 @@ use App\Http\Controllers\Web\Resource\ConfigurationResource;
 use App\Http\Controllers\Web\Resource\ResourceConfigurationController;
 use App\Http\Controllers\Web\Resource\ResourceLayout;
 use App\Models\Application;
+use App\Models\NodeStack;
+use App\Models\NodeWorkload;
 use App\Models\Server;
 use App\Models\Service;
 use App\Support\ServerLayout;
@@ -90,7 +92,7 @@ class ContainerTerminalController extends Controller
         return response()->json([
             'containers' => $containers->map(fn (array $container): array => [
                 'value' => ListTerminalContainers::target($container),
-                'label' => data_get($container, 'container.Names').' · '.data_get($container, 'server.name'),
+                'label' => ListTerminalContainers::label($container),
                 'name' => (string) data_get($container, 'container.Names'),
                 'server' => (string) data_get($container, 'server.name'),
             ])->values()->all(),
@@ -138,6 +140,12 @@ class ContainerTerminalController extends Controller
                 throw new \RuntimeException('Container not found.');
             }
 
+            if ($resource instanceof NodeWorkload || $resource instanceof NodeStack) {
+                ListTerminalContainers::authorizeClusterContainer($resource, $container);
+
+                return self::issue($request, true, (string) data_get($container, 'container.Names'), (string) data_get($container, 'server.uuid'), $mode, 'node');
+            }
+
             // Verify server ownership and status
             $server = data_get($container, 'server');
             if (! $server instanceof Server) {
@@ -178,9 +186,9 @@ class ContainerTerminalController extends Controller
     /**
      * Terminal::sendTerminalCommand(): the token, or the failure, with the state of the mode selector.
      */
-    public static function issue(Request $request, bool $isContainer, string $identifier, string $serverUuid, ?string $mode): JsonResponse
+    public static function issue(Request $request, bool $isContainer, string $identifier, string $serverUuid, ?string $mode, string $targetType = 'server'): JsonResponse
     {
-        $result = IssueTerminalSession::run($request->user(), $isContainer, $identifier, $serverUuid, $mode, client_ip($request), $request->userAgent());
+        $result = IssueTerminalSession::run($request->user(), $isContainer, $identifier, $serverUuid, $mode, client_ip($request), $request->userAgent(), $targetType);
 
         return response()->json([
             'token' => $result['token'],
@@ -203,9 +211,12 @@ class ContainerTerminalController extends Controller
      */
     private function terminalResource(Request $request, string $type, string $uuid): Model
     {
+        $isCluster = in_array($type, ['cluster-application', 'cluster-stack'], true);
+        abort_if($isCluster && ! nodesEnabled(), 404);
         $resource = ConfigurationResource::fromUuid($type, $uuid, $request->user())->resource;
         $this->authorize('view', $resource);
-        $teamId = $resource->team()?->id;
+        // team() of a cluster stack is a relation, so read the column.
+        $teamId = $isCluster ? $resource->team_id : $resource->team()?->id;
         abort_unless(! is_null($teamId) && $request->user()->isAdminOfTeam((int) $teamId), 403, 'Access to terminal functionality is restricted to team administrators');
 
         return $resource;
@@ -213,12 +224,16 @@ class ContainerTerminalController extends Controller
 
     /**
      * ExecuteContainerCommand::mount(): the functional servers of the resource, servers with terminal access first.
+     * A cluster resource has none: ListTerminalContainers finds its Nodes.
      *
      * @return Collection<int, Server>
      */
     private function servers(Model $resource): Collection
     {
         $servers = collect();
+        if ($resource instanceof NodeWorkload || $resource instanceof NodeStack) {
+            return $servers;
+        }
         if ($resource instanceof Application) {
             if ($resource->destination->server->isFunctional()) {
                 $servers->push($resource->destination->server);

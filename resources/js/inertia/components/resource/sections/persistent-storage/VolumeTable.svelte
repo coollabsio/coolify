@@ -21,7 +21,7 @@
     import CreateSchedule from '@/components/volume-backups/CreateSchedule.svelte';
     import { submitConfirmation, type ConfirmationPayload } from '@/lib/confirmation';
     import { portal } from '@/lib/portal';
-    import { trapFocus } from '@/lib/focusTrap';
+    import { trap } from '@/lib/focusTrap';
     import { configurationChangedReload, sectionRequest } from '../../section';
     import type { StorageBlock, StorageUrls, VolumeRow } from './types';
 
@@ -179,10 +179,6 @@
         if (result.ok && result.body?.redirect) {
             router.visit(result.body.redirect);
         }
-    }
-
-    function trap(node: HTMLElement): { destroy(): void } {
-        return { destroy: trapFocus(node) };
     }
 </script>
 

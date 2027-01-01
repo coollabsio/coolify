@@ -15,6 +15,8 @@ use App\Models\GitlabApp;
 use App\Models\InstanceSettings;
 use App\Models\LocalFileVolume;
 use App\Models\LocalPersistentVolume;
+use App\Models\Node;
+use App\Models\NodeWorkload;
 use App\Models\Project;
 use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackupExecution;
@@ -47,6 +49,7 @@ use App\Services\Dns\ServerDnsAddresses;
 use App\Services\Security\SensitiveDataRedactor;
 use App\Support\DnsRecordHints;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -736,7 +739,7 @@ function handleError(?Throwable $error = null, ?Component $livewire = null, ?str
     }
 
     if ($error instanceof Throwable) {
-        $message = $error->getMessage();
+        $message = userErrorMessage($error);
     } else {
         $message = null;
     }
@@ -1067,6 +1070,24 @@ function isDev(): bool
 }
 
 /**
+ * The gate for the Node product (Podman Nodes, clusters, host Sentinel, Flux) in the UI and for new work. Instance
+ * admins set it in Settings > Advanced.
+ */
+function nodesEnabled(): bool
+{
+    return (bool) instanceSettings()->is_nodes_enabled;
+}
+
+/**
+ * The gate for the background work that keeps existing Nodes connected (Flux trust and certificates, Sentinel
+ * assignment, Flux events). It stays open when an instance admin turns Nodes off, so cluster workloads keep running.
+ */
+function nodesInUse(): bool
+{
+    return nodesEnabled() || Node::query()->exists();
+}
+
+/**
  * Path that the Docker daemon of $server must use as a bind mount source for $path, a path that Coolify
  * writes through SSH (below base_configuration_dir()).
  *
@@ -1238,15 +1259,33 @@ function shouldRunCronNow(string $frequency, string $timezone, ?string $dedupKey
     $previousDue = Carbon::instance($cron->getPreviousRunDate($executionTime, allowCurrentDate: true));
     $lastDispatched = Cache::get($dedupKey);
 
-    $shouldFire = $lastDispatched === null
-        ? $cron->isDue($executionTime)
-        : $previousDue->gt(Carbon::parse($lastDispatched));
+    if ($lastDispatched === null) {
+        $shouldFire = $cron->isDue($executionTime);
+    } else {
+        $last = Carbon::parse($lastDispatched);
+        $shouldFire = $previousDue->gt($last) && ! cronRepeatsLocalTime($cron, $last, $previousDue, $timezone);
+    }
 
-    // Always write: seeds on first miss, refreshes on dispatch.
+    // Always write: seeds on first miss, refreshes on dispatch. A stored time never goes back.
     // 30-day static TTL covers all intervals; orphan keys self-clean.
-    Cache::put($dedupKey, ($shouldFire ? $executionTime : $previousDue)->toIso8601String(), 2592000);
+    Cache::put($dedupKey, $shouldFire ? $executionTime->toIso8601String() : ($lastDispatched ?? $previousDue->toIso8601String()), 2592000);
 
     return $shouldFire;
+}
+
+/**
+ * The clock has the same local times twice when daylight saving time ends. A schedule with fixed hours (for example
+ * `30 2 * * *`) then runs once for each local time. A schedule with `*` or `/` in the hour field runs in both hours.
+ */
+function cronRepeatsLocalTime(Cron\CronExpression $cron, CarbonInterface $last, CarbonInterface $due, string $timezone): bool
+{
+    if (preg_match('/^[\d,\-]+$/', (string) $cron->getExpression(Cron\CronExpression::HOUR)) !== 1) {
+        return false;
+    }
+
+    $format = 'Y-m-d H:i';
+
+    return $last->copy()->setTimezone($timezone)->format($format) >= $due->copy()->setTimezone($timezone)->format($format);
 }
 
 function validate_timezone(string $timezone): bool
@@ -2024,6 +2063,12 @@ function generateDeployWebhook($resource)
 }
 function generateGitManualWebhook($resource, $type)
 {
+    // A cluster application with a GitHub App gets its pushes from the App, like a v4 application.
+    if ($resource instanceof NodeWorkload) {
+        return $resource->buildsFromSource() && $resource->github_app_id === null
+            ? Url::fromString(base_url())."/webhooks/source/$type/events/manual"
+            : null;
+    }
     if ($resource->source_id !== 0 && ! is_null($resource->source_id)) {
         return null;
     }
@@ -7120,7 +7165,7 @@ function updateResourceConfigurationHash(Model $resource, string $configuration,
  */
 function gitUrlWithoutCredentials(?string $url): ?string
 {
-    if (! is_string($url) || preg_match('#^(https?://)[^/@\s]*@#i', $url, $matches) !== 1) {
+    if (! is_string($url) || preg_match('#^(https?://)[^/?\#\s]*@#i', $url, $matches) !== 1) {
         return $url;
     }
 

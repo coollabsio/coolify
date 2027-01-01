@@ -14,7 +14,7 @@
     import EnvVarAddForm from '@/components/env-vars/EnvVarAddForm.svelte';
     import EnvVarBulkEditor from '@/components/env-vars/EnvVarBulkEditor.svelte';
     import EnvVarRow from '@/components/env-vars/EnvVarRow.svelte';
-    import { postJson } from '@/components/env-vars/api';
+    import { submitJson } from '@/lib/http';
     import type { EnvVarAddPayload, EnvVarRowData, EnvVarSubmitResult } from '@/components/env-vars/types';
     import SharedVariablesLayout from '@/components/shared-variables/SharedVariablesLayout.svelte';
 
@@ -70,7 +70,7 @@
     async function addVariable(payload: EnvVarAddPayload): Promise<EnvVarSubmitResult> {
         // The Blade submit button closes the dialog on click (@click="modalOpen = false"), also before a validation error.
         addOpen = false;
-        const result = await postJson<{ saved?: boolean }>(urls.store, {
+        const result = await submitJson<{ saved?: boolean }>(urls.store, {
             key: payload.key,
             value: payload.value,
             comment: payload.comment,
@@ -87,8 +87,8 @@
     }
 
     async function saveDevView(data: { variables: string }): Promise<boolean> {
-        const result = await postJson<{ saved?: boolean }>(urls.devView, { variables: data.variables });
-        if (result.data?.saved) {
+        const result = await submitJson<{ saved?: boolean }>(urls.devView, { variables: data.variables });
+        if (result.body?.saved) {
             reload();
             return true;
         }
@@ -211,7 +211,7 @@
                     </div>
                 {/if}
                 <div class="p-4">
-                    <EnvVarBulkEditor production={devView} productionLabel={variablesLabel} canEdit={canUpdate} rows={20} monospace
+                    <EnvVarBulkEditor reloadProp="devView" production={devView} productionLabel={variablesLabel} canEdit={canUpdate} rows={20} monospace
                         onsubmit={saveDevView}>
                         {#snippet note()}
                             <Callout type="info" title="Note">

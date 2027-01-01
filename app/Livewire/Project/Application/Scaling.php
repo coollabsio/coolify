@@ -23,7 +23,7 @@ class Scaling extends Component
 
     public bool $isStickySessionEnabled = false;
 
-    #[Validate(['required', 'max:64', 'regex:'.Application::STICKY_SESSION_COOKIE_NAME_PATTERN], message: ['max' => 'Use at most 64 characters.', 'regex' => 'Use lowercase letters, digits, - and _, and start with a letter.'])]
+    #[Validate(['nullable', 'max:64', 'regex:'.Application::STICKY_SESSION_COOKIE_NAME_PATTERN], message: ['max' => 'Use at most 64 characters.', 'regex' => 'Use lowercase letters, digits, - and _, and start with a letter.'])]
     public string $stickySessionCookieName = '';
 
     #[Validate(['nullable', 'integer', 'min:'.Application::MIN_STICKY_SESSION_MAX_AGE, 'max:'.Application::MAX_STICKY_SESSION_MAX_AGE])]
@@ -71,6 +71,6 @@ class Scaling extends Component
 
     public function render()
     {
-        return view('livewire.project.application.scaling', SaveApplicationScaling::viewData($this->application, $this->stickySessionMaxAge));
+        return view('livewire.project.application.scaling', SaveApplicationScaling::viewData($this->application));
     }
 }

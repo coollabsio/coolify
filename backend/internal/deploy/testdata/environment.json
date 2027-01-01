@@ -1,0 +1,316 @@
+{
+    "bash": [
+        [
+            "",
+            "\"\""
+        ],
+        [
+            "plain",
+            "\"plain\""
+        ],
+        [
+            "a$B",
+            "\"a$B\""
+        ],
+        [
+            "a\\$B",
+            "\"a\\\\$B\""
+        ],
+        [
+            "${A}",
+            "\"${A}\""
+        ],
+        [
+            "${A:-b c}",
+            "\"${A:-b c}\""
+        ],
+        [
+            "${A-$B${C}}",
+            "\"${A-$B${C}}\""
+        ],
+        [
+            "${A:=x}",
+            "\"\\${A:=x}\""
+        ],
+        [
+            "${!A}",
+            "\"\\${!A}\""
+        ],
+        [
+            "${A@P}",
+            "\"\\${A@P}\""
+        ],
+        [
+            "${A:-$(id)}",
+            "\"\\${A:-\\$(id)}\""
+        ],
+        [
+            "${A:-<(id)}",
+            "\"\\${A:-<(id)}\""
+        ],
+        [
+            "${A:-a<b>c}",
+            "\"${A:-a<b>c}\""
+        ],
+        [
+            "${A:-`id`}",
+            "\"\\${A:-\\`id\\`}\""
+        ],
+        [
+            "${A:-it's}",
+            "\"\\${A:-it's}\""
+        ],
+        [
+            "${A:-",
+            "\"\\${A:-\""
+        ],
+        [
+            "$",
+            "\"\\$\""
+        ],
+        [
+            "$$",
+            "\"\\$\\$\""
+        ],
+        [
+            "$1$&$(x)",
+            "\"$1\\$&\\$(x)\""
+        ],
+        [
+            "q\"b`c\\d",
+            "\"q\\\"b\\`c\\\\d\""
+        ],
+        [
+            "${A:-{x}}",
+            "\"\\${A:-{x}}\""
+        ],
+        [
+            "${A:-l1\nl2}",
+            "\"${A:-l1\nl2}\""
+        ],
+        [
+            "${A?err}${B+y}",
+            "\"${A?err}${B+y}\""
+        ],
+        [
+            "${A:0:1}",
+            "\"\\${A:0:1}\""
+        ],
+        [
+            "${A[0]}",
+            "\"\\${A[0]}\""
+        ],
+        [
+            "${A:-\\}}",
+            "\"\\${A:-\\\\}}\""
+        ],
+        [
+            "${A:-$}",
+            "\"\\${A:-\\$}\""
+        ],
+        [
+            "${A:-${B:-c}}",
+            "\"\\${A:-${B:-c}}\""
+        ],
+        [
+            "é${É}",
+            "\"é\\${É}\""
+        ]
+    ],
+    "compose": [
+        [
+            "",
+            "\"\"",
+            "\"\""
+        ],
+        [
+            "a\"b\\c$D",
+            "\"a\\\"b\\\\c\\$D\"",
+            "\"a\\\"b\\\\c$D\""
+        ],
+        [
+            "l1\nl2",
+            "\"l1\nl2\"",
+            "\"l1\nl2\""
+        ]
+    ],
+    "shown": [
+        [
+            "",
+            "(empty)"
+        ],
+        [
+            "QS5C",
+            "A.B"
+        ],
+        [
+            "YQBiDQoJAX8=",
+            "a\\0b\\r\\n\\t\\x01\\x7F"
+        ],
+        [
+            "a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+        ],
+        [
+            "a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tr",
+            "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk..."
+        ],
+        [
+            "5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X5a2X",
+            "字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字..."
+        ],
+        [
+            "a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2trayAgeA==",
+            "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk..."
+        ]
+    ],
+    "files": [
+        [
+            "FROM a AS b\nRUN <<EOF\nfrom app import x\nEOF\nFROM \\\n # c\n\n  a\nCOPY x y",
+            [
+                {
+                    "keyword": "FROM",
+                    "start": 0,
+                    "end": 0
+                },
+                {
+                    "keyword": "RUN",
+                    "start": 1,
+                    "end": 3
+                },
+                {
+                    "keyword": "FROM",
+                    "start": 4,
+                    "end": 7
+                },
+                {
+                    "keyword": "COPY",
+                    "start": 8,
+                    "end": 8
+                }
+            ]
+        ],
+        [
+            "# escape=`\nfrom a\nRUN dir `\n  c:\\\nFROM b",
+            [
+                {
+                    "keyword": "FROM",
+                    "start": 1,
+                    "end": 1
+                },
+                {
+                    "keyword": "RUN",
+                    "start": 2,
+                    "end": 3
+                },
+                {
+                    "keyword": "FROM",
+                    "start": 4,
+                    "end": 4
+                }
+            ]
+        ],
+        [
+            "\n#x\n# escape=`\nFROM a\nRUN a <<-\"E1\" b <<'E2' <<<no <<\"bad\nFROM q\n\tE1\nFROM r\nE2\nCOPY <<x /y\nx\nfrom z\\",
+            [
+                {
+                    "keyword": "FROM",
+                    "start": 3,
+                    "end": 3
+                },
+                {
+                    "keyword": "RUN",
+                    "start": 4,
+                    "end": 8
+                },
+                {
+                    "keyword": "COPY",
+                    "start": 9,
+                    "end": 10
+                },
+                {
+                    "keyword": "FROM",
+                    "start": 11,
+                    "end": 11
+                }
+            ]
+        ],
+        [
+            "ARG a\nENV X=<<EOF\nFROM b\tas c\nRUN cat <<A<<B\nA\nFROM no\nB\nfrom yes",
+            [
+                {
+                    "keyword": "ARG",
+                    "start": 0,
+                    "end": 0
+                },
+                {
+                    "keyword": "ENV",
+                    "start": 1,
+                    "end": 1
+                },
+                {
+                    "keyword": "FROM",
+                    "start": 2,
+                    "end": 2
+                },
+                {
+                    "keyword": "RUN",
+                    "start": 3,
+                    "end": 6
+                },
+                {
+                    "keyword": "FROM",
+                    "start": 7,
+                    "end": 7
+                }
+            ]
+        ],
+        [
+            "no docker",
+            [
+                {
+                    "keyword": "NO",
+                    "start": 0,
+                    "end": 0
+                }
+            ]
+        ]
+    ],
+    "args": [
+        [
+            "A",
+            "A"
+        ],
+        [
+            "A='b'",
+            "A=b"
+        ],
+        [
+            "A='it'\\''s=1'",
+            "A=it's=1"
+        ],
+        [
+            "A='",
+            "A="
+        ],
+        [
+            "A=b'",
+            "A=b'"
+        ],
+        [
+            "A=",
+            "A="
+        ]
+    ],
+    "remote": [
+        "l1\r\nit's $x",
+        "'l1\r\nit'\\''s $x'",
+        "l1\r\nit'\\''s $x",
+        "l1\\nit's $x",
+        "l1",
+        "it's $x",
+        "l1\r\nit's $$x",
+        "plain",
+        "'plain'"
+    ]
+}

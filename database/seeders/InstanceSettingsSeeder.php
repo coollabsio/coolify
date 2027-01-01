@@ -17,6 +17,7 @@ class InstanceSettingsSeeder extends Seeder
             'id' => 0,
             'is_registration_enabled' => true,
             'is_api_enabled' => isDev(),
+            'is_nodes_enabled' => isDev(),
             'smtp_enabled' => true,
             'smtp_host' => 'coolify-mail',
             'smtp_port' => 1025,

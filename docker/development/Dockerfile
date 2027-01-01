@@ -13,6 +13,9 @@ ARG NGINX_VERSION=1.31.11-r1
 ARG AUBE_IMAGE=docker.io/peakimages/aube:2.12.1-node26-v0.2.2@sha256:2dd2c71460a384e72090db6ca8b5f9b238b4c4d1039875b2edc273e7ee551772
 # https://pecl.php.net/package/uv
 ARG PHP_UV_VERSION=0.3.1
+# Flux, the Node connection broker (decision 0021). Pin a published ghcr.io/coollabsio/flux tag with its multi-arch digest:
+# docker buildx imagetools inspect ghcr.io/coollabsio/flux:<tag> --format '{{json .Manifest.Digest}}'
+ARG FLUX_IMAGE=ghcr.io/coollabsio/flux:1.2.7@sha256:ea9c85ca5467b29b0ddff36447631c9374cbae391769718da0948ea77e30b9f3
 
 # =================================================================
 # Terminal dependencies (match the development Node.js ABI and libc)
@@ -35,12 +38,14 @@ FROM ghcr.io/coollabsio/mx:0.2.1 AS minio-client
 # =================================================================
 # Get cloudflared
 # =================================================================
+FROM ${FLUX_IMAGE} AS flux
+
 FROM ${CLOUDFLARED_IMAGE} AS cloudflared
 
 # =================================================================
-# Final Stage: Production image
+# Development image, for both runtimes
 # =================================================================
-FROM ${BASE_IMAGE}
+FROM ${BASE_IMAGE} AS development
 
 ARG USER_ID
 ARG GROUP_ID
@@ -99,7 +104,7 @@ RUN echo "@v3.25 https://dl-cdn.alpinelinux.org/alpine/v3.25/main" >> /etc/apk/r
 
 # Install PHP extensions
 # uv: Reverb uses an ext-uv event loop instead of stream_select(), which fails at 1024 open files (FD_SETSIZE)
-RUN install-php-extensions sockets uv-${PHP_UV_VERSION}
+RUN install-php-extensions gd sockets uv-${PHP_UV_VERSION}
 
 # Configure shell aliases
 RUN echo "alias ll='ls -al'" >> /etc/profile && \
@@ -141,6 +146,10 @@ RUN mkdir -p /etc/nginx/conf.d && \
 COPY --from=minio-client /usr/bin/mc /usr/bin/mc
 RUN chmod +x /usr/bin/mc
 
+# Flux (s6 service flux). To test a local build, scripts/node-e2e --build mounts its binary and sets FLUX_BINARY.
+COPY --from=flux /usr/local/bin/flux /usr/local/bin/flux
+RUN install -d -o www-data -g www-data -m 0700 /data/coolify/flux
+
 ARG BASE_IMAGE
 ARG DISTRO
 ARG COOLIFY_VERSION
@@ -172,3 +181,11 @@ LABEL org.opencontainers.image.title="Coolify Development" \
 # www-data via their service configs. Do NOT set USER www-data here — that
 # makes init-setup (composer install) fail with "vendor could not be created".
 USER root
+
+# The Go toolchain for docker/development/go/start.sh. BuildKit skips this stage without --target go.
+FROM development AS go
+COPY --from=docker.io/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa /usr/local/go /usr/local/go
+ENV PATH="/usr/local/go/bin:${PATH}"
+
+# Keep the PHP image as the default.
+FROM development

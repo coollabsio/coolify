@@ -20,7 +20,7 @@
 <script lang="ts">
     // livewire/server/proxy-configuration-history.blade.php: the saved versions of the proxy file, "Compare with
     // current" (a Monaco diff editor in a dialog), and "Restore" (Livewire restoreConfigurationVersion()).
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import Modal from '@/components/ui/Modal.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import MonacoEditor from '@/components/ui/MonacoEditor.svelte';
@@ -127,7 +127,7 @@
 </SettingsSection>
 
 {#if diff}
-    <Modal title="Compare configuration" subtitle={`Left: version ${diff.label}. Right: current configuration.`} isFullWidth bind:open={diffOpen}>
+    <Modal title="Compare configuration" subtitle={`Left: version ${diff.label}. Right: current configuration.`} isScreenWidth bind:open={diffOpen}>
         <!-- The editor is disposed when the dialog closes (closeEditor()). -->
         {#if diffOpen}
             {#key diff}

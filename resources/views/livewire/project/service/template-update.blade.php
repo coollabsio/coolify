@@ -54,7 +54,7 @@
             <x-application.settings-section title="Compose"
                 helper="Review the template's changes hunk by hunk, or edit the compose directly. Environment variables live in the compose, so their changes appear here too.">
                 <x-slot:actions>
-                    <div class="flex h-9 items-center rounded-lg border border-neutral-200 bg-white p-0.5 dark:border-white/[0.08] dark:bg-white/[0.06]"
+                    <div class="flex h-9 items-center rounded-lg bg-neutral-100 p-0.5 dark:bg-white/[0.04]"
                         role="tablist" aria-label="Compose mode">
                         <button type="button" wire:click="setMode('review')" role="tab"
                             aria-selected="{{ $mode === 'review' ? 'true' : 'false' }}" @class([

@@ -1,12 +1,11 @@
 <script lang="ts">
     // livewire/project/application/advanced.blade.php (Sections\AdvancedSection): build, deployment, Git, container,
-    // GPU, and proxy settings of an application. A listbox saves the whole form at once (instantSave); the text
+    // and GPU settings of an application. A listbox saves the whole form at once (instantSave); the text
     // fields have their own save actions, like the Livewire methods.
-    import { untrack, type Snippet } from 'svelte';
+    import { type Snippet } from 'svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
-    import Empty from '@/components/ui/Empty.svelte';
     import Input from '@/components/ui/Input.svelte';
     import Listbox, { type ListboxOption, type ListboxValue } from '@/components/ui/Listbox.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
@@ -15,6 +14,8 @@
     import Textarea from '@/components/ui/Textarea.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { sectionRequest, type SectionResource } from '../section';
+    import { formState } from '@/lib/formState.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     type AdvancedForm = {
         isForceHttpsEnabled: boolean;
@@ -34,8 +35,6 @@
         isConsistentContainerNameEnabled: boolean;
         customInternalName: string | null;
         customContainerNamePrefix: string | null;
-        isGzipEnabled: boolean;
-        isStripprefixEnabled: boolean;
         isRawComposeDeploymentEnabled: boolean;
         isConnectToDockerNetworkEnabled: boolean;
         disableBuildCache: boolean;
@@ -45,8 +44,6 @@
         maxRestartCount: number | string | null;
         stopGracePeriod: number | string | null;
         rollingUpdateDrainSeconds: number | string | null;
-        certificateResolverMode: 'server' | 'none' | 'custom';
-        certificateResolverName: string | null;
     };
     type BooleanField = { [K in keyof AdvancedForm]: AdvancedForm[K] extends boolean ? K : never }[keyof AdvancedForm];
     type Gpu = { index: number | string | null; name: string; memoryGb: number; uuid: string };
@@ -60,37 +57,23 @@
             isGitBased: boolean;
             isArchiveSource: boolean;
             isCompose: boolean;
-            labelsManagedByCoolify: boolean;
-            isTraefikProxy: boolean;
-            serverCertificateResolver: string;
             maxContainerNamePrefixLength: number;
             stopGracePeriod: { default: number; min: number; max: number };
             rollingUpdateDrain: { default: number; max: number };
             gpu: { canRefresh: boolean; canUpdateServer: boolean; servers: GpuServer[] };
             form: AdvancedForm;
-            generalUrl: string;
+            domainsUrl: string;
             url: string;
         };
     } = $props();
 
-    // svelte-ignore state_referenced_locally
-    let form = $state<AdvancedForm>({ ...sectionProps.form });
-    // svelte-ignore state_referenced_locally
-    let snapshot = $state<AdvancedForm>({ ...sectionProps.form });
+    const { form, snapshot, isDirty, isFormDirty, load } = formState(() => sectionProps.form);
     let errors = $state<Record<string, string>>({});
     let busy = $state<string | null>(null);
 
-    $effect.pre(() => {
-        const next = sectionProps.form;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-        });
-    });
+    onPropReload('sectionProps', () => load());
 
     const canUpdate = $derived(sectionProps.canUpdate);
-    const isDirty = (field: keyof AdvancedForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
-    const gpuDirty = $derived((['gpuDriver', 'gpuCount', 'gpuDeviceIds', 'gpuOptions'] as const).some(isDirty));
 
     /** Runs a Livewire method of Advanced with the current form (the component state that Livewire sends). */
     async function run(action: string, { layout = true, fields = form }: { layout?: boolean; fields?: Partial<AdvancedForm> } = {}): Promise<void> {
@@ -102,24 +85,9 @@
 
     const instantSave = (): Promise<void> => run('instantSave');
 
-    function saveCertificateResolverMode(): Promise<void> | void {
-        // A custom resolver waits for its name before it saves.
-        if (form.certificateResolverMode === 'custom' && !form.certificateResolverName?.trim()) {
-            delete errors.certificateResolverName;
-            return;
-        }
-        return run('saveCertificateResolver', { fields: { certificateResolverMode: form.certificateResolverMode, certificateResolverName: form.certificateResolverName } });
-    }
-
     const bool = (yes: string, no: string, yesFirst = true): ListboxOption[] => yesFirst
         ? [{ value: 'true', label: yes }, { value: 'false', label: no }]
         : [{ value: 'false', label: no }, { value: 'true', label: yes }];
-
-    const resolverOptions = $derived<ListboxOption[]>([
-        { value: 'server', label: `Server setting (${sectionProps.serverCertificateResolver})` },
-        { value: 'none', label: 'None (use your own certificates)' },
-        { value: 'custom', label: 'Custom resolver' },
-    ]);
 </script>
 
 {#snippet rawComposeHelper()}
@@ -303,7 +271,7 @@
                     {#if snapshot.isGpuEnabled}
                         <form id="gpu-settings-form" onsubmit={(event) => { event.preventDefault(); run('submit'); }}
                             class="mt-5 flex w-full flex-col gap-4 border-t border-neutral-200 pt-5 dark:border-white/[0.07]">
-                            <UnsavedBar dirty={gpuDirty} saving={busy === 'submit'} onsave={() => run('submit')} />
+                            <UnsavedBar dirty={isFormDirty(['gpuDriver', 'gpuCount', 'gpuDeviceIds', 'gpuOptions'])} saving={busy === 'submit'} onsave={() => run('submit')} />
                             <div class="grid gap-4 sm:grid-cols-2">
                                 <Input label="GPU driver" id="gpuDriver" disabled={!canUpdate} bind:value={form.gpuDriver} dirty={isDirty('gpuDriver')} />
                                 <Input label="GPU count" placeholder="Empty means use all GPUs" helper="A number, or all." id="gpuCount"
@@ -324,37 +292,9 @@
             {/if}
         </SettingsSection>
 
-        <SettingsSection id="advanced-proxy-section" title="Proxy" helper="How the proxy serves traffic for this application.">
-            {#if sectionProps.labelsManagedByCoolify}
-                <div class="grid w-full gap-4 sm:grid-cols-2">
-                    {@render toggle('isGzipEnabled', 'Gzip compression', bool('Enabled', 'Disabled'),
-                        'Some services compress data by default. In that case you do not need this.')}
-                    {@render toggle('isStripprefixEnabled', 'Path prefixes', bool('Strip prefixes', 'Keep paths as-is'),
-                        'Strip Prefix removes prefixes from paths, like /api/ to /.')}
-                    {#if sectionProps.isTraefikProxy}
-                        <Listbox id="certificateResolverMode" label="Certificate resolver" options={resolverOptions} disabled={!canUpdate}
-                            bind:value={() => form.certificateResolverMode, (value: ListboxValue) => (form.certificateResolverMode = value as AdvancedForm['certificateResolverMode'])}
-                            onchange={saveCertificateResolverMode}>
-                            {#snippet helper()}
-                                Traefik certificate resolver for this application's HTTPS routes. Choose <span class="font-bold">None</span> for domains that use certificates from Traefik's dynamic configuration (for example Cloudflare Origin CA certificates). Redeploy the application to apply the change.
-                            {/snippet}
-                        </Listbox>
-                        {#if form.certificateResolverMode === 'custom'}
-                            <form onsubmit={(event) => { event.preventDefault(); saveCertificateResolverMode(); }} class="w-full">
-                                <UnsavedBar dirty={isDirty('certificateResolverName')} saving={busy === 'saveCertificateResolver'} onsave={() => run('saveCertificateResolver', { fields: { certificateResolverMode: form.certificateResolverMode, certificateResolverName: form.certificateResolverName } })} />
-                                <Input id="certificateResolverName" label="Resolver name" placeholder="cloudflare" required disabled={!canUpdate}
-                                    helper="Name of a certificate resolver defined in your Traefik configuration. Letters, numbers, hyphens, and underscores only."
-                                    bind:value={form.certificateResolverName} dirty={isDirty('certificateResolverName')} error={errors.certificateResolverName} />
-                            </form>
-                        {/if}
-                    {/if}
-                </div>
-            {:else}
-                <Empty size="sm" title="Proxy behavior is managed through labels" iconName="globe"
-                    description="Container labels are managed manually for this application. Switch label management back to Coolify to configure the proxy here.">
-                    <AppLink class="button" href={sectionProps.generalUrl}>Go to Container labels</AppLink>
-                </Empty>
-            {/if}
-        </SettingsSection>
+        <Callout type="info" title="Ingress options">
+            Basic auth, the IP allowlist, compression, path prefixes, and the certificate resolver are now in Ingress options on the Domains page.
+            <AppLink class="mt-2 block font-medium underline" href="{sectionProps.domainsUrl}#application-ingress-options">Go to Ingress options</AppLink>
+        </Callout>
     </div>
 </div>

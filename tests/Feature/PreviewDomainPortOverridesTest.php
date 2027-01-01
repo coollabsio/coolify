@@ -942,6 +942,7 @@ it('prevents members from opening editable preview domain settings', function ()
     $preview = createPreviewForPortTests($this->application, 144, ['fqdn' => 'https://preview.example.com']);
     $this->team->members()->updateExistingPivot($this->user->id, ['role' => 'member']);
     $this->actingAs($this->user->fresh());
+    app()->forgetScopedInstances(); // The role change is seen from the next request.
 
     Livewire::test(PreviewDomains::class, ['preview' => $preview])
         ->assertSuccessful()
@@ -965,6 +966,7 @@ it('rechecks preview view permission before polling domains', function () {
     $component = Livewire::test(PreviewDomains::class, ['preview' => $preview]);
     $this->team->members()->detach($this->user->id);
     $this->actingAs($this->user->fresh());
+    app()->forgetScopedInstances(); // The removal is seen from the next request.
 
     $component->call('pollDnsChecks')->assertForbidden();
 });

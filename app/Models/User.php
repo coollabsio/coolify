@@ -50,6 +50,8 @@ class User extends Authenticatable implements PasskeyUser, SendsEmail
 {
     use DeletesUserSessions, HasApiTokens, HasFactory, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable;
 
+    private ?bool $hasSsoIdentityCache = null;
+
     protected $fillable = [
         'name',
         'email',
@@ -263,6 +265,14 @@ class User extends Authenticatable implements PasskeyUser, SendsEmail
         return ! $this->hasVerifiedEmail()
             && $this->force_password_reset === true
             && ! $this->belongsToNonPersonalTeam();
+    }
+
+    /**
+     * Whether the user accepts an invitation only with the token of its link, until the ownership of the email address is proven.
+     */
+    public function needsInvitationLink(): bool
+    {
+        return $this->created_by_invitation || ! $this->hasVerifiedEmail();
     }
 
     /**
@@ -661,9 +671,13 @@ class User extends Authenticatable implements PasskeyUser, SendsEmail
         return $this->hasMany(OauthIdentity::class);
     }
 
+    /**
+     * Pages render one confirmation modal per row, and each modal asks this. Remember the
+     * answer for this model instance so a list does not query once per modal.
+     */
     public function hasSsoIdentity(): bool
     {
-        return $this->oauthIdentities()->exists();
+        return $this->hasSsoIdentityCache ??= $this->oauthIdentities()->exists();
     }
 
     /**

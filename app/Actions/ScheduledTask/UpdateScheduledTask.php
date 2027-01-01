@@ -3,6 +3,7 @@
 namespace App\Actions\ScheduledTask;
 
 use App\Models\Application;
+use App\Models\NodeWorkload;
 use App\Models\ScheduledTask;
 use App\Models\Service;
 use Lorisleiva\Actions\Concerns\AsAction;
@@ -20,7 +21,7 @@ class UpdateScheduledTask
      * @param  array{enabled?: bool, name?: string, command?: string, frequency?: string, container?: ?string, timeout?: int, use_shell?: bool}  $attributes
      * @return array<int, string> Names of the task fields the save changed.
      */
-    public function handle(Application|Service $resource, ScheduledTask $task, array $attributes): array
+    public function handle(Application|Service|NodeWorkload $resource, ScheduledTask $task, array $attributes): array
     {
         foreach ($attributes as $field => $value) {
             $task->{$field} = $value;
@@ -41,7 +42,7 @@ class UpdateScheduledTask
     /**
      * @return array{team_id: int|null, scheduled_task_uuid: string, scheduled_task_name: string, resource_type: string, resource_uuid: string, resource_name: string}
      */
-    public static function auditContext(Application|Service $resource, ScheduledTask $task): array
+    public static function auditContext(Application|Service|NodeWorkload $resource, ScheduledTask $task): array
     {
         return [
             'team_id' => $resource->team()?->id,

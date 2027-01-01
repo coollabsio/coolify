@@ -2,6 +2,7 @@
 
 namespace App\Actions\Terminal;
 
+use App\Models\Node;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\TerminalSessionService;
@@ -18,7 +19,8 @@ use Throwable;
  *
  * The user needs the canAccessTerminal gate and `view` on a server of the session team. The server needs terminal
  * access enabled, must not be force-disabled or transferred away, and a container must be running, with a shell in
- * shell mode.
+ * shell mode. The target type 'node' is a Node of a cluster (Livewire only): it must be reachable and usable, and a
+ * container must belong to a cluster application that the user can update (TerminalSessionService::clusterWorkload()).
  */
 class IssueTerminalSession
 {
@@ -36,7 +38,7 @@ class IssueTerminalSession
      * } `target` is true once the target passed the access checks (the mode switch reconnects to it). `mode`,
      *   `hasShell`, and `attachAvailable` are null when the checks did not get that far.
      */
-    public static function run(?User $user, bool $isContainer, mixed $identifier, mixed $serverUuid, ?string $requestedMode, string $ip, ?string $userAgent): array
+    public static function run(?User $user, bool $isContainer, mixed $identifier, mixed $serverUuid, ?string $requestedMode, string $ip, ?string $userAgent, string $targetType = 'server'): array
     {
         $result = ['token' => null, 'error' => null, 'target' => false, 'mode' => null, 'hasShell' => null, 'attachAvailable' => null];
         $fail = fn (string $message, array $state = []): array => [...$result, ...$state, 'error' => $message];
@@ -45,18 +47,35 @@ class IssueTerminalSession
             return $fail(self::NOT_ALLOWED_MESSAGE);
         }
 
-        $server = is_string($serverUuid) ? Server::ownedByCurrentTeam()->whereUuid($serverUuid)->first() : null;
-        if (Gate::forUser($user)->denies('canAccessTerminal') || ! $server instanceof Server || Gate::forUser($user)->denies('view', $server)) {
+        $server = match (true) {
+            ! is_string($serverUuid) => null,
+            $targetType === 'server' => Server::ownedByCurrentTeam()->whereUuid($serverUuid)->first(),
+            $targetType === 'node' && nodesEnabled() => Node::query()->where('team_id', currentTeam()->id)->where('uuid', $serverUuid)->first(),
+            default => null,
+        };
+        if (Gate::forUser($user)->denies('canAccessTerminal') || $server === null || Gate::forUser($user)->denies('view', $server)) {
             return $fail(self::NOT_ALLOWED_MESSAGE);
         }
 
-        if (! $server->isTerminalEnabled() || $server->isForceDisabled() || $server->isTransferredAway()) {
+        if ($server instanceof Node && (! $server->is_reachable || ! $server->is_usable)) {
+            return $fail('Terminal access is unavailable while this server is not ready.');
+        }
+        if ($server instanceof Server && (! $server->isTerminalEnabled() || $server->isForceDisabled() || $server->isTransferredAway())) {
             return $fail('Terminal access is disabled on this server.');
         }
 
         $result['target'] = true;
 
-        if ($isContainer) {
+        if ($isContainer && $server instanceof Node) {
+            // A cluster application container: Sentinel opens the shell through Flux (decision 0018).
+            try {
+                app(TerminalSessionService::class)->clusterWorkload($user, $server, (string) $identifier);
+            } catch (HttpExceptionInterface) {
+                return $fail(self::NOT_ALLOWED_MESSAGE);
+            }
+            $mode = 'shell';
+            $state = ['hasShell' => true, 'attachAvailable' => false, 'mode' => $mode];
+        } elseif ($isContainer) {
             // Validate container identifier format (alphanumeric, dashes, and underscores only)
             if (! is_string($identifier) || ! ValidationPatterns::isValidContainerName($identifier)) {
                 return $fail('The container name is not valid.');

@@ -1,12 +1,14 @@
 <?php
 
 use App\Models\EnvironmentVariable;
+use App\Models\InstanceSettings;
 use App\Models\Server;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Once;
 use Livewire\Features\SupportTesting\Testable;
 use Tests\TestCase;
@@ -21,7 +23,11 @@ use Tests\TestCase;
 | need to change it using the "uses()" function to bind a different classes or traits.
 |
 */
-uses(TestCase::class)->in('Feature', 'v4/Feature', 'v4/Browser');
+// Host-side runs share storage/ with the dev container. Never write test SSH keys into the real key
+// directory, because root-owned files there make it unwritable for php-fpm.
+uses(TestCase::class)
+    ->beforeEach(fn () => Storage::fake('ssh-keys'))
+    ->in('Feature', 'v4/Feature', 'v4/Browser', 'v5/Browser');
 
 /*
 |--------------------------------------------------------------------------
@@ -36,6 +42,7 @@ require_once __DIR__.'/Support/BrowserTestHelpers.php';
 require_once __DIR__.'/Support/ManagedDnsTestHelpers.php';
 require_once __DIR__.'/Support/StripeTestHelpers.php';
 require_once __DIR__.'/Support/RemoteProcessTestHelpers.php';
+require_once __DIR__.'/Support/ImageRegistryTestHelpers.php';
 require_once __DIR__.'/Support/ProjectConfigTestHelpers.php';
 
 /**
@@ -168,6 +175,30 @@ function loginAndSkipBoarding(string $email = 'test@example.com', string $passwo
 // {
 //     // ..
 // }
+
+/**
+ * Turns the Nodes instance setting (Settings > Advanced) on or off. Creates the settings row when a test has none.
+ */
+function setNodesEnabled(bool $enabled): void
+{
+    $settings = InstanceSettings::query()->find(0) ?? (new InstanceSettings)->forceFill(['id' => 0]);
+    $settings->forceFill(['is_nodes_enabled' => $enabled])->save();
+    Once::flush();
+}
+
+/**
+ * The `domains` and `domain_routes` attributes of a cluster workload that serves each host on one container port.
+ *
+ * @param  list<string>  $hosts
+ * @return array{domains: list<string>, domain_routes: list<array{scheme: string, host: string, port: int, path: string, noindex: bool}>}
+ */
+function nodeDomainAttributes(array $hosts, int $port, string $scheme = 'https'): array
+{
+    return [
+        'domains' => $hosts,
+        'domain_routes' => array_map(fn (string $host): array => ['scheme' => $scheme, 'host' => $host, 'port' => $port, 'path' => '', 'noindex' => false], $hosts),
+    ];
+}
 
 /**
  * The variables that StartSentinel writes to sentinel.env, decoded from its remote script.

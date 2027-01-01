@@ -10,6 +10,7 @@ class BitbucketWebhookContext
      * @param  mixed  $sourceRepository  Raw id of the pull request source repository, for the fork check.
      * @param  mixed  $targetRepository  Raw id of the pull request target repository, for the fork check.
      * @param  mixed  $webhookRepository  Raw id of the repository that sent the webhook, for the fork check.
+     * @param  ?string  $sourceBranch  The source branch of a pull request, which a cluster preview builds (Bitbucket has no pull request ref).
      */
     public function __construct(
         public readonly string $rawEvent,
@@ -24,6 +25,7 @@ class BitbucketWebhookContext
         public readonly mixed $sourceRepository = null,
         public readonly mixed $targetRepository = null,
         public readonly mixed $webhookRepository = null,
+        public readonly ?string $sourceBranch = null,
     ) {}
 
     /**

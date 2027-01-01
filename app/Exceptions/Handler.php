@@ -142,6 +142,8 @@ class Handler extends ExceptionHandler
             'status' => $status,
             'message' => $status === 500 && $message !== null ? Purify::clean($message) : $message,
             'contactUrl' => config('constants.urls.contact'),
+            'previousUrl' => url()->previous(),
+            'dashboardUrl' => route('dashboard'),
         ])->toResponse($request)->setStatusCode($status);
     }
 }

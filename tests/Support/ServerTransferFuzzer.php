@@ -60,7 +60,8 @@ final class ServerTransferFuzzer
 
         $allowed = [];
         foreach (DB::select("select pg_get_constraintdef(oid) as definition from pg_constraint where contype = 'c' and conrelid = ?::regclass", [$table]) as $constraint) {
-            if (preg_match('/\(\((\w+)\)::text = ANY \(\(ARRAY\[(.+)\]\)/', $constraint->definition, $match)
+            // A restored dump has the casts inside the array: ANY (ARRAY[('www'::character varying)::text]).
+            if (preg_match('/\(\((\w+)\)::text = ANY \(\(?ARRAY\[(.+)\]/', $constraint->definition, $match)
                 && preg_match_all("/'((?:[^']|'')*)'::/", $match[2], $values)) {
                 $allowed[$match[1]] = $values[1];
             }

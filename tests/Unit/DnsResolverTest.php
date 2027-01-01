@@ -81,3 +81,30 @@ it('stops safely when the answer count exceeds the available bytes', function ()
     expect($records)->toHaveCount(1)
         ->and($records[0]->getData())->toBe('192.0.2.9');
 });
+
+it('parses the names of NS records, also with compression pointers', function () {
+    // Answer 1 at offset 12: name example.com, RDATA kim.ns.cloudflare.com in full.
+    // Answer 2: name is a pointer to offset 12, RDATA "walt" + a pointer to "ns.cloudflare.com" of answer 1.
+    $header = pack('nnnnnn', 0x1234, 0x8180, 0, 2, 0, 0);
+    $owner = "\x07example\x03com\x00";
+    $first = "\x03kim\x02ns\x0Acloudflare\x03com\x00";
+    $answerA = $owner.pack('nnNn', 2, 1, 300, strlen($first)).$first;
+    $nsOffset = 12 + strlen($owner) + 10 + 4; // "ns" label of the first RDATA
+    $second = "\x04walt".pack('n', 0xC000 | $nsOffset);
+    $answerB = "\xC0\x0C".pack('nnNn', 2, 1, 300, strlen($second)).$second;
+
+    $records = DnsResolver::parseAnswers($header.$answerA.$answerB, DnsResolver::TYPE_NS);
+
+    expect(array_map(fn (DnsRecord $record): string => $record->getData(), $records))
+        ->toBe(['kim.ns.cloudflare.com', 'walt.ns.cloudflare.com']);
+});
+
+it('drops an NS name whose compression pointer does not point backwards', function (string $rdata) {
+    $raw = dnsResponse("\x07example\x03com\x00", 2, $rdata);
+
+    expect(DnsResolver::parseAnswers($raw, DnsResolver::TYPE_NS))->toBe([]);
+})->with([
+    'pointer to itself' => ["\xC0\x23"], // RDATA starts at offset 35
+    'pointer forwards' => ["\x02ns\xC0\x40"],
+    'label longer than the RDATA' => ["\x10ns\x00"],
+]);

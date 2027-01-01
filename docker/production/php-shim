@@ -1,0 +1,26 @@
+#!/bin/sh
+# The image without PHP installs this file as "php", so "docker exec coolify php artisan <command>" still works.
+case "${1:-}" in
+    artisan | ./artisan | /var/www/html/artisan) shift ;;
+    -v | --version)
+        echo 'Coolify runs without PHP. "php artisan <command>" runs "coolify <command>".'
+        exit 0
+        ;;
+    *)
+        echo 'Coolify runs without PHP. Only "php artisan <command>" works here, and it runs "coolify <command>". "coolify list" shows the commands.' >&2
+        exit 127
+        ;;
+esac
+# Artisan also takes its general options before the name.
+general=
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -V | --version | -h | --help) break ;;
+        -*) general="$general $1" ;;
+        *) break ;;
+    esac
+    shift
+done
+[ $# -gt 0 ] || exec coolify list
+# shellcheck disable=SC2086
+exec coolify "$@" $general

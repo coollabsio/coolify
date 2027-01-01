@@ -15,12 +15,10 @@
     import TaskExecutions from './TaskExecutions.svelte';
     import { taskUrl, type ScheduledTasksProps, type Task } from './types';
 
-    let { task, sectionProps, onclose, fromUrl = false }: {
+    let { task, sectionProps, onclose }: {
         task: Task;
         sectionProps: ScheduledTasksProps;
         onclose: () => void;
-        /** The dialog opened with ?task_uuid= on page load: like x-trap alone, the first tabbable element gets the focus. */
-        fromUrl?: boolean;
     } = $props();
 
     type Fields = { name: string; command: string; frequency: string; container: string; timeout: string | number; useShell: boolean };
@@ -83,7 +81,8 @@
     }
 </script>
 
-<ModalInput title="Edit scheduled task" subtitle={task.name} bind:open isLarge fixedHeight {onclose} focusFirstField={!fromUrl}>
+<!-- Livewire renders this dialog already open, so only x-trap sets the focus: on the first tabbable element. -->
+<ModalInput title="Edit scheduled task" subtitle={task.name} bind:open isLarge fixedHeight {onclose} focusFirstField={false}>
     {#snippet content()}<span></span>{/snippet}
 
     <div class="flex min-w-0 flex-col gap-6">
@@ -131,8 +130,10 @@
                     <Input disabled={!canUpdate} type="number" placeholder="300" id="timeout"
                         helper="Maximum execution time from 60 to 36,000 seconds." label="Timeout (seconds)" required
                         bind:value={form.timeout} error={errors.timeout} />
-                    <Input disabled={!canUpdate} placeholder="php" helper="Leave empty when the resource only has one container." id="container"
-                        label={sectionProps.type === 'service' ? 'Service' : 'Container'} bind:value={form.container} error={errors.container} />
+                    {#if sectionProps.type !== 'cluster-application'}
+                        <Input disabled={!canUpdate} placeholder="php" helper="Leave empty when the resource only has one container." id="container"
+                            label={sectionProps.type === 'service' ? 'Service' : 'Container'} bind:value={form.container} error={errors.container} />
+                    {/if}
                 </div>
                 <div class="mt-4">
                     <Input disabled={!canUpdate} placeholder="php artisan schedule:run" id="command" label="Command" required

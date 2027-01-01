@@ -396,7 +396,7 @@ class PreviewDeploymentsSection extends Controller implements ResourceSection, S
         try {
             StopApplicationPreviewDeployment::run($application, $request->integer('pullRequestId'));
         } catch (\Throwable $e) {
-            return $this->confirmationToast('error', $this->errorMessage($e));
+            return $this->confirmationToast('error', e($this->errorMessage($e)));
         }
 
         return $this->confirmationToast('success', 'Preview Deployment stopped.');

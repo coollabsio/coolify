@@ -7,6 +7,7 @@ use App\Actions\EnvironmentVariable\LockEnvironmentVariable;
 use App\Events\ApplicationConfigurationChanged;
 use App\Models\Application;
 use App\Models\EnvironmentVariable as ModelsEnvironmentVariable;
+use App\Models\NodeWorkload;
 use App\Models\Service;
 use App\Models\SharedEnvironmentVariable;
 use App\Services\SharedVariableCanvas;
@@ -88,6 +89,16 @@ class Show extends Component
 
     public bool $is_buildtime = true;
 
+    /** A cluster application reads the value from /run/secrets/<key> instead of its environment. */
+    public bool $is_file_secret = false;
+
+    /** The owner and the mode of the secret file (decision 0008 amendment). Empty keeps root and 0444. */
+    public ?string $secret_file_uid = null;
+
+    public ?string $secret_file_gid = null;
+
+    public ?string $secret_file_mode = null;
+
     public bool $is_required = false;
 
     public bool $is_really_required = false;
@@ -151,6 +162,10 @@ class Show extends Component
             'is_shown_once' => 'required|boolean',
             'is_runtime' => 'required|boolean',
             'is_buildtime' => 'required|boolean',
+            'is_file_secret' => 'required|boolean',
+            'secret_file_uid' => 'nullable|integer|between:0,2147483647',
+            'secret_file_gid' => 'nullable|integer|between:0,2147483647',
+            'secret_file_mode' => ['nullable', 'regex:/^0?[0-7]{3}$/'],
             'real_value' => 'nullable',
             'newLockedValue' => 'nullable|string',
             'is_required' => 'required|boolean',
@@ -166,9 +181,22 @@ class Show extends Component
     {
         return [
             ...ValidationPatterns::environmentVariableKeyMessages('key'),
+            'secret_file_uid.*' => 'The owner UID must be a number from 0 to 2147483647.',
+            'secret_file_gid.*' => 'The group GID must be a number from 0 to 2147483647.',
+            'secret_file_mode.regex' => 'The mode must be 3 or 4 octal digits, for example 0400.',
             'compose_services.*.in' => 'The container ":input" is not in the Compose file.',
             'compose_services.required_if' => 'Select at least one container, or select All containers.',
         ];
+    }
+
+    /**
+     * A live field is already on the server, so `wire:dirty` sees no change. Keeps "Update variable" enabled for it.
+     */
+    public function hasUnsavedLiveFields(): bool
+    {
+        return $this->is_multiline !== (bool) $this->env->is_multiline
+            || $this->is_file_secret !== (bool) ($this->env->getAttributes()['is_file_secret'] ?? false)
+            || ($this->composeServiceNames !== [] && $this->allContainers !== blank($this->env->compose_services));
     }
 
     /**
@@ -313,6 +341,13 @@ class Show extends Component
                 $this->env->is_runtime = $this->is_runtime;
                 $this->env->is_buildtime = $this->is_buildtime;
                 $this->env->is_shared = $this->is_shared;
+                // Only cluster applications can deliver a variable as a file.
+                if ($this->env->resourceable_type === NodeWorkload::class) {
+                    $this->env->is_file_secret = $this->is_file_secret;
+                    $this->env->secret_file_uid = filled($this->secret_file_uid) ? (int) $this->secret_file_uid : null;
+                    $this->env->secret_file_gid = filled($this->secret_file_gid) ? (int) $this->secret_file_gid : null;
+                    $this->env->secret_file_mode = filled($this->secret_file_mode) ? $this->secret_file_mode : null;
+                }
                 if ($this->composeServiceNames !== []) {
                     $this->env->compose_services = $this->allContainers ? null : $this->compose_services;
                 }
@@ -343,6 +378,10 @@ class Show extends Component
             $this->is_runtime = (bool) ($this->env->is_runtime ?? true);
             $this->is_buildtime = (bool) ($this->env->is_buildtime ?? true);
             $this->is_required = (bool) ($this->env->is_required ?? false);
+            $this->is_file_secret = (bool) ($this->env->getAttributes()['is_file_secret'] ?? false);
+            $this->secret_file_uid = $this->env->secret_file_uid === null ? null : (string) $this->env->secret_file_uid;
+            $this->secret_file_gid = $this->env->secret_file_gid === null ? null : (string) $this->env->secret_file_gid;
+            $this->secret_file_mode = $this->env->secret_file_mode;
             $this->compose_services = $this->env instanceof ModelsEnvironmentVariable ? ($this->env->compose_services ?? []) : [];
             $this->allContainers = $this->compose_services === [];
             // Use the stored column, not the value-based accessor (that decrypts).

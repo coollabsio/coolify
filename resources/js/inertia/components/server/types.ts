@@ -46,6 +46,8 @@ export type ServerLayoutData = {
     status: ServerLayoutStatus;
     canManageProxy: boolean;
     showProxyActions: boolean;
+    /** Domains that the proxy of this server forwards to a cluster. */
+    forwardedHosts: string[];
     starred: boolean;
     urls: {
         show: string;

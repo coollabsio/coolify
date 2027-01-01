@@ -1,43 +1,19 @@
-<script lang="ts">
-    // livewire/project/shared/environment-variable/all.blade.php (Livewire All with Show, ShowHardcoded, Add) and
-    // livewire/project/shared/secret-manager-links.blade.php: Sections\EnvironmentVariablesSection.
-    // The table state lives in the query string (env_*), so a reload of sectionProps after a mutation keeps it.
-    import { router } from '@inertiajs/svelte';
-    import { tick } from 'svelte';
-    import EnvVarAddForm from '@/components/env-vars/EnvVarAddForm.svelte';
-    import EnvVarBulkEditor from '@/components/env-vars/EnvVarBulkEditor.svelte';
-    import EnvVarHardcodedRow from '@/components/env-vars/EnvVarHardcodedRow.svelte';
-    import EnvVarRow from '@/components/env-vars/EnvVarRow.svelte';
-    import SecretManagerLinks, { type SecretManagerProps } from '@/components/env-vars/SecretManagerLinks.svelte';
-    import { postJson } from '@/components/env-vars/api';
-    import type { EnvVarAddPayload, EnvVarAutocomplete, EnvVarHardcodedRowData, EnvVarRowData, ProblematicVariables } from '@/components/env-vars/types';
-    import Button from '@/components/ui/Button.svelte';
-    import Checkbox from '@/components/ui/Checkbox.svelte';
-    import Empty from '@/components/ui/Empty.svelte';
-    import Listbox, { type ListboxValue } from '@/components/ui/Listbox.svelte';
-    import ModalInput from '@/components/ui/ModalInput.svelte';
-    import PageSizeSelect from '@/components/ui/PageSizeSelect.svelte';
-    import Reicon from '@/components/ui/Reicon.svelte';
-    import SettingsSection from '@/components/ui/SettingsSection.svelte';
-    import TablePagination from '@/components/ui/TablePagination.svelte';
-    import TableCheckbox from '@/components/ui/table/Checkbox.svelte';
-    import TableDropdown from '@/components/ui/table/Dropdown.svelte';
-    import TableFilter from '@/components/ui/table/Filter.svelte';
-    import TableLoading from '@/components/ui/table/Loading.svelte';
-    import TableSearch from '@/components/ui/table/Search.svelte';
-    import TableSort from '@/components/ui/table/Sort.svelte';
-    import TableSortHeader from '@/components/ui/table/SortHeader.svelte';
-    import TableToolbar from '@/components/ui/table/Toolbar.svelte';
-    import { configurationChangedReload, type SectionResource } from '../section';
+<script lang="ts" module>
+    import type { SecretManagerProps } from '@/components/env-vars/SecretManagerLinks.svelte';
+    import type { EnvVarAutocomplete, EnvVarHardcodedRowData, EnvVarRowData, ProblematicVariables } from '@/components/env-vars/types';
 
     type Row =
         | { kind: 'managed'; scope: 'production' | 'preview'; env: EnvVarRowData }
         | { kind: 'hardcoded'; scope: 'production' | 'preview'; env: EnvVarHardcodedRowData };
 
-    type Props = {
+    export type EnvironmentVariablesProps = {
         canManage: boolean;
         canUpdate: boolean;
         isApplication: boolean;
+        /** A cluster application or database (ClusterEnvironmentVariablesSection). */
+        isClusterWorkload: boolean;
+        /** The prefix of the query parameters with the table state: `env_`, or one for each service of a stack. */
+        queryPrefix: string;
         isDockerCompose: boolean;
         showPreview: boolean;
         /** Add::$canLeavePreviewValueEmpty: the "Preview value" field of the add form. */
@@ -68,11 +44,46 @@
         };
         autocomplete: EnvVarAutocomplete;
         problematicVariables: ProblematicVariables;
-        secretManager: SecretManagerProps;
+        secretManager: SecretManagerProps | null;
         urls: { settings: string; add: string; bulk: string; availability: string };
     };
+</script>
 
-    let { sectionProps }: { resource: SectionResource; sectionProps: Props } = $props();
+<script lang="ts">
+    // livewire/project/shared/environment-variable/all.blade.php (Livewire All with Show, ShowHardcoded, Add) and
+    // livewire/project/shared/secret-manager-links.blade.php: Sections\EnvironmentVariablesSection.
+    // The table state lives in the query string (env_*), so a reload of sectionProps after a mutation keeps it.
+    import { router } from '@inertiajs/svelte';
+    import { tick } from 'svelte';
+    import EnvVarAddForm from '@/components/env-vars/EnvVarAddForm.svelte';
+    import EnvVarBulkEditor from '@/components/env-vars/EnvVarBulkEditor.svelte';
+    import EnvVarHardcodedRow from '@/components/env-vars/EnvVarHardcodedRow.svelte';
+    import EnvVarRow from '@/components/env-vars/EnvVarRow.svelte';
+    import SecretManagerLinks from '@/components/env-vars/SecretManagerLinks.svelte';
+    import { submitJson } from '@/lib/http';
+    import type { EnvVarAddPayload } from '@/components/env-vars/types';
+    import Button from '@/components/ui/Button.svelte';
+    import Checkbox from '@/components/ui/Checkbox.svelte';
+    import Empty from '@/components/ui/Empty.svelte';
+    import Listbox, { type ListboxValue } from '@/components/ui/Listbox.svelte';
+    import ModalInput from '@/components/ui/ModalInput.svelte';
+    import PageSizeSelect from '@/components/ui/PageSizeSelect.svelte';
+    import Reicon from '@/components/ui/Reicon.svelte';
+    import SettingsSection from '@/components/ui/SettingsSection.svelte';
+    import TablePagination from '@/components/ui/TablePagination.svelte';
+    import TableCheckbox from '@/components/ui/table/Checkbox.svelte';
+    import CheckMark from '@/components/ui/table/CheckMark.svelte';
+    import TableDropdown from '@/components/ui/table/Dropdown.svelte';
+    import TableFilter from '@/components/ui/table/Filter.svelte';
+    import TableLoading from '@/components/ui/table/Loading.svelte';
+    import TableSearch from '@/components/ui/table/Search.svelte';
+    import TableSort from '@/components/ui/table/Sort.svelte';
+    import TableSortHeader from '@/components/ui/table/SortHeader.svelte';
+    import TableToolbar from '@/components/ui/table/Toolbar.svelte';
+    import { configurationChangedReload, type SectionResource } from '../section';
+    import { onPropReload } from '@/lib/propReload';
+
+    let { sectionProps }: { resource?: SectionResource; sectionProps: EnvironmentVariablesProps } = $props();
 
     const table = $derived(sectionProps.table);
     const groupByScope = $derived(sectionProps.showPreview);
@@ -90,18 +101,14 @@
     let searchText = $state(sectionProps.table.search);
     let loading = $state<string | null>(null);
     let addOpen = $state(false);
-    let sortBy = $state('default');
-    $effect.pre(() => {
-        sortBy = table.tableSort;
-    });
+    // svelte-ignore state_referenced_locally
+    let sortBy = $state(sectionProps.table.tableSort);
+    onPropReload('sectionProps', () => (sortBy = sectionProps.table.tableSort));
     let switching = $state(false);
     // All: the Alpine `selectedIds` of the "Mass update" (rows of the current page). A reload of the rows clears it
     // (All::clearEnvironmentVariableCaches() dispatches the selection reset).
     let selectedIds = $state<number[]>([]);
-    $effect.pre(() => {
-        void table.rows;
-        selectedIds = [];
-    });
+    onPropReload('sectionProps', () => (selectedIds = []));
     const canBulkEdit = $derived(sectionProps.canManage);
     const pageIds = $derived(table.rows.flatMap((row) => (
         row.kind === 'managed' && row.env.canUpdate && !row.env.isMagic && !row.env.isRedisCredential ? [row.env.id] : []
@@ -137,20 +144,21 @@
     /** Loads the section with a new table state (a Livewire property change): the state goes into the query string. */
     function visit(changes: Query, target: string, only: string[] = ['sectionProps']): Promise<void> {
         const next = { ...currentQuery(), ...changes };
+        const prefix = sectionProps.queryPrefix;
         const params = new URLSearchParams(window.location.search);
         for (const key of [...params.keys()]) {
-            if (key.startsWith('env_')) {
+            if (key.startsWith(prefix)) {
                 params.delete(key);
             }
         }
-        if (next.env_search) params.set('env_search', next.env_search);
-        for (const filter of next.env_filters ?? []) params.append('env_filters[]', filter);
-        for (const service of next.env_services ?? []) params.append('env_services[]', service);
-        if (next.env_scope && next.env_scope !== 'all') params.set('env_scope', next.env_scope);
-        if (next.env_sort && next.env_sort !== 'default') params.set('env_sort', next.env_sort);
-        if (next.env_page && next.env_page > 1) params.set('env_page', String(next.env_page));
-        if (next.env_per_page && next.env_per_page !== 10) params.set('env_per_page', String(next.env_per_page));
-        if (next.env_view === 'dev') params.set('env_view', 'dev');
+        if (next.env_search) params.set(`${prefix}search`, next.env_search);
+        for (const filter of next.env_filters ?? []) params.append(`${prefix}filters[]`, filter);
+        for (const service of next.env_services ?? []) params.append(`${prefix}services[]`, service);
+        if (next.env_scope && next.env_scope !== 'all') params.set(`${prefix}scope`, next.env_scope);
+        if (next.env_sort && next.env_sort !== 'default') params.set(`${prefix}sort`, next.env_sort);
+        if (next.env_page && next.env_page > 1) params.set(`${prefix}page`, String(next.env_page));
+        if (next.env_per_page && next.env_per_page !== 10) params.set(`${prefix}per_page`, String(next.env_per_page));
+        if (next.env_view === 'dev') params.set(`${prefix}view`, 'dev');
         const query = params.toString();
 
         loading = target;
@@ -223,7 +231,7 @@
 
     /** All::instantSave() (which also goes back to page 1), saveCoolifyDefaultVariables(), saveLogRedactionSetting(). */
     async function saveSetting(setting: string, value: boolean): Promise<void> {
-        const result = await postJson(sectionProps.urls.settings, { setting, value });
+        const result = await submitJson(sectionProps.urls.settings, { setting, value });
         if (result.ok && (setting === 'is_env_sorting_enabled' || setting === 'use_build_secrets')) {
             await visit({ env_page: 1 }, 'settings', configurationChangedReload);
             return;
@@ -232,19 +240,19 @@
     }
 
     async function addVariable(payload: EnvVarAddPayload): Promise<{ ok: boolean; errors?: Record<string, string> }> {
-        const result = await postJson<{ saved?: boolean }>(sectionProps.urls.add, payload);
+        const result = await submitJson<{ saved?: boolean }>(sectionProps.urls.add, payload);
         if (result.ok) {
             reloadRows();
         }
-        return { ok: result.ok && !!result.data?.saved, errors: result.errors };
+        return { ok: result.ok && !!result.body?.saved, errors: result.errors };
     }
 
     async function saveBulk(data: { variables: string; variablesPreview: string | null }): Promise<boolean> {
-        const result = await postJson<{ saved?: boolean }>(sectionProps.urls.bulk, data);
+        const result = await submitJson<{ saved?: boolean }>(sectionProps.urls.bulk, data);
         if (result.ok) {
             reloadRows();
         }
-        return result.ok && !!result.data?.saved;
+        return result.ok && !!result.body?.saved;
     }
 
     function toggleSelected(id: number): void {
@@ -257,7 +265,7 @@
             return;
         }
         loading = 'filter';
-        const result = await postJson(sectionProps.urls.availability, { field, value, ids: selectedIds });
+        const result = await submitJson(sectionProps.urls.availability, { field, value, ids: selectedIds });
         loading = null;
         if (result.ok) {
             reloadRows();
@@ -284,21 +292,8 @@
         requestAnimationFrame(focus);
     }
 
-    const checkbox = (selected: boolean): string => selected
-        ? 'flex size-4 shrink-0 items-center justify-center rounded-[5px] border border-coollabs bg-coollabs text-white dark:border-brand dark:bg-brand dark:text-white'
-        : 'flex size-4 shrink-0 items-center justify-center rounded-[5px] border border-neutral-300 bg-white dark:border-white/[0.14] dark:bg-white/[0.045]';
     const tableLoading = $derived(loading === 'filter' || loading === 'page');
 </script>
-
-{#snippet check(selected: boolean)}
-    <span class={checkbox(selected)}>
-        {#if selected}
-            <svg class="size-3" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                <path d="m2.25 6.15 2.35 2.3 5.15-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-        {/if}
-    </span>
-{/snippet}
 
 <div class="flex flex-col gap-4">
     {#snippet switchViewActions()}
@@ -324,9 +319,19 @@
                             onchange={(value: ListboxValue) => saveSetting('use_build_secrets', value === 'true')}
                             options={[{ value: 'false', label: 'Standard build arguments' }, { value: 'true', label: 'Docker BuildKit secrets' }]} />
                     </div>
+                {:else if sectionProps.isClusterWorkload}
+                    <div class="grid w-full items-end gap-4 sm:grid-cols-2">
+                        <Listbox id="is_env_sorting_enabled" label="Environment variable order" disabled={!sectionProps.canManage}
+                            helper="Controls how environment variables are ordered in the list and in the developer view."
+                            value={String(sectionProps.settings.isEnvSortingEnabled)}
+                            onchange={(value: ListboxValue) => saveSetting('is_env_sorting_enabled', value === 'true')}
+                            options={[{ value: 'false', label: 'Creation order' }, { value: 'true', label: 'Alphabetical' }]} />
+                    </div>
                 {/if}
                 <Checkbox id="include_coolify_default_variables" label="Include Coolify default variables" disabled={!sectionProps.canManage}
-                    helper="Adds COOLIFY_APP_NAME, COOLIFY_PROJECT_NAME, COOLIFY_ENVIRONMENT_NAME and COOLIFY_SERVER_IP to the container at runtime. A variable that you define with the same name wins. Takes effect after the next deploy or restart."
+                    helper={sectionProps.isClusterWorkload
+                        ? 'Adds COOLIFY_APP_NAME, COOLIFY_PROJECT_NAME and COOLIFY_ENVIRONMENT_NAME to the container at runtime. A variable that you define with the same name wins. Takes effect after the next deploy.'
+                        : 'Adds COOLIFY_APP_NAME, COOLIFY_PROJECT_NAME, COOLIFY_ENVIRONMENT_NAME and COOLIFY_SERVER_IP to the container at runtime. A variable that you define with the same name wins. Takes effect after the next deploy or restart.'}
                     checked={sectionProps.settings.includeCoolifyDefaultVariables}
                     onchange={(checked) => saveSetting('include_coolify_default_variables', checked)} />
                 {#if sectionProps.settings.hasLogRedactionSetting}
@@ -340,7 +345,7 @@
                 {/if}
             </div>
         {:else if sectionProps.devView}
-            <EnvVarBulkEditor production={sectionProps.devView.variables} preview={sectionProps.showPreview ? (sectionProps.devView.variablesPreview ?? '') : null}
+            <EnvVarBulkEditor reloadProp="sectionProps" production={sectionProps.devView.variables} preview={sectionProps.showPreview ? (sectionProps.devView.variablesPreview ?? '') : null}
                 canEdit={sectionProps.canManage} onsubmit={saveBulk} />
         {/if}
     </SettingsSection>
@@ -352,7 +357,7 @@
             {/snippet}
             {#if canBulkEdit && selectedIds.length > 0}
                 <div class="table-availability">
-                    <TableDropdown panelClass="w-60!" role="menu">
+                    <TableDropdown panelClass="w-60!">
                         {#snippet trigger(open)}
                             <button type="button" aria-haspopup="listbox" aria-expanded={open}
                                 title="Change build time / runtime availability of {selectedIds.length} selected {selectedIds.length === 1 ? 'variable' : 'variables'}"
@@ -387,7 +392,7 @@
                     {#each Object.entries(filterLabels) as [value, label] (value)}
                         <button type="button" class="listbox-option" onclick={() => toggleVariableFilter(value)}>
                             <span>{label}</span>
-                            {@render check(table.variableFilters.includes(value))}
+                            <CheckMark selected={table.variableFilters.includes(value)} />
                         </button>
                     {/each}
                     {#if sectionProps.showPreview}
@@ -395,7 +400,7 @@
                         {#each [['all', 'All environments'], ['production', 'Production'], ['preview', 'Preview']] as [value, label] (value)}
                             <button type="button" class="listbox-option" onclick={() => { visit({ env_scope: value, env_page: 1 }, 'filter'); close(); }}>
                                 <span>{label}</span>
-                                {@render check(table.environmentFilter === value)}
+                                <CheckMark selected={table.environmentFilter === value} />
                             </button>
                         {/each}
                     {/if}
@@ -405,7 +410,7 @@
                         {#each table.serviceFilterOptions as serviceName (serviceName)}
                             <button type="button" class="listbox-option" onclick={() => toggleServiceFilter(serviceName)}>
                                 <span class="truncate">{serviceName}</span>
-                                {@render check(table.serviceFilters.includes(serviceName))}
+                                <CheckMark selected={table.serviceFilters.includes(serviceName)} />
                             </button>
                         {/each}
                     {/if}
@@ -433,7 +438,8 @@
                         </button>
                     {/snippet}
                     <EnvVarAddForm autocomplete={sectionProps.autocomplete} problematicVariables={sectionProps.problematicVariables}
-                        canLeavePreviewValueEmpty={sectionProps.canLeavePreviewValueEmpty} onsubmit={addVariable} onsaved={() => (addOpen = false)} />
+                        canLeavePreviewValueEmpty={sectionProps.canLeavePreviewValueEmpty}
+                        canChooseEnvironment={sectionProps.isClusterWorkload && sectionProps.showPreview} onsubmit={addVariable} onsaved={() => (addOpen = false)} />
                 </ModalInput>
             {/if}
         </TableToolbar>
@@ -500,4 +506,6 @@
     {/if}
 </div>
 
-<SecretManagerLinks secretManager={sectionProps.secretManager} onchanged={reloadRows} />
+{#if sectionProps.secretManager}
+    <SecretManagerLinks secretManager={sectionProps.secretManager} onchanged={reloadRows} />
+{/if}

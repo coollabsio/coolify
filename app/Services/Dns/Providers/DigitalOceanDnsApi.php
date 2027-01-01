@@ -24,6 +24,11 @@ class DigitalOceanDnsApi implements DnsProviderApi
 
     private const TTL = 300;
 
+    public static function isNameServer(string $nameServer): bool
+    {
+        return preg_match('/^ns\d+\.digitalocean\.com$/', $nameServer) === 1;
+    }
+
     public function listZones(IntegrationToken $token): array
     {
         $zones = [];

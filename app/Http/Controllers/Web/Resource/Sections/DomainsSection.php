@@ -17,6 +17,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Resource\ConfigurationResource;
 use App\Http\Controllers\Web\Resource\SectionResponse;
 use App\Http\Controllers\Web\Resource\Sections\Domains\AnswersDomainActions;
+use App\Http\Controllers\Web\Resource\Sections\Domains\IngressOptionsController;
 use App\Models\Application;
 use App\Support\DomainFavicon;
 use App\Support\DomainUrlParts;
@@ -68,6 +69,10 @@ class DomainsSection extends Controller implements ResourceSection, SectionRoute
 
         return [
             'view' => self::view($domains),
+            // The Ingress options card, only with a configured domain (Livewire Project\Application\IngressOptions).
+            'ingress' => collect($domains->domainRows)->contains(fn (array $row): bool => ! ($row['is_suggested'] ?? false))
+                ? IngressOptionsController::props($domains->application, $request->user(), $parameters)
+                : null,
             'labelsUrl' => route('project.application.configuration', $parameters, absolute: false).'#container-labels-section',
             'urls' => [
                 'add' => $url('add'),
@@ -96,6 +101,7 @@ class DomainsSection extends Controller implements ResourceSection, SectionRoute
         Route::post('/domains/check-dns', [self::class, 'checkDns'])->name('project.application.domains.check-dns');
         Route::post('/domains/setting', [self::class, 'setting'])->name('project.application.domains.setting');
         self::dnsRoutes('application');
+        IngressOptionsController::routes();
     }
 
     /**

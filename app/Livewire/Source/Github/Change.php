@@ -209,6 +209,7 @@ class Change extends Component
             $this->syncData(false);
             if (! $this->github_app->app_id) {
                 $this->preview_deployment_permissions = request()->boolean('previews', true);
+                $this->deployment_status_permissions = request()->boolean('deployments', true);
                 $this->github_runners = filled($this->github_app->organization) && request()->boolean('runners');
             }
             $this->isConnected = $this->github_app->isConnected();

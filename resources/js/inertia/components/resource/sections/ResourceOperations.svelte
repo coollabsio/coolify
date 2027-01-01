@@ -11,7 +11,9 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
+    import MoveToCluster, { type MoveToClusterProps } from '../MoveToCluster.svelte';
     import { sectionRequest, type SectionResource } from '../section';
+    import { saveFile } from '@/lib/saveFile';
 
     type Destination = { id: number; uuid: string; name: string };
     type Server = { id: number; name: string; ip: string; isFunctional: boolean; destinations: Destination[] };
@@ -28,6 +30,8 @@
             servers?: Server[];
             buildServers?: { id: number; name: string }[];
             projects?: Project[];
+            /** The Move to cluster card, null when it does not show. */
+            moveToCluster?: MoveToClusterProps | null;
             urls?: { clone: string; migrate: string; move: string };
         };
     } = $props();
@@ -129,14 +133,7 @@
         if (!result.ok || typeof result.body?.file !== 'string') {
             return;
         }
-        const url = URL.createObjectURL(new Blob([result.body.file], { type: 'application/json' }));
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = 'coolify.json';
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        URL.revokeObjectURL(url);
+        saveFile(result.body.file, 'coolify.json', 'application/json');
     }
 </script>
 
@@ -268,6 +265,10 @@
                     iconName="projects" />
             {/if}
         </SettingsSection>
+
+        {#if sectionProps.moveToCluster}
+            <MoveToCluster cluster={sectionProps.moveToCluster} />
+        {/if}
     {/if}
 
     {#if sectionProps.exportUrl}

@@ -132,7 +132,7 @@
                                 helper="Organization GitHub App that receives the Workflow job webhook events." />
                             <x-forms.input id="labels" label="Labels" required canGate="update" :canResource="$server"
                                 placeholder="coolify"
-                                helper="Comma-separated custom labels. Coolify also registers self-hosted and linux. Jobs must ask for at least one custom label." />
+                                helper="Comma-separated custom labels. Coolify also registers self-hosted, linux, and the architecture of the server (x64 or arm64). Jobs must ask for at least one custom label." />
                             @if ($server->isBuildServer())
                                 <x-forms.listbox id="isDedicated" label="Application builds" canGate="update"
                                     :canResource="$server" :options="[

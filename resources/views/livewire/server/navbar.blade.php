@@ -237,10 +237,12 @@
                                 </x-slot:trigger>
                             </x-modal-confirmation>
                             <x-modal-confirmation title="Confirm Proxy Stopping?" buttonTitle="Stop Proxy"
-                                submitAction="stop(true)" :actions="[
+                                submitAction="stop(true)" :actions="array_merge([
                                     'The Coolify proxy will be stopped.',
                                     'All resources hosted on Coolify will be unavailable.',
-                                ]" :confirmWithText="false" :confirmWithPassword="false" step2ButtonText="Stop Proxy"
+                                ], $forwardedHosts === [] ? [] : [
+                                    'The proxy forwards domains of resources that moved to a cluster: '.implode(', ', $forwardedHosts).'. Clients with an old DNS answer get an error.',
+                                ])" :confirmWithText="false" :confirmWithPassword="false" step2ButtonText="Stop Proxy"
                                 :dispatchEvent="true" dispatchEventType="stopEvent">
                                 <x-slot:trigger>
                                     <button id="server-mobile-stop-proxy-trigger" type="button">

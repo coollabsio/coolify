@@ -37,16 +37,73 @@ class StartDevelopmentQemuVm
             if ($gpu) {
                 $this->attachGpu($profile['domain']);
             }
-            $this->startExistingVm($profile['domain']);
+            $this->startExistingVm($profile);
         } else {
+            $this->destroyLegacyNodeDomains($profile);
             $this->createPreparedVm($profile, $gpu);
         }
 
         ConfigureDevelopmentQemuHost::run();
         $this->waitForSsh($profile['ip']);
+        $this->waitForCloudInit($profile);
+
+        if ($this->usesPodman($profile)) {
+            $this->configureNodeRuntime($profile);
+
+            return;
+        }
+
+        $this->routeToMinio($profile);
+        if ($this->isNaked($profile)) {
+            $this->runOrFail($this->sshCommand($profile, $this->fluxHostsCommand()));
+        }
     }
 
-    /** @param array{domain: string, template: string, ip: string, user: string, mac: string, image: string, image_url: string, os_variant: string, provisioner: string} $profile */
+    /** @param array{runtime?: string} $profile */
+    private function isNaked(array $profile): bool
+    {
+        return ($profile['runtime'] ?? 'docker') === 'naked';
+    }
+
+    /**
+     * Prepared images are shared by every dev instance, so the instance gateway is applied after boot.
+     */
+    private function fluxHostsCommand(): string
+    {
+        $gateway = config('development-qemu.gateway');
+
+        return "sed -i '/[[:space:]]coolify-flux\$/d' /etc/hosts && printf '%s coolify-flux\\n' ".escapeshellarg($gateway).' >> /etc/hosts';
+    }
+
+    /** @param array{runtime?: string} $profile */
+    private function usesPodman(array $profile): bool
+    {
+        return ($profile['runtime'] ?? 'docker') === 'podman';
+    }
+
+    /**
+     * The single-worker Node VM used the IP and MAC that node worker A uses now, so it must not keep running.
+     *
+     * @param  array{runtime?: string}  $profile
+     */
+    private function destroyLegacyNodeDomains(array $profile): void
+    {
+        if (! $this->usesPodman($profile) || config('development-qemu.instance') !== null) {
+            return;
+        }
+
+        foreach (config('development-qemu.legacy_domains', []) as $legacyDomain) {
+            $this->destroyVm($legacyDomain);
+        }
+    }
+
+    /** @param array{ip: string, user: string} $profile */
+    private function configureNodeRuntime(array $profile): void
+    {
+        $this->runOrFail($this->sshCommand($profile, $this->fluxHostsCommand().' && ln -sfn /run/podman/podman.sock /run/docker.sock'));
+    }
+
+    /** @param array{domain: string, template: string, ip: string, user: string, mac: string, image: string, image_url: string, os_variant: string, provisioner: string, runtime?: string, memory?: int} $profile */
     private function createPreparedVm(array $profile, bool $gpu): void
     {
         $preparedImage = $this->preparedImage($profile['template']);
@@ -69,8 +126,10 @@ class StartDevelopmentQemuVm
         return Process::run('virsh dominfo '.escapeshellarg($domain))->successful();
     }
 
-    private function startExistingVm(string $domain): void
+    /** @param array{domain: string, memory?: int} $profile */
+    private function startExistingVm(array $profile): void
     {
+        $domain = $profile['domain'];
         $state = trim(Process::run('virsh domstate '.escapeshellarg($domain))->output());
 
         if ($state === 'running') {
@@ -84,7 +143,7 @@ class StartDevelopmentQemuVm
         }
 
         $hasGpu = $this->hasGpu($domain);
-        $this->applyMemory($domain, $hasGpu);
+        $this->applyMemory($domain, $this->memory($profile, $hasGpu));
 
         if ($hasGpu) {
             $this->releaseHostGpu();
@@ -96,11 +155,17 @@ class StartDevelopmentQemuVm
     /**
      * Sets the configured memory on a stopped VM, so VMs created with a larger size shrink on their next start.
      */
-    private function applyMemory(string $domain, bool $hasGpu): void
+    private function applyMemory(string $domain, int $memoryMb): void
     {
-        $memory = (int) config($hasGpu ? 'development-qemu.gpu_memory' : 'development-qemu.memory').'M';
+        $memory = $memoryMb.'M';
         $this->runOrFail(sprintf('virsh setmaxmem %s %s --config', escapeshellarg($domain), $memory));
         $this->runOrFail(sprintf('virsh setmem %s %s --config', escapeshellarg($domain), $memory));
+    }
+
+    /** @param array{memory?: int} $profile */
+    private function memory(array $profile, bool $gpu): int
+    {
+        return (int) ($gpu ? config('development-qemu.gpu_memory') : ($profile['memory'] ?? config('development-qemu.memory')));
     }
 
     private function hasGpu(string $domain): bool
@@ -176,7 +241,7 @@ class StartDevelopmentQemuVm
         $this->deleteVmData($domain);
     }
 
-    /** @param array{domain: string, template: string, ip: string, user: string, mac: string, image: string, image_url: string, os_variant: string, provisioner: string} $profile */
+    /** @param array{domain: string, template: string, ip: string, user: string, mac: string, image: string, image_url: string, os_variant: string, provisioner: string, runtime?: string, memory?: int} $profile */
     private function createVm(array $profile, bool $prepared, bool $gpu = false): void
     {
         $directory = config('development-qemu.storage_path');
@@ -241,7 +306,7 @@ class StartDevelopmentQemuVm
         $this->runOrFail(sprintf(
             'virt-install --connect qemu:///system --name %s --memory %d --vcpus %d --import --os-variant %s --disk path=%s,format=qcow2,bus=virtio%s --network network=%s,model=virtio,mac=%s --noautoconsole'.$macCheck.$hostDevices,
             escapeshellarg($profile['domain']),
-            config($gpu ? 'development-qemu.gpu_memory' : 'development-qemu.memory'),
+            $this->memory($profile, $gpu),
             config('development-qemu.vcpus'),
             escapeshellarg($profile['os_variant']),
             escapeshellarg($disk),
@@ -299,7 +364,7 @@ class StartDevelopmentQemuVm
         ]);
     }
 
-    /** @param array{user: string, provisioner: string} $profile */
+    /** @param array{user: string, provisioner: string, runtime?: string} $profile */
     private function userData(array $profile): string
     {
         $publicKey = config('development-qemu.public_key');
@@ -310,13 +375,11 @@ class StartDevelopmentQemuVm
             ? '    passwd: $6$dd2d71373a57c9ac$8.GUqZYlL/QqUmpUuupWfTuKQjNKT7kO31K5cp7OIY5SbBamlAVkJnBDYsIVimMaBrUtYfFjX3u6hzts3nKaD.'."\n    lock_passwd: false"
             : '    lock_passwd: true';
 
-        [$packages, $installDocker, $startDocker] = match ($profile['provisioner']) {
-            'apk' => ["  - docker\n  - docker-cli-buildx\n  - docker-cli-compose\n  - sudo", '', 'rc-update add cgroups boot && service cgroups start && rc-update add docker default && service docker start'],
-            default => ["  - curl\n  - sudo", "curl -fsSL https://get.docker.com -o /tmp/get-docker.sh\n    sh /tmp/get-docker.sh\n    ", 'systemctl enable --now docker'],
+        [$packages, $runtimeScript] = match (true) {
+            $this->usesPodman($profile) => $this->podmanSetup(),
+            $this->isNaked($profile) => ["  - openssh-server\n  - sudo", '    systemctl enable --now ssh'],
+            default => $this->dockerSetup($profile),
         };
-        $addUserToDockerGroup = $profile['user'] === 'root' ? '' : ($profile['provisioner'] === 'apk'
-            ? "addgroup {$profile['user']} docker"
-            : "usermod -aG docker {$profile['user']}");
 
         return <<<YAML
 #cloud-config
@@ -333,6 +396,27 @@ packages:
 runcmd:
   - |
     set -eu
+{$runtimeScript}
+    touch /etc/cloud/cloud-init.disabled
+    poweroff
+YAML;
+    }
+
+    /**
+     * @param  array{user: string, provisioner: string}  $profile
+     * @return array{0: string, 1: string}
+     */
+    private function dockerSetup(array $profile): array
+    {
+        [$packages, $installDocker, $startDocker] = match ($profile['provisioner']) {
+            'apk' => ["  - docker\n  - docker-cli-buildx\n  - docker-cli-compose\n  - sudo", '', 'rc-update add cgroups boot && service cgroups start && rc-update add docker default && service docker start'],
+            default => ["  - curl\n  - sudo", "curl -fsSL https://get.docker.com -o /tmp/get-docker.sh\n    sh /tmp/get-docker.sh\n    ", 'systemctl enable --now docker'],
+        };
+        $addUserToDockerGroup = $profile['user'] === 'root' ? '' : ($profile['provisioner'] === 'apk'
+            ? "addgroup {$profile['user']} docker"
+            : "usermod -aG docker {$profile['user']}");
+
+        $script = <<<SH
     {$installDocker}{$startDocker}
     {$addUserToDockerGroup}
     attempt=0
@@ -345,9 +429,30 @@ runcmd:
     docker info
     docker compose version
     docker buildx version
-    touch /etc/cloud/cloud-init.disabled
-    poweroff
-YAML;
+SH;
+
+        return [$packages, $script];
+    }
+
+    /**
+     * Node workers run Podman with its Docker-compatible socket. The socket symlink lives in /run,
+     * so a tmpfiles rule recreates it on every boot of VMs cloned from the prepared image.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function podmanSetup(): array
+    {
+        $packages = "  - openssh-server\n  - podman\n  - podman-docker\n  - wireguard-tools\n  - nftables\n  - iputils-ping\n  - curl\n  - ca-certificates\n  - sudo";
+        $script = <<<'SH'
+    systemctl enable --now ssh
+    systemctl enable --now podman.socket
+    printf 'L+ /run/docker.sock - - - - /run/podman/podman.sock\n' > /etc/tmpfiles.d/coolify-podman-docker.conf
+    systemd-tmpfiles --create /etc/tmpfiles.d/coolify-podman-docker.conf
+    podman version
+    podman info
+SH;
+
+        return [$packages, $script];
     }
 
     /** @param array{mac: string} $profile */
@@ -397,6 +502,47 @@ do {
 exit(1);
 PHP;
         $this->runOrFail("docker exec {$container} php -r ".escapeshellarg($probe).' '.escapeshellarg($ip));
+    }
+
+    /** @param array{ip: string, user: string} $profile */
+    private function waitForCloudInit(array $profile): void
+    {
+        $this->runOrFail($this->sshCommand($profile, 'cloud-init status --wait'));
+    }
+
+    /** @param array{ip: string, user: string} $profile */
+    private function sshCommand(array $profile, string $remoteCommand): string
+    {
+        $container = escapeshellarg(config('development-qemu.coolify_container'));
+        $key = escapeshellarg(config('development-qemu.private_key_path'));
+        $target = escapeshellarg($profile['user'].'@'.$profile['ip']);
+        $options = '-o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null';
+
+        return "docker exec {$container} ssh {$options} -i {$key} {$target} ".escapeshellarg($remoteCommand);
+    }
+
+    /**
+     * Docker networks in the VM can use the same subnet as the Docker network of the instance, so the VM needs its
+     * own route to the MinIO address that Coolify gives to backups. The route is lost when the VM restarts.
+     *
+     * @param  array{ip: string, user: string}  $profile
+     */
+    private function routeToMinio(array $profile): void
+    {
+        $container = escapeshellarg(config('development-qemu.coolify_container'));
+        $address = strtok(Process::run("docker exec {$container} getent hosts coolify-minio")->output(), " \t\n");
+
+        if (! filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+            return;
+        }
+
+        $sudo = $profile['user'] === 'root' ? '' : 'sudo -n ';
+        $this->runOrFail(sprintf(
+            'docker exec --user www-data %s ssh -F /dev/null -i /var/www/html/storage/app/ssh/keys/ssh_key@ssh -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR %s %s',
+            $container,
+            escapeshellarg("{$profile['user']}@{$profile['ip']}"),
+            escapeshellarg("{$sudo}ip route replace {$address}/32 via ".config('development-qemu.gateway')),
+        ));
     }
 
     private function runOrFail(string $command): void

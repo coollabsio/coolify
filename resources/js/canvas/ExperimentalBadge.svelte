@@ -1,4 +1,6 @@
-<span class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[13px] text-neutral-700 dark:text-fg">
-  <span class="size-1.5 shrink-0 rounded-full bg-warning"></span>
-  Experimental
-</span>
+<script>
+  // The <x-experimental-badge> component, rendered once by layouts/base.blade.php.
+  const badge = document.querySelector('template[data-experimental-badge]')?.innerHTML.trim() ?? '';
+</script>
+
+{@html badge}

@@ -49,6 +49,7 @@
             ->values())
         ->filter(fn ($items) => $items->isNotEmpty());
 
+    // Sections of the General page that the command palette can search. The sidebar does not list them.
     $pageSections = array_values(array_filter([
         ['id' => 'database-details-section', 'label' => 'Database details'],
         $database->type() === 'standalone-sqlite' ? null : ['id' => 'access-section', 'label' => 'Access'],

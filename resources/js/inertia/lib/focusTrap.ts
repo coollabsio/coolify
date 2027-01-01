@@ -106,3 +106,8 @@ export function trapFocus(
         previouslyFocused?.focus?.();
     };
 }
+
+/** x-trap.inert.noscroll as an action: traps the focus while the element exists. */
+export function trap(node: HTMLElement): { destroy(): void } {
+    return { destroy: trapFocus(node) };
+}

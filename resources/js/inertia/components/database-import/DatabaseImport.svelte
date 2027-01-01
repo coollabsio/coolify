@@ -8,7 +8,7 @@
     import { onDestroy } from 'svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import Loading from '@/components/ui/Loading.svelte';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import ImportForm from './ImportForm.svelte';
     import type { DatabaseImportState } from './types';
     import { getEcho } from '@/lib/echo';

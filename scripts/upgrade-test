@@ -3,14 +3,16 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
-fail() { echo "$*" >&2; exit 1; }
+# shellcheck source=scripts/test-vm-support/vm.sh
+source scripts/test-vm-support/vm.sh
 export TMPDIR="/tmp/jean/${PWD##*/}"
 for dir in /tmp/jean "$TMPDIR"; do
     mkdir -p "$dir"
     [[ -O $dir && ! -L $dir ]] || fail 'Unsafe VM directory'
     chmod 700 "$dir"
 done
-work="$TMPDIR/upgrade-test"
+# The guest disk can grow to 32 GiB. Choose a directory on disk when /tmp is tmpfs.
+work="${COOLIFY_UPGRADE_TEST_DIR:-$TMPDIR/upgrade-test}"
 [[ ! -L $work && $work != *,* ]] || fail 'Unsafe VM path'
 exec 9>"$TMPDIR/upgrade-test.lock"
 flock -n 9 || fail 'Another upgrade test is running'
@@ -24,31 +26,14 @@ elif [[ ${1:-} != create ]]; then
     fail 'No test VM. Run scripts/upgrade-test create first.'
 fi
 
-guest() {
-    ssh -F /dev/null -i "$work/key" -p "$ssh_port" -o BatchMode=yes -o IdentitiesOnly=yes \
-        -o ConnectTimeout=4 -o ServerAliveInterval=10 -o ServerAliveCountMax=6 \
-        -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$work/hosts" root@127.0.0.1 "$@"
-}
-
 boot() {
-    qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 3072 -display none -daemonize \
-        -pidfile "$work/pid" -serial "file:$work/console.log" -monitor "unix:$work/monitor,server=on,wait=off" \
-        -drive "file=$work/disk.qcow2,if=virtio,format=qcow2,discard=unmap" -cdrom "$work/seed.iso" \
-        -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$ssh_port-:22,hostfwd=tcp:127.0.0.1:$web_port-:8000" 9>&-
     echo "Waiting for VM at http://127.0.0.1:$web_port"
-    for _ in {1..90}; do
-        if guest true 2>/dev/null; then
-            guest 'timeout 180 cloud-init status --wait'
-            return
-        fi
-        sleep 2
-    done
-    fail "VM failed to start. See $work/console.log"
+    vm_boot "${UPGRADE_TEST_CPUS:-2}" "${UPGRADE_TEST_MEMORY:-3072}" "$ssh_port:22" "$web_port:8000"
 }
 
 create() {
+    [[ $1 == stable || $1 == go ]] || fail 'Expected stable or go'
     [[ ! -e $work ]] || fail 'VM already exists'
-    [[ -r /dev/kvm && -w /dev/kvm ]] || fail 'KVM required'
     mkdir "$work"
     echo "$PWD" >"$work/owner"
     python3 - <<'PY' >"$work/ports"
@@ -60,26 +45,10 @@ with socket.socket() as a, socket.socket() as b:
 PY
     read -r ssh_port web_port <"$work/ports"
     local base=${UBUNTU_IMAGE:-$work/ubuntu.img}
-    if [[ -z ${UBUNTU_IMAGE:-} ]]; then
-        local url=https://cloud-images.ubuntu.com/noble/current
-        curl -fSL "$url/noble-server-cloudimg-amd64.img" -o "$base"
-        curl -fsSL "$url/SHA256SUMS" | awk '/[ *]noble-server-cloudimg-amd64.img$/ {print $1 "  ubuntu.img"}' | (cd "$work" && sha256sum -c -)
-    fi
-    qemu-img create -q -f qcow2 -F qcow2 -b "$(realpath "$base")" "$work/disk.qcow2" 32G
-    ssh-keygen -q -t ed25519 -N '' -f "$work/key"
-    printf 'instance-id: upgrade-test\nlocal-hostname: upgrade-test\n' >"$work/meta-data"
-    cat >"$work/user-data" <<EOF
-#cloud-config
-disable_root: false
-ssh_pwauth: false
-users:
-  - name: root
-    ssh_authorized_keys:
-      - $(cat "$work/key.pub")
-EOF
-    xorriso -as mkisofs -quiet -V cidata -J -r -o "$work/seed.iso" "$work/user-data" "$work/meta-data"
+    [[ -n ${UBUNTU_IMAGE:-} ]] || vm_ubuntu "$base"
+    vm_disk "$base" upgrade-test
     boot
-    install_stable
+    "install_$1"
 }
 
 install_stable() {
@@ -90,30 +59,39 @@ docker inspect -f '{{.Config.Image}} {{.State.Health.Status}}' coolify
 GUEST
 }
 
-stop_vm() {
-    [[ -e $work/pid ]] || return 0
-    guest 'systemctl poweroff' || true
-    for _ in {1..60}; do
-        [[ -e $work/pid ]] || return 0
-        sleep 2
-    done
-    fail 'VM did not shut down. Disk unchanged.'
+# A new installation with the installer of this checkout and the image without PHP. A browser registers the root user.
+install_go() {
+    local revision
+    revision=$(git rev-parse --verify "${UPGRADE_TEST_REVISION:-HEAD}^{commit}")
+    guest 'curl -fsSL https://get.docker.com | sh' >/dev/null 2>&1
+    stage_local "$revision" "$(jq -r '.helper.v1.version' upstream.json)" go
+    touch "$work/go"
+    echo "127.0.0.1:5000/coollabsio/coolify:sha-$revision" >"$work/target"
+    guest 'cat >/root/install.sh' <scripts/install.sh
+    guest "REGISTRY_URL=127.0.0.1:5000 AUTOUPDATE=false bash /root/install.sh sha-$revision >/root/install.log 2>&1" ||
+        fail 'Install failed. See /root/install.log inside VM.'
+    healthy
+    check_runtime
+    jq -n --arg password "Aa1-$(openssl rand -hex 24)" '{email: "owner@example.test", password: $password}' >"$work/data.json"
+    check register
+    serve_browser svelte
+    check_runtime
 }
 
-healthy() {
-    for _ in {1..100}; do
-        # The guest shell expands the container names.
-        # shellcheck disable=SC2016
-        if guest 'for name in coolify coolify-db coolify-redis; do
-            test "$(docker inspect -f "{{.State.Health.Status}}" "$name" 2>/dev/null)" = healthy || exit 1
-        done'; then return; fi
-        sleep 3
-    done
-    fail 'Coolify containers did not become healthy'
-}
-
+# Permissions, volume, domain, and the database password that Coolify decrypts. The end-to-end suite adds a team of its own.
+# The fixture has the root team and the personal team of the member.
 fingerprint() {
-    guest 'docker exec -i -u www-data coolify php' < scripts/upgrade-test-support/fingerprint.php
+    local rows password
+    rows=$(guest 'docker exec -i coolify-db psql -U coolify -d coolify -v ON_ERROR_STOP=1 -At' <<'SQL'
+SELECT team_id, user_id, role, access::jsonb FROM team_user WHERE team_id IN (0, 1) ORDER BY user_id, team_id;
+SELECT a.fqdn, v.name, v.mount_path FROM services s JOIN service_applications a ON a.service_id = s.id
+    JOIN local_persistent_volumes v ON v.resource_id = a.id AND v.resource_type = 'App\Models\ServiceApplication' WHERE s.name = 'upgrade-compose';
+SQL
+    )
+    [[ $rows == *"$(jq -r .project_uuid "$work/data.json")"*read* && $rows == */usr/share/nginx/html* ]] || fail 'Invalid fixture'
+    password=$(jq -er '"Authorization: Bearer " + .token' "$work/data.json" |
+        curl -fsS --max-time 30 --header @- "http://127.0.0.1:$web_port/api/v1/databases/$(jq -r .database "$work/data.json")" | jq -er .postgres_password)
+    printf '%s\n%s' "$rows" "$password" | sha256sum | cut -d' ' -f1
 }
 
 compare_baseline() {
@@ -123,11 +101,14 @@ compare_baseline() {
 }
 
 check() {
-    node scripts/upgrade-test-support/check.mjs "$1" "$work" "$web_port"
+    local interfaces=livewire
+    if [[ -e $work/go ]]; then interfaces=svelte; elif [[ $1 == verify || $1 == restart ]]; then interfaces=livewire,svelte,livewire; fi
+    node scripts/upgrade-test-support/check.mjs "$1" "$work" "$web_port" "$interfaces"
 }
 
 seed() {
     [[ ! -e $work/snapshot ]] || fail 'The baseline is frozen. Use reset.'
+    [[ ! -e $work/go ]] || fail 'The seed needs the stable release. Use e2e.'
     healthy
     if [[ ! -s $work/data.json ]]; then
         guest 'docker exec -i -u www-data coolify php' < scripts/upgrade-test-support/seed.php >"$work/data.json"
@@ -141,7 +122,7 @@ seed() {
 
 snapshot() {
     [[ -s $work/baseline && ! -e $work/snapshot ]] || fail 'Seed first. Only one baseline per VM.'
-    stop_vm
+    vm_stop
     qemu-img snapshot -c seeded "$work/disk.qcow2"
     touch "$work/snapshot"
     boot
@@ -150,9 +131,10 @@ snapshot() {
 
 reset() {
     [[ -e $work/snapshot ]] || fail 'No seeded snapshot'
-    stop_vm
+    vm_stop
     qemu-img snapshot -a seeded "$work/disk.qcow2"
     if [[ -f $work/target ]]; then unlink "$work/target"; fi
+    if [[ -f $work/go ]]; then unlink "$work/go"; fi
     boot
     healthy
     compare_baseline
@@ -160,22 +142,32 @@ reset() {
 }
 
 # The guest uses a private registry because upgrade.sh always pulls both images.
-stage_local() {
-    local revision=$1 helper=$2 image="coolify-upgrade-test:$1"
+load_local() {
+    local revision=$1 image=$2
+    local -a target=()
+    if [[ $image == coolify-upgrade-test:go-* ]]; then target=(--target go); fi
     if ! docker image inspect "$image" >/dev/null 2>&1; then
-        git archive "$revision" | docker build -f docker/production/Dockerfile \
+        git archive "$revision" | docker build "${target[@]}" -f docker/production/Dockerfile \
             --build-arg COOLIFY_VERSION=4.99.0-test --build-arg "GIT_SHA=$revision" \
             --build-arg "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct "$revision")" \
             --build-arg "CREATED=$(git log -1 --format=%cI "$revision")" -t "$image" -
     fi
     [[ $(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image") == "$revision" ]] || fail 'Wrong build revision'
     docker save "$image" | guest 'docker load'
-    guest "bash -se -- $revision $helper" <<'GUEST'
+}
+
+stage_local() {
+    local revision=$1 helper=$2 image="coolify-upgrade-test:$1"
+    if [[ $3 != local ]]; then image="coolify-upgrade-test:$3-$revision"; fi
+    load_local "$revision" "$image"
+    guest "bash -se -- $revision $helper $image" <<'GUEST'
 registry=127.0.0.1:5000
-docker run -d --restart unless-stopped --name upgrade-registry -p "$registry:5000" registry:2
+docker inspect upgrade-registry >/dev/null 2>&1 || docker run -d --restart unless-stopped --name upgrade-registry -p "$registry:5000" registry:2
 curl -fsS --retry 10 --retry-connrefused "http://$registry/v2/" >/dev/null
 docker image inspect "coollabsio/coolify-helper:$2" >/dev/null 2>&1 || docker pull "coollabsio/coolify-helper:$2"
-docker tag "coolify-upgrade-test:$1" "$registry/coollabsio/coolify:sha-$1"
+docker tag "$3" "$registry/coollabsio/coolify:sha-$1"
+# With a second name, the Docker cleanup can remove the name that the container uses.
+docker rmi "$3" >/dev/null
 docker tag "coollabsio/coolify-helper:$2" "$registry/coollabsio/coolify-helper:$2"
 docker push -q "$registry/coollabsio/coolify:sha-$1"
 docker push -q "$registry/coollabsio/coolify-helper:$2"
@@ -195,48 +187,122 @@ run_upgrade() {
     before=$(workload)
     [[ $before == *" /$(jq -r .app "$work/data.json")-"* ]] || fail 'Fixture container is missing'
     case $1 in
-        local)
-            revision=$(git rev-parse HEAD)
+        local|go)
+            revision=$(git rev-parse --verify "${UPGRADE_TEST_REVISION:-HEAD}^{commit}")
             registry=127.0.0.1:5000
             tag=sha-$revision
-            stage_local "$revision" "$helper"
+            stage_local "$revision" "$helper" "$1"
+            if [[ $1 == go ]]; then touch "$work/go"; fi
             ;;
         pr-*)
             [[ $1 =~ ^pr-[1-9][0-9]*$ ]] || fail 'Expected pr-<number>'
             registry=ghcr.io
             tag=$1
             ;;
-        *) fail 'Expected local or pr-<number>' ;;
+        *) fail 'Expected local, go or pr-<number>' ;;
     esac
     echo "$registry/coollabsio/coolify:$tag" >"$work/target"
-    guest "bash -se -- $tag $helper $registry" <<'GUEST'
-cd /data/coolify/source
-curl -fsSL https://cdn.coollabs.io/coolify/upgrade.sh -o upgrade.sh
-bash upgrade.sh "$1" "$2" "$3"
-for i in {1..120}; do
-    if [[ $(docker inspect -f '{{.Config.Image}} {{.State.Health.Status}}' coolify 2>/dev/null || true) == "$3/coollabsio/coolify:$1 healthy" ]]; then
-        exit 0
-    fi
-    if grep -qs '^error|' .upgrade-status; then break; fi
-    sleep 3
-done
-echo 'Upgrade failed. Check /data/coolify/source/upgrade-*.log in the guest.' >&2
-exit 1
-GUEST
+    # These jobs wait in Horizon while its container goes away.
+    journeys queue
+    probe &
+    local prober=$!
+    vm_upgrade "$tag" "$helper" "$registry"
+    kill "$prober"
+    downtime
     [[ $(workload) == "$before" ]] || fail 'Upgrade replaced or stopped the fixture container'
+    journeys queued
     verify
     restart
+    case $1 in
+        go) serve_browser svelte ;;
+        local) serve_browser livewire ;;
+    esac
+}
+
+# Asks for the health check and the sign-in page four times each second.
+probe() {
+    while :; do
+        printf '%s %s %s\n' "$(date +%s.%N)" "$(curl -so /dev/null -m 1 -w '%{http_code}' "http://127.0.0.1:$web_port/api/health")" \
+            "$(curl -so /dev/null -m 1 -w '%{http_code}' "http://127.0.0.1:$web_port/login")"
+        sleep 0.25
+    done >"$work/probe"
+}
+
+# The time without an answer: from the first failure to the first success after the last failure.
+downtime() {
+    awk '{ for (i = 2; i <= 3; i++) if ($i == 200) { if (!up[i]) up[i] = $1 } else { if (!down[i]) down[i] = $1; up[i] = 0 } }
+        END { printf "Downtime: %.1f s for /api/health, %.1f s for /login\n", up[2] - down[2], up[3] - down[3] }' "$work/probe"
+}
+
+journeys() {
+    node scripts/upgrade-test-support/journeys.mjs "$work" "$web_port" "$ssh_port" "$@"
+}
+
+# The image without PHP has no program or process of PHP and Node, and Go never needed them.
+check_go() {
+    local processes programs
+    # The worker is the last service of the start.
+    guest 'for i in {1..90}; do if docker top coolify -eo pid,args | grep -q "/coolify worker$"; then exit 0; fi; sleep 1; done; exit 1' || fail 'The Go worker does not run'
+    processes=$(guest 'docker top coolify -eo pid,args')
+    if grep -iE '(^|[ /])(php|node)|fpm|horizon|artisan' <<<"$processes"; then fail 'A process of PHP or Node runs'; fi
+    for service in 'nginx: master' '/coolify server' '/coolify worker'; do
+        grep -qE -- "$service( |$)" <<<"$processes" || fail "$service does not run"
+    done
+    programs=$(guest 'docker exec -u root coolify find / -xdev -type f \( -name "php*" -o -name node -o -name "composer*" \) -perm -100')
+    [[ $programs == /usr/local/bin/php ]] || fail "Programs of PHP or Node: $programs"
+    [[ $(guest 'docker exec coolify head -c 2 /usr/local/bin/php') == '#!' ]] || fail '/usr/local/bin/php is a program'
+    if guest 'docker logs coolify 2>&1' | grep 'no php:'; then fail 'Go needed PHP'; fi
+    if guest "docker exec coolify-db psql -U coolify -d coolify -Atc \"SELECT left(exception,300) FROM failed_jobs WHERE exception LIKE 'panic:%'\"" | grep .; then fail 'A Go job panicked'; fi
+    echo 'Go serves everything. The container has no PHP and no Node.'
+}
+
+check_runtime() {
+    if [[ -e $work/go ]]; then check_go; fi
+}
+
+# The end-to-end suite needs the interface, the port of the WebSocket servers and a high limit of the API. The browser
+# reaches the realtime and terminal servers through the web port, the only one that QEMU forwards.
+serve_browser() {
+    local ui=$1 before image tag
+    image=$(cat "$work/target")
+    tag=${image##*:}
+    before=$(workload)
+    guest "bash -se -- $tag $ui $web_port" <<'GUEST'
+cd /data/coolify/source
+sed -i -E '/^(UI_STACK=|PUSHER_PORT=|TERMINAL_PORT=|API_RATE_LIMIT=)/d' .env
+[[ -z $(tail -c1 .env) ]] || echo >>.env
+printf 'UI_STACK=%s\nPUSHER_PORT=%s\nTERMINAL_PORT=%s\nAPI_RATE_LIMIT=100000000\n' "$2" "$3" "$3" >>.env
+REGISTRY_URL=127.0.0.1:5000 LATEST_IMAGE=$1 docker compose --env-file .env \
+    -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps --pull never --wait --wait-timeout 180 coolify
+GUEST
+    [[ $(workload) == "$before" ]] || fail 'The change replaced or stopped the fixture container'
+    healthy
+    check_runtime
+}
+
+# End-to-end suite of e2e/ with a real SSH server inside the guest. Extra arguments go to Playwright.
+run_e2e() {
+    guest 'mkdir -p /root/e2e && cat >/root/e2e/ssh-target.sh && bash /root/e2e/ssh-target.sh start coolify' <e2e/ssh-target.sh >/dev/null
+    guest 'cat /root/e2e/.auth/ssh-target-key' >"$work/ssh-target-key"
+    chmod 600 "$work/ssh-target-key"
+    (
+        cd e2e
+        BASE_URL="http://127.0.0.1:$web_port" ROOT_USER_EMAIL=$(jq -r .email "$work/data.json") ROOT_USER_PASSWORD=$(jq -r .password "$work/data.json") \
+            SSH_TARGET_HOST=coolify-e2e-ssh-target SSH_TARGET_KEY_FILE="$work/ssh-target-key" npx playwright test --reporter=list --workers=2 "$@"
+    )
+    check_runtime
 }
 
 restart() {
     [[ -s $work/target ]] || fail 'Upgrade first'
     echo 'Checking the upgraded installation after a VM restart'
-    stop_vm
+    vm_stop
     boot
     healthy
     compare_baseline
     [[ $(guest 'docker inspect -f "{{.Config.Image}}" coolify') == "$(cat "$work/target")" ]] || fail 'Wrong image after restart'
     [[ $(workload) == *" /$(jq -r .app "$work/data.json")-"* ]] || fail 'Application did not restart'
+    check_runtime
     check restart
 }
 
@@ -252,23 +318,69 @@ verify() {
     compare_baseline
     guest 'docker exec -u www-data coolify php artisan migrate:status --no-ansi' >"$work/migrations"
     if grep -q Pending "$work/migrations"; then fail 'Pending migrations'; fi
+    check_runtime
     check verify
     echo "Verified $actual"
 }
 
-destroy() {
-    stop_vm
-    find "$work" -depth -delete
+# Change only the application image. Keep the upgraded database and volumes.
+rollback() {
+    local target revision
+    [[ -s $work/target && -f $work/go ]] || fail 'Run a go upgrade first'
+    target=$(cat "$work/target")
+    [[ $target =~ ^127\.0\.0\.1:5000/coollabsio/coolify:sha-([0-9a-f]{40})$ ]] || fail 'Expected a local image'
+    revision=${BASH_REMATCH[1]}
+    [[ $(guest 'docker inspect -f "{{.Config.Image}}" coolify') == "$target" ]] || fail 'Wrong rollback source'
+    load_local "$revision" "coolify-upgrade-test:$revision"
+    guest "docker tag coolify-upgrade-test:$revision 127.0.0.1:5000/coollabsio/coolify:php-$revision && docker rmi coolify-upgrade-test:$revision" >/dev/null
+    unlink "$work/go"
+    touch "$work/was-go"
+    replace "php-$revision"
+    guest 'docker exec coolify sh -c "! test -e /usr/local/bin/coolify"'
+    verify
+    restart
+}
+
+# After a rollback, change to the image without PHP again. Jobs wait in Horizon.
+forward() {
+    local target
+    target=$(cat "$work/target")
+    [[ -f $work/was-go && $target == *:php-* ]] || fail 'Run "run go" and "rollback" first'
+    journeys queue
+    # The Docker cleanup of the installation removes images that it does not use.
+    guest "docker pull -q 127.0.0.1:5000/coollabsio/coolify:sha-${target##*:php-}"
+    replace "sha-${target##*:php-}"
+    unlink "$work/was-go"
+    touch "$work/go"
+    journeys queued
+    verify
+    restart
+}
+
+compose() { echo "cd /data/coolify/source && REGISTRY_URL=127.0.0.1:5000 LATEST_IMAGE=$1 docker compose --env-file .env -f docker-compose.yml -f docker-compose.prod.yml"; }
+
+# Replace the Coolify container by one of another image tag.
+replace() {
+    local before
+    before=$(workload)
+    [[ $before == *" /$(jq -r .app "$work/data.json")-"* ]] || fail 'Fixture container is missing'
+    guest "$(compose "$1") up -d --no-deps --pull never --wait --wait-timeout 180 coolify"
+    echo "127.0.0.1:5000/coollabsio/coolify:$1" >"$work/target"
+    [[ $(workload) == "$before" ]] || fail 'The change replaced or stopped the fixture container'
 }
 
 case ${1:-} in
-    create) create ;;
+    create) create "${2:-stable}" ;;
     seed) seed ;;
     snapshot) snapshot ;;
     run) run_upgrade "${2:-local}" ;;
+    rollback) rollback ;;
+    forward) forward ;;
+    journeys) journeys "${@:2}" ;;
+    e2e) run_e2e "${@:2}" ;;
     verify) verify ;;
     restart) restart ;;
     reset) reset ;;
-    destroy) destroy ;;
-    *) fail 'Usage: scripts/upgrade-test create|seed|snapshot|run [local|pr-N]|verify|restart|reset|destroy' ;;
+    destroy) vm_destroy ;;
+    *) fail 'Usage: scripts/upgrade-test create [stable|go]|seed|snapshot|run [local|go|pr-N]|journeys [name...]|e2e [argument...]|rollback|forward|verify|restart|reset|destroy' ;;
 esac

@@ -1,6 +1,7 @@
 <?php
 
 use App\Livewire\Project\Application\Advanced;
+use App\Livewire\Project\Application\IngressOptions;
 use App\Models\Application;
 use App\Models\Environment;
 use App\Models\Project;
@@ -57,7 +58,7 @@ it('saves consistent container naming when container labels are managed manually
     expect($application->settings()->first()->is_consistent_container_name_enabled)->toBeTrue();
 });
 
-it('renders the configuration link from application uuids when labels are manual', function () {
+it('links from the ingress options to the container labels when labels are manual', function () {
     $application = createApplicationForContainerNamingTest();
     $application->settings->update([
         'is_container_label_readonly_enabled' => false,
@@ -71,7 +72,7 @@ it('renders the configuration link from application uuids when labels are manual
         'application_uuid' => $application->uuid,
     ]).'#container-labels-section';
 
-    Livewire::test(Advanced::class, ['application' => $application])
+    Livewire::test(IngressOptions::class, ['application' => $application])
         ->assertSuccessful()
         ->assertSee($expectedHref, false);
 });

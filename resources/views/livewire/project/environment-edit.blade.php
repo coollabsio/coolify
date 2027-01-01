@@ -41,8 +41,10 @@
         @php($configUrl = \App\Services\ProjectConfig\EnvironmentConfigurationPage::url($environment))
         <x-application.settings-section title="Config as code"
             helper="Manage the resources of this environment with a coolify.json file in a git repository.">
+            <x-slot:badges>
+                <x-experimental-badge />
+            </x-slot:badges>
             <x-slot:actions>
-                <x-experimental-icon label="Beta" />
                 @if ($configUrl)
                     <a href="{{ $configUrl }}" {{ wireNavigate() }} class="button">{{ $configStatus ? 'Open' : 'Set Up' }}</a>
                 @endif

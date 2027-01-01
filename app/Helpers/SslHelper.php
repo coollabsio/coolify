@@ -66,6 +66,7 @@ class SslHelper
         ?string $configurationDir = null,
         ?string $mountPath = null,
         bool $isPemKeyFileRequired = false,
+        ?int $nodeClusterId = null,
     ): SslCertificate {
         $organizationName = self::DEFAULT_ORGANIZATION_NAME;
         $countryName = self::DEFAULT_COUNTRY_NAME;
@@ -211,6 +212,7 @@ class SslHelper
                 ->where('resource_type', $resourceType)
                 ->where('resource_id', $resourceId)
                 ->where('server_id', $serverId)
+                ->where('node_cluster_id', $nodeClusterId)
                 ->delete();
 
             $sslCertificate = SslCertificate::create([
@@ -219,6 +221,7 @@ class SslHelper
                 'resource_type' => $resourceType,
                 'resource_id' => $resourceId,
                 'server_id' => $serverId,
+                'node_cluster_id' => $nodeClusterId,
                 'configuration_dir' => $configurationDir,
                 'mount_path' => $mountPath,
                 'valid_until' => CarbonImmutable::now()->addDays($validityDays),

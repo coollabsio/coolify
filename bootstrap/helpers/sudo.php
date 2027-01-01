@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Node;
 use App\Models\Server;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -25,7 +26,7 @@ function shouldChangeOwnership(string $path): bool
  * directory to other users. Files that belong to container users (such as a database data
  * folder) and the modes of mounted files stay as they are, so containers can still read them.
  */
-function ownershipCommand(string $path, Server $server): string
+function ownershipCommand(string $path, Server|Node $server): string
 {
     return "find $path -user root -exec chown -h $server->user:$server->user {} + && chmod o-rwx $path";
 }
@@ -35,7 +36,7 @@ function ownershipCommand(string $path, Server $server): string
  * (`&& ...` or `; ...`), they stay unchanged after the ownership step. Other forms (redirects, `||`,
  * pipes, several paths) are left as they are.
  */
-function addOwnershipAfterMkdir(string $line, Server $server): string
+function addOwnershipAfterMkdir(string $line, Server|Node $server): string
 {
     if (! preg_match('/^(sudo mkdir -p ([^\s;&|<>]+))(\s*(?:(?:&&|;).*)?)$/s', $line, $matches)) {
         return $line;
@@ -93,7 +94,7 @@ function addSudoAfterUnquotedPipes(string $line): string
     return $result;
 }
 
-function parseCommandsByLineForSudo(Collection $commands, Server $server): array
+function parseCommandsByLineForSudo(Collection $commands, Server|Node $server): array
 {
     $commands = $commands->map(function ($line) {
         $trimmedLine = trim($line);
@@ -201,7 +202,7 @@ function parseCommandsByLineForSudo(Collection $commands, Server $server): array
 
     return $commands->toArray();
 }
-function parseLineForSudo(string $command, Server $server): string
+function parseLineForSudo(string $command, Server|Node $server): string
 {
     if (! str($command)->startSwith('cd') && ! str($command)->startSwith('command')) {
         $command = "sudo $command";

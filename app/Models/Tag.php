@@ -6,6 +6,7 @@ use App\Services\Access\AccessResolver;
 use App\Traits\Auditable;
 use App\Traits\HasSafeStringAttribute;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\MorphToMany;
 use Illuminate\Support\Facades\DB;
 use OpenApi\Attributes as OA;
 
@@ -69,5 +70,16 @@ class Tag extends BaseModel
     public function services()
     {
         return $this->morphedByMany(Service::class, 'taggable');
+    }
+
+    /** Cluster applications, cluster databases, and stack services. */
+    public function nodeWorkloads(): MorphToMany
+    {
+        return $this->morphedByMany(NodeWorkload::class, 'taggable');
+    }
+
+    public function nodeStacks(): MorphToMany
+    {
+        return $this->morphedByMany(NodeStack::class, 'taggable');
     }
 }

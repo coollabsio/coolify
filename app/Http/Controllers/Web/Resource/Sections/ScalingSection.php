@@ -36,8 +36,6 @@ class ScalingSection extends Controller implements ResourceSection, SectionRoute
     public static function props(Model $resource, Request $request): array
     {
         /** @var Application $resource */
-        $maxAge = (string) $resource->sticky_session_max_age;
-
         return [
             'servers' => ServersSection::props($resource, $request),
             'scaling' => [
@@ -52,9 +50,11 @@ class ScalingSection extends Controller implements ResourceSection, SectionRoute
                     'loadBalancerStrategy' => $resource->load_balancer_strategy->value,
                     'isStickySessionEnabled' => (bool) $resource->is_sticky_session_enabled,
                     'stickySessionCookieName' => (string) $resource->sticky_session_cookie_name,
-                    'stickySessionMaxAge' => $maxAge,
+                    'stickySessionMaxAge' => (string) $resource->sticky_session_max_age,
                 ],
-                ...SaveApplicationScaling::viewData($resource, $maxAge),
+                'minStickySessionMaxAge' => Application::MIN_STICKY_SESSION_MAX_AGE,
+                'maxStickySessionMaxAge' => Application::MAX_STICKY_SESSION_MAX_AGE,
+                ...SaveApplicationScaling::viewData($resource),
                 'url' => route('project.application.scaling.save', $request->route()->parameters(), absolute: false),
             ],
         ];

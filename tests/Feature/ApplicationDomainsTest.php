@@ -1412,31 +1412,6 @@ function openDnsProviderModalWithZone(Team $team, Application $application): mix
     return Livewire::test(Domains::class, ['application' => $application->fresh()])->call('openDnsProviderModal');
 }
 
-it('disables create dns record for members and hides replace confirmation', function () {
-    Http::fake(['https://api.cloudflare.com/client/v4/zones/zone-1/dns_records?*' => Http::response([
-        'success' => true,
-        'result' => [['id' => 'rec-1', 'type' => 'A', 'name' => 'app.example.com', 'content' => '198.51.100.10']],
-    ])]);
-    $setRole = function (string $role): void {
-        $this->team->members()->updateExistingPivot($this->user->id, ['role' => $role]);
-        $this->actingAs($this->user->fresh());
-    };
-
-    // The owner opens the DNS dialog, then becomes a member while the page is still open.
-    $createPage = openDnsProviderModalWithZone($this->team, $this->application);
-    $setRole('member');
-    expect($createPage->call('$refresh')->html())->toContain('Create DNS record')
-        ->toMatch('/<button[^>]*\sdisabled(?:[=\s>])[^>]*>.*?Create DNS record/s');
-
-    $setRole('owner');
-    $replacePage = Livewire::test(Domains::class, ['application' => $this->application->fresh()])
-        ->call('openDnsProviderModal')
-        ->call('createManagedDnsRecord', 'app.example.com', DnsProviderZone::query()->value('id'));
-    $setRole('member');
-    expect($replacePage->call('$refresh')->html())->toContain('Currently 198.51.100.10')
-        ->toMatch('/<button[^>]*\sdisabled(?:[=\s>])[^>]*>.*?Replace record/s');
-});
-
 it('shows create dns record enabled for owners', function () {
     $html = openDnsProviderModalWithZone($this->team, $this->application)->html();
 

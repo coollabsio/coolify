@@ -1,12 +1,18 @@
 <script lang="ts" module>
     export type PendingProps = {
         type: string;
-        destination: string;
+        destination?: string;
+        /** `cluster:<uuid>` or `node:<uuid>`; null for a Docker destination. */
+        target: string | null;
+        /** Each service of a stack runs on the least loaded server of the cluster. */
+        spread: boolean;
         databaseImage: string | null;
         createOnLoad: boolean;
         pendingName: string | null;
         pendingLogo: string | null;
     };
+
+    export type ClusterError = { title: string; message: string };
 </script>
 
 <script lang="ts">
@@ -18,7 +24,12 @@
     import { onMount } from 'svelte';
     import { openPage, post } from './api';
 
-    let { pending, storeUrl }: { pending: PendingProps; storeUrl: string } = $props();
+    let { pending, urls, onclustererror }: {
+        pending: PendingProps;
+        urls: Record<string, string>;
+        /** A cluster could not take the resource: the page shows the reason above the picker. */
+        onclustererror: (error: ClusterError) => void;
+    } = $props();
 
     // svelte-ignore state_referenced_locally (a failed creation shows the confirmation, as Livewire resets createOnLoad)
     let creating = $state(pending.createOnLoad);
@@ -27,13 +38,17 @@
     async function create(): Promise<void> {
         if (busy) return;
         busy = true;
-        const answer = await post<{ redirect?: string }>(storeUrl, {
+        const answer = await post<{ redirect?: string; clusterError?: ClusterError }>(pending.target ? urls.storeCluster : urls.store, {
             type: pending.type,
-            destination: pending.destination,
+            ...(pending.target ? { target: pending.target, spread: pending.spread } : { destination: pending.destination }),
             database_image: pending.databaseImage,
         });
         if (answer.redirect) {
             openPage(answer.redirect);
+            return;
+        }
+        if (answer.clusterError) {
+            onclustererror(answer.clusterError);
             return;
         }
         busy = false;

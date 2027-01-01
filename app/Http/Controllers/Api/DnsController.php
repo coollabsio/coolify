@@ -463,7 +463,7 @@ class DnsController extends Controller
         } catch (LockTimeoutException) {
             return response()->json(['message' => $this->busyMessage(strtolower($hostname))], 423);
         } catch (RuntimeException $e) {
-            return response()->json(['message' => $e->getMessage()], 400);
+            return response()->json(['message' => userErrorMessage($e)], 400);
         }
     }
 

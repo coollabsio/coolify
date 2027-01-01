@@ -731,6 +731,7 @@ class ServerTransferExporter
             'port' => $server->port ?: 22,
             'user' => (string) $server->user,
             'proxy' => $server->proxy?->toArray() ?? [],
+            'detected_traefik_version' => $server->detected_traefik_version,
             'server_role' => $server->settings->effectiveServerRole()->value,
             'is_build_server' => $server->isBuildServer(),
             'cloud_provider_token_uuid' => $server->cloudProviderToken?->uuid,
@@ -891,7 +892,10 @@ class ServerTransferExporter
             $source = $ends->get($link->source_type.':'.$link->source_id);
             $target = $ends->get($link->target_type.':'.$link->target_id);
             if (! $source || ! $target) {
-                $leftOut++;
+                // The canvas does not show a link to a resource that was deleted or moved to another environment.
+                if ($link->source?->environment_id === $environment->id && $link->target?->environment_id === $environment->id) {
+                    $leftOut++;
+                }
 
                 continue;
             }

@@ -1,0 +1,22 @@
+{
+    "source": "tests/Feature/FetchFluxNodeInformationTest.php",
+    "recordings": [
+        {
+            "tests": [
+                "it fetches and stores server information through Flux",
+                "it rejects invalid resource utilization values",
+                "it rejects an invalid Flux server information response",
+                "it keeps metadata that another writer stored while the request was in flight"
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "path": "/v1/commands/system.info",
+                    "body": {
+                        "server_id": "<id:1>"
+                    }
+                }
+            ]
+        }
+    ]
+}

@@ -11,7 +11,7 @@
     import Swatch, { type CustomTheme } from '@/components/appearance/Swatch.svelte';
     import Button from '@/components/ui/Button.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
-    import { toast, type ToastType } from '@/lib/toast';
+    import { submitJson } from '@/lib/http';
 
     let { code: savedCode, canUpdate, url }: InstanceCustomThemeProps = $props();
 
@@ -20,44 +20,15 @@
     let error = $state<string | null>(null);
 
     type InstanceThemeControls = CustomThemeEditor & { customTheme: CustomTheme | null; openCustomDialog(): void };
-    type SaveResponse = {
-        customTheme?: string | null;
-        toast?: { type: ToastType; title: string; description?: string };
-        errors?: { custom_theme?: string };
-    };
 
     /** The `$wire.saveCustomTheme()` of the Blade page: the saved code, or undefined when the save failed. */
     async function saveCustomTheme(next: string | null): Promise<string | null | undefined> {
-        let response: Response;
-        try {
-            response = await fetch(url, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: {
-                    Accept: 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-                },
-                body: JSON.stringify({ code: next }),
-            });
-        } catch {
-            toast('error', 'Something went wrong.');
+        const result = await submitJson<{ customTheme?: string | null }>(url, { code: next });
+        error = result.errors.custom_theme ?? null;
+        if (!result.ok) {
             return undefined;
         }
-        const body = (await response.json().catch(() => ({}))) as SaveResponse;
-        if (!response.ok) {
-            error = body.errors?.custom_theme ?? null;
-            if (!error) {
-                toast('error', response.status === 403 ? 'You are not allowed to do this.' : 'Something went wrong.');
-            }
-            return undefined;
-        }
-        error = null;
-        code = body.customTheme ?? null;
-        if (body.toast) {
-            toast(body.toast.type, body.toast.title, body.toast.description);
-        }
+        code = result.body?.customTheme ?? null;
         return code;
     }
 

@@ -7,7 +7,6 @@ use App\Actions\Application\FillApplicationGeneralSettings;
 use App\Actions\Application\GenerateApplicationLabels;
 use App\Actions\Application\ReadApplicationGeneralSettings;
 use App\Actions\Application\ValidateApplicationGeneralSettings;
-use App\Enums\HttpBasicAuthHashAlgorithm;
 use App\Livewire\Project\Service\Storage;
 use App\Livewire\Project\Shared\EnvironmentVariable\All;
 use App\Models\Application;
@@ -18,6 +17,7 @@ use App\Support\ValidationPatterns;
 use App\Traits\AuditsApplicationSettings;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
@@ -127,22 +127,6 @@ class General extends Component
 
     private bool $managedLabelsSwitchConfirmed = false;
 
-    public bool $isHttpBasicAuthEnabled = false;
-
-    public ?string $httpBasicAuthUsername = null;
-
-    public ?string $httpBasicAuthPassword = null;
-
-    public string $httpBasicAuthHashAlgorithm = HttpBasicAuthHashAlgorithm::BCRYPT->value;
-
-    public int $httpBasicAuthBcryptCost = 10;
-
-    public int $httpBasicAuthArgon2idMemoryCost = 65536;
-
-    public int $httpBasicAuthArgon2idTimeCost = 4;
-
-    public ?string $ipAllowlist = null;
-
     public ?string $watchPaths = null;
 
     public string $redirect;
@@ -176,13 +160,13 @@ class General extends Component
 
     protected function rules(): array
     {
-        return ValidateApplicationGeneralSettings::rules($this->application ?? null, [
+        return Arr::except(ValidateApplicationGeneralSettings::rules($this->application ?? null, [
             'fqdn' => $this->fqdn,
             'gitRepository' => $this->gitRepository ?? null,
             'installCommand' => $this->installCommand,
             'buildCommand' => $this->buildCommand,
             'startCommand' => $this->startCommand,
-        ]);
+        ]), $this->ingressFields());
     }
 
     protected function messages(): array
@@ -268,10 +252,21 @@ class General extends Component
             }
         } else {
             // From model to properties. Commands, configuration, and secrets can embed credentials, so only users who can update the application get them.
-            foreach (ReadApplicationGeneralSettings::run($this->application, auth()->user()) as $property => $value) {
+            $values = ReadApplicationGeneralSettings::run($this->application, auth()->user());
+            foreach (Arr::except($values, $this->ingressFields()) as $property => $value) {
                 $this->{$property} = $value;
             }
         }
+    }
+
+    /**
+     * Fields of the shared General actions that are not on this page: they are on the Domains page (IngressOptions).
+     *
+     * @return list<string>
+     */
+    private function ingressFields(): array
+    {
+        return array_keys(FillApplicationGeneralSettings::INGRESS_COLUMNS);
     }
 
     /**
@@ -315,14 +310,6 @@ class General extends Component
             'postDeploymentCommand' => $this->postDeploymentCommand,
             'postDeploymentCommandContainer' => $this->postDeploymentCommandContainer,
             'customNginxConfiguration' => $this->customNginxConfiguration,
-            'isHttpBasicAuthEnabled' => $this->isHttpBasicAuthEnabled,
-            'httpBasicAuthUsername' => $this->httpBasicAuthUsername,
-            'httpBasicAuthPassword' => $this->httpBasicAuthPassword,
-            'httpBasicAuthHashAlgorithm' => $this->httpBasicAuthHashAlgorithm,
-            'httpBasicAuthBcryptCost' => $this->httpBasicAuthBcryptCost,
-            'httpBasicAuthArgon2idMemoryCost' => $this->httpBasicAuthArgon2idMemoryCost,
-            'httpBasicAuthArgon2idTimeCost' => $this->httpBasicAuthArgon2idTimeCost,
-            'ipAllowlist' => $this->ipAllowlist,
             'watchPaths' => $this->watchPaths,
             'redirect' => $this->redirect,
             'isStatic' => $this->isStatic,
@@ -355,15 +342,11 @@ class General extends Component
             $oldIsContainerLabelEscapeEnabled = $this->application->settings->is_container_label_escape_enabled;
             $oldIsPreserveRepositoryEnabled = $this->application->settings->is_preserve_repository_enabled;
             $oldIsSpa = $this->application->settings->is_spa;
-            $oldIsHttpBasicAuthEnabled = $this->application->is_http_basic_auth_enabled;
 
             $this->syncData(toModel: true);
 
             if ($oldIsSpa !== $this->isSpa) {
                 $this->generateNginxConfiguration($this->isSpa ? 'spa' : 'static');
-            }
-            if ($oldIsHttpBasicAuthEnabled !== $this->isHttpBasicAuthEnabled || $this->application->isDirty(['http_basic_auth_hash_algorithm', 'http_basic_auth_bcrypt_cost', 'http_basic_auth_argon2id_memory_cost', 'http_basic_auth_argon2id_time_cost'])) {
-                $this->application->save();
             }
 
             $this->dispatch('success', 'Settings saved.');

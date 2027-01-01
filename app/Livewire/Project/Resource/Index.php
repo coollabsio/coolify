@@ -79,6 +79,7 @@ class Index extends Component
         $this->allProjects = Project::ownedByCurrentTeamCached();
         $environmentRelations = [
             'applications:id,uuid,name,environment_id',
+            'nodeWorkloads:id,uuid,name,environment_id',
             'services:id,uuid,name,environment_id',
             'postgresqls:id,uuid,name,environment_id',
             'redis:id,uuid,name,environment_id',
@@ -99,6 +100,7 @@ class Index extends Component
 
         $this->environment = $environment->loadCount([
             'applications',
+            'nodeWorkloads',
             'redis',
             'postgresqls',
             'mysqls',
@@ -141,6 +143,9 @@ class Index extends Component
             'configStatus' => $this->configStatus(),
             'configUrl' => EnvironmentConfigurationPage::url($this->environment),
             'applicationsJs' => $this->toSearchableArray($this->applications, 'application', 'Application'),
+            'nodeWorkloadsJs' => ListEnvironmentResources::clusterRows($this->environment, $this->project->uuid, fn ($item): array => [
+                'logoHtml' => Blade::render('<x-resource-logo :resource="$resource" />', ['resource' => $item]),
+            ]),
             'postgresqlsJs' => $this->toSearchableArray($this->postgresqls, 'database', 'Database'),
             'redisJs' => $this->toSearchableArray($this->redis, 'database', 'Database'),
             'mongodbsJs' => $this->toSearchableArray($this->mongodbs, 'database', 'Database'),

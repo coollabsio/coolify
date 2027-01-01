@@ -229,6 +229,7 @@ test('service database is_public sent as a number or string starts or stops the 
 ]);
 
 test('backup_now needs the deploy permission when creating a database backup', function (array $abilities, int $status) {
+    $this->database->update(['status' => 'running:healthy']);
     $response = $this->withHeaders(deployAbilityHeaders($this->user, $this->team->id, $abilities))
         ->postJson("/api/v1/databases/{$this->database->uuid}/backups", ['frequency' => 'daily', 'backup_now' => true])
         ->assertStatus($status);
@@ -254,6 +255,7 @@ test('write-only token can create a database backup schedule without backup_now'
 });
 
 test('backup_now needs the deploy permission when updating a database backup', function (array $abilities, int $status) {
+    $this->database->update(['status' => 'running:healthy']);
     $backup = ScheduledDatabaseBackup::create([
         'frequency' => 'daily',
         'database_id' => $this->database->id,
@@ -321,3 +323,47 @@ test('write-only token cannot run a volume backup now', function () {
 
     Queue::assertNothingPushed();
 });
+
+test('a new port or timeout of a public database restarts its proxy and needs the deploy permission', function (bool $inService, array $changes, array $abilities, int $status, bool $restarts) {
+    $public = ['is_public' => true, 'public_port' => 25433, 'public_port_timeout' => 3600];
+    if ($inService) {
+        $service = Service::factory()->create($this->destinationAttributes + [
+            'server_id' => $this->server->id,
+            'docker_compose_raw' => "services:\n  postgres:\n    image: postgres:17-alpine\n",
+        ]);
+        $database = ServiceDatabase::create($public + [
+            'uuid' => (string) Str::uuid(),
+            'name' => 'postgres',
+            'service_id' => $service->id,
+            'image' => 'postgres:17-alpine',
+        ]);
+        $path = "/api/v1/services/{$service->uuid}/databases/{$database->uuid}";
+    } else {
+        $database = $this->database;
+        $database->update($public);
+        $path = "/api/v1/databases/{$database->uuid}";
+    }
+
+    $response = $this->withHeaders(deployAbilityHeaders($this->user, $this->team->id, $abilities))
+        ->patchJson($path, $changes)
+        ->assertStatus($status);
+
+    $stored = $database->fresh()->only(array_keys($changes));
+    if ($status === 403) {
+        $response->assertJsonPath('message', 'Missing required permissions: deploy. Changing the public port or timeout of a public database restarts its proxy on the server, so it needs a token with the deploy permission.');
+        expect($stored)->not->toEqual($changes);
+    } else {
+        expect($stored)->toEqual($changes);
+    }
+    $starts = Queue::pushed(JobDecorator::class, fn ($decorator) => $decorator->getAction()::class === StartDatabaseProxy::class);
+    expect($starts)->toHaveCount($restarts ? 1 : 0);
+})->with([
+    'standalone database' => [false],
+    'service database' => [true],
+])->with([
+    'new port, write only' => [['public_port' => 25434], ['write'], 403, false],
+    'new port' => [['public_port' => 25434], ['write', 'deploy'], 200, true],
+    'new timeout, write only' => [['public_port_timeout' => 60], ['write'], 403, false],
+    'new timeout' => [['public_port_timeout' => 60], ['write', 'deploy'], 200, true],
+    'unchanged values, write only' => [['public_port' => 25433, 'public_port_timeout' => 3600], ['write'], 200, false],
+]);

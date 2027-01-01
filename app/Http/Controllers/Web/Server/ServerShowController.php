@@ -15,6 +15,7 @@ use App\Models\Server;
 use App\Models\Team;
 use App\Services\ServerTransfer\ServerTransferClaimer;
 use App\Support\HtmlSegments;
+use App\Support\ServerDetails;
 use App\Support\ServerLayout;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -75,6 +76,7 @@ class ServerShowController extends Controller
                 'isLocalhost' => $server->isLocalhost(),
                 'isFunctional' => $server->isFunctional(),
                 'isTransferredAway' => $server->isTransferredAway(),
+                'canRestoreIp' => $canUpdate && $server->restorablePreviousIp() !== null,
                 'canBeValidated' => $server->canBeValidated(),
                 'forceDisabledCloud' => $server->isForceDisabled() && isCloud(),
                 'canBeReEnabled' => $server->canBeReEnabled(),
@@ -82,16 +84,9 @@ class ServerShowController extends Controller
                 'teamId' => $server->team_id,
                 'hostKeyPending' => filled($server->settings->ssh_host_key_pending),
                 'hasMetadata' => (bool) $metadata,
-                'details' => $metadata ? [
-                    ['label' => 'Operating system', 'value' => (string) ($metadata['os'] ?? 'N/A')],
-                    ['label' => 'Architecture', 'value' => (string) ($metadata['arch'] ?? 'N/A')],
-                    ['label' => 'Kernel', 'value' => (string) ($metadata['kernel'] ?? 'N/A')],
-                    ['label' => 'CPU cores', 'value' => (string) ($metadata['cpus'] ?? 'N/A')],
-                    ['label' => 'Memory', 'value' => isset($metadata['memory_bytes']) ? round($metadata['memory_bytes'] / 1073741824, 1).' GB' : 'N/A'],
-                    ['label' => 'Docker version', 'value' => $server->dockerVersion() ?? 'N/A'],
-                    ['label' => 'Compose version', 'value' => $server->composeVersion() ?? 'N/A'],
-                    ['label' => 'Up since', 'value' => (string) ($metadata['uptime_since'] ?? 'N/A')],
-                ] : null,
+                'details' => $metadata
+                    ? collect(ServerDetails::rows($server))->map(fn (string $value, string $label): array => ['label' => $label, 'value' => $value])->values()->all()
+                    : null,
                 // components/server/gpu-list.blade.php: null = not checked yet; the section hides when no GPU was found.
                 'gpus' => $metadata && $gpus !== [] ? ['list' => $gpus === null ? null : array_values(array_map(fn (array $gpu): array => [
                     'index' => $gpu['index'] ?? null,
@@ -195,6 +190,13 @@ class ServerShowController extends Controller
         }
 
         try {
+            if ($request->boolean('restorePreviousIp')) {
+                if (! $server->restorePreviousIp()) {
+                    return response()->json(['start' => false, 'toasts' => [['error', null, 'The previous IP address cannot be restored. Set the IP address manually.']]]);
+                }
+
+                return response()->json(['start' => true, 'restoredIp' => $server->ip, 'toasts' => []]);
+            }
             if ($server->vultr_instance_id) {
                 $status = $server->refreshVultrState();
                 $server->refresh();

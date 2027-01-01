@@ -6,6 +6,8 @@ use App\Actions\Search\BuildCreatableItems;
 use App\Actions\Search\BuildSearchIndex;
 use App\Actions\Search\ResourceCreationTargets;
 use App\Models\GithubApp;
+use App\Models\Node;
+use App\Services\Access\AccessResolver;
 use Livewire\Component;
 
 class GlobalSearch extends Component
@@ -44,6 +46,16 @@ class GlobalSearch extends Component
     public $availableEnvironments = [];
 
     public $selectedServerId = null;
+
+    /**
+     * The clusters and cluster servers that the selected type can run on, listed with the Docker servers.
+     *
+     * @var list<array{kind: string, uuid: string, name: string, description: string}>
+     */
+    public $availableClusterTargets = [];
+
+    /** @var array{cluster?: string, server?: string}|null The chosen cluster or cluster server, instead of a Docker server. */
+    public $selectedClusterTarget = null;
 
     public $selectedDestinationUuid = null;
 
@@ -154,6 +166,7 @@ class GlobalSearch extends Component
             // Quick Actions
             'new project' => 'project',
             'new server' => 'server',
+            'new cluster server' => 'cluster-server',
             'new team' => 'team',
             'new storage' => 'storage',
             'new s3' => 'storage',
@@ -224,6 +237,10 @@ class GlobalSearch extends Component
 
         if ($type === 'team') {
             return true;
+        }
+
+        if ($type === 'cluster-server') {
+            return nodesEnabled() && $user->can('create', Node::class) && app(AccessResolver::class)->coversWholeTeam($user, $user->currentTeam()->id);
         }
 
         if ($type === 'source') {
@@ -473,6 +490,7 @@ class GlobalSearch extends Component
 
         // Reset selections
         $this->selectedServerId = null;
+        $this->selectedClusterTarget = null;
         $this->selectedDestinationUuid = null;
         $this->selectedProjectUuid = null;
         $this->selectedEnvironmentUuid = null;
@@ -488,12 +506,24 @@ class GlobalSearch extends Component
         }
         $this->loadingServers = true;
         $this->availableServers = ResourceCreationTargets::make()->servers()['items'];
+        $this->availableClusterTargets = ResourceCreationTargets::make()->clusterTargets((string) $this->selectedResourceType);
         $this->loadingServers = false;
 
-        // Auto-select if only one server
-        if (count($this->availableServers) === 1) {
+        // Auto-select if only one server, and no cluster can be chosen instead
+        if (count($this->availableServers) === 1 && $this->availableClusterTargets === []) {
             $this->selectServer($this->availableServers[0]['id']);
         }
+    }
+
+    public function selectClusterTarget(string $kind, string $uuid): void
+    {
+        if (! ResourceCreationTargets::make()->hasClusterTarget((string) $this->selectedResourceType, $kind, $uuid)) {
+            $this->dispatch('error', message: ResourceCreationTargets::TARGET_NOT_AVAILABLE_MESSAGE);
+
+            return;
+        }
+        $this->selectedClusterTarget = [$kind => $uuid];
+        $this->loadProjects();
     }
 
     public function selectServer($serverId, $shouldProgress = true)
@@ -595,6 +625,23 @@ class GlobalSearch extends Component
 
     private function completeResourceCreation()
     {
+        if ($this->selectedClusterTarget !== null && $this->selectedProjectUuid && $this->selectedEnvironmentUuid && $this->selectedResourceType) {
+            $kind = (string) array_key_first($this->selectedClusterTarget);
+            $parameters = ResourceCreationTargets::make()->chooseClusterTarget(
+                (string) $this->selectedResourceType,
+                $kind,
+                (string) $this->selectedClusterTarget[$kind],
+                (string) $this->selectedProjectUuid,
+                (string) $this->selectedEnvironmentUuid,
+            );
+            if ($parameters === null) {
+                $this->dispatch('error', ResourceCreationTargets::CHOICE_NOT_FOUND_MESSAGE);
+
+                return;
+            }
+
+            return redirectRoute($this, 'project.resource.create', $parameters);
+        }
         // All selections made - navigate to resource creation
         if ($this->selectedProjectUuid && $this->selectedEnvironmentUuid && $this->selectedResourceType && $this->selectedServerId !== null && $this->selectedDestinationUuid) {
             $parameters = ResourceCreationTargets::make()->choose(
@@ -624,6 +671,8 @@ class GlobalSearch extends Component
         $this->selectedProjectUuid = null;
         $this->selectedEnvironmentUuid = null;
         $this->availableServers = [];
+        $this->availableClusterTargets = [];
+        $this->selectedClusterTarget = null;
         $this->availableDestinations = [];
         $this->availableProjects = [];
         $this->availableEnvironments = [];
@@ -639,6 +688,15 @@ class GlobalSearch extends Component
             if (count($this->availableProjects) > 1) {
                 return; // Stop here - user can choose a project
             }
+        }
+
+        // From Project Selection after a cluster target → go back to the target list
+        if ($this->selectedClusterTarget !== null) {
+            $this->selectedClusterTarget = null;
+            $this->selectedProjectUuid = null;
+            $this->selectedEnvironmentUuid = null;
+
+            return;
         }
 
         // From Project Selection → go back to Destination (if multiple) or further
@@ -657,7 +715,7 @@ class GlobalSearch extends Component
             $this->selectedDestinationUuid = null;
             $this->selectedProjectUuid = null;
             $this->selectedEnvironmentUuid = null;
-            if (count($this->availableServers) > 1) {
+            if (count($this->availableServers) > 1 || $this->availableClusterTargets !== []) {
                 return; // Stop here - user can choose a server
             }
         }

@@ -2,6 +2,7 @@
 
 namespace App\Services\Dns;
 
+use App\Models\Node;
 use App\Models\Server;
 use App\Support\DnsRecordHints;
 
@@ -72,6 +73,14 @@ final class ServerDnsAddresses
         }
 
         return [$ipv4, $ipv6];
+    }
+
+    /** A cluster Node (v5) has one address, like a v4 server that does not run Coolify. */
+    public static function forNode(Node $node): self
+    {
+        $resolved = resolveServerIpAddress($node->ip);
+
+        return new self($resolved['ip'] ?? $resolved['configured'], $resolved['configured'], false);
     }
 
     /**

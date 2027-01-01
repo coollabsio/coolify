@@ -2,13 +2,13 @@
     // livewire/server/swarm.blade.php (Livewire\Server\Swarm). Each listbox posts both roles at once (instantSave());
     // the server answers with the page.
     import { router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import type { ServerLayoutData } from '@/components/server/types';
     import Callout from '@/components/ui/Callout.svelte';
     import DeprecatedBadge from '@/components/ui/DeprecatedBadge.svelte';
     import Listbox, { type ListboxValue } from '@/components/ui/Listbox.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     type SwarmRoles = { isSwarmManager: boolean; isSwarmWorker: boolean };
 
@@ -23,14 +23,13 @@
     } = $props();
 
     const bool = (value: boolean): string => (value ? 'true' : 'false');
-    let manager = $state('false');
-    let worker = $state('false');
-    $effect.pre(() => {
-        const next = serverForm;
-        untrack(() => {
-            manager = bool(next.isSwarmManager);
-            worker = bool(next.isSwarmWorker);
-        });
+    // svelte-ignore state_referenced_locally
+    let manager = $state(bool(serverForm.isSwarmManager));
+    // svelte-ignore state_referenced_locally
+    let worker = $state(bool(serverForm.isSwarmWorker));
+    onPropReload('form', () => {
+        manager = bool(serverForm.isSwarmManager);
+        worker = bool(serverForm.isSwarmWorker);
     });
 
     function save(): Promise<void> {

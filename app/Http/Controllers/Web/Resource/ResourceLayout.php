@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Web\Resource;
 
 use App\Enums\ApplicationRecommendation;
 use App\Models\Application;
+use App\Models\NodeStack;
 use App\Models\Service;
 use App\Services\ImageScan\SecurityStatus;
 use App\Services\TemplateUpdateChecker;
@@ -24,6 +25,10 @@ final class ResourceLayout
      */
     public static function props(ConfigurationResource $resolved, Request $request, string $routeName): array
     {
+        if ($resolved->isCluster()) {
+            return ClusterResourceLayout::props($resolved, $request, $routeName);
+        }
+
         $resource = $resolved->resource;
         $parameters = $resolved->routeParameters();
         $menu = self::menu($resolved, $request, $routeName);
@@ -79,21 +84,33 @@ final class ResourceLayout
         $environment = $resolved->environment;
         $projects = $team?->projects()->orderBy('id')->get() ?? collect([$project]);
         $environments = $project->environments()->get();
+        $current = $resolved->isCluster() ? ClusterResourceLayout::breadcrumbResource($resolved) : $resolved->resource;
+        $clusterRoute = fn (string $type, string $parameter, string $uuid): string => route("project.{$type}.show", [
+            'project_uuid' => $project->uuid,
+            'environment_uuid' => $environment->uuid,
+            $parameter => $uuid,
+        ], absolute: false);
 
         $resources = collect()
             ->concat($environment->applications->map(fn ($application) => ['type' => 'application', 'resource' => $application]))
             ->concat($environment->databases()->map(fn ($database) => ['type' => 'database', 'resource' => $database]))
             ->concat($environment->services->map(fn ($service) => ['type' => 'service', 'resource' => $service]))
+            ->concat($environment->nodeWorkloads->whereNull('node_stack_id')->map(fn ($workload) => ['type' => 'cluster-application', 'resource' => $workload]))
+            ->concat(NodeStack::query()->where('environment_id', $environment->id)->get()->map(fn ($stack) => ['type' => 'cluster-stack', 'resource' => $stack]))
             ->sortBy(fn (array $item) => strtolower((string) $item['resource']->name))
             ->map(fn (array $item): array => [
                 'label' => (string) $item['resource']->name,
                 'uuid' => $item['resource']->uuid,
-                'href' => route("project.{$item['type']}.configuration", [
-                    'project_uuid' => $project->uuid,
-                    'environment_uuid' => $environment->uuid,
-                    "{$item['type']}_uuid" => $item['resource']->uuid,
-                ], absolute: false),
-                'active' => $item['resource']->uuid === $resolved->resource->uuid,
+                'href' => match ($item['type']) {
+                    'cluster-application' => $clusterRoute('cluster-application', 'workload_uuid', $item['resource']->uuid),
+                    'cluster-stack' => $clusterRoute('cluster-stack', 'stack_uuid', $item['resource']->uuid),
+                    default => route("project.{$item['type']}.configuration", [
+                        'project_uuid' => $project->uuid,
+                        'environment_uuid' => $environment->uuid,
+                        "{$item['type']}_uuid" => $item['resource']->uuid,
+                    ], absolute: false),
+                },
+                'active' => $item['resource']->uuid === $current->uuid,
             ])
             ->values()
             ->all();
@@ -128,8 +145,8 @@ final class ResourceLayout
                 ],
                 [
                     'title' => 'Resources',
-                    'label' => (string) $resolved->resource->name,
-                    'uuid' => $resolved->resource->uuid,
+                    'label' => (string) $current->name,
+                    'uuid' => $current->uuid,
                     'items' => $resources,
                     'status' => null,
                     // components/resource/ResourceLayout.svelte teleports the status and the star into this slot.
@@ -210,7 +227,7 @@ final class ResourceLayout
             ['label' => 'Deployment Logs', 'route' => 'project.application.deployment.index', 'icon' => 'time-back', 'active' => str_starts_with($routeName, 'project.application.deployment'), 'badge' => 'deployment'],
             ['label' => 'Runtime Logs', 'route' => 'project.application.logs', 'icon' => 'unordered-list'],
             ['label' => 'Git Source', 'route' => 'project.application.source', 'icon' => 'sources', 'visible' => $application->git_based()],
-            ['label' => 'Scaling', 'route' => 'project.application.scaling', 'icon' => 'servers', 'badge' => 'servers'],
+            ['label' => 'Scaling', 'route' => 'project.application.scaling', 'icon' => 'layers', 'badge' => 'servers'],
             ['label' => 'Scheduled Tasks', 'route' => 'project.application.scheduled-tasks.show', 'icon' => 'calendar', 'active' => str_starts_with($routeName, 'project.application.scheduled-tasks')],
             ['label' => 'Webhooks', 'route' => 'project.application.webhooks', 'icon' => 'webhook'],
             ['label' => 'Preview Deployments', 'route' => 'project.application.preview-deployments', 'icon' => 'eye', 'visible' => $application->git_based() || $application->build_pack === 'dockerimage'],
@@ -226,14 +243,17 @@ final class ResourceLayout
             ['label' => 'Danger Zone', 'route' => 'project.application.danger', 'icon' => 'danger'],
         ];
         $groups = [
-            'Settings' => ['General', 'Domains', 'Environment Variables', 'Persistent Storage', 'Advanced', 'Swarm', 'Healthcheck'],
+            'Settings' => ['General', 'Scaling', 'Domains', 'Environment Variables', 'Persistent Storage', 'Advanced', 'Swarm', 'Healthcheck'],
             'Observe & troubleshoot' => ['Runtime Logs', 'Deployment Logs', 'Terminal', 'Files', 'Metrics', 'Analytics', 'Security'],
-            'Deploy' => ['Git Source', 'Scaling', 'Preview Deployments'],
+            'Deploy' => ['Git Source', 'Preview Deployments'],
             'Automation' => ['Scheduled Tasks', 'Webhooks', 'Backups'],
             'Operations' => ['Resource Operations', 'Maintenance Mode', 'Resource Limits', 'Rollback', 'Tags'],
             'Danger Zone' => ['Danger Zone'],
         ];
         $isComposeApp = $application->build_pack === 'dockercompose';
+        $hasApplicationDomain = $isComposeApp
+            ? collect(json_decode($application->docker_compose_domains ?? '', true) ?: [])->contains(fn ($serviceDomain) => filled(data_get($serviceDomain, 'domain')))
+            : filled($application->fqdn);
         $pageSections = [
             'project.application.configuration' => array_values(array_filter([
                 ApplicationRecommendation::openFor($application)->isNotEmpty() || ApplicationRecommendation::dismissedFor($application)->isNotEmpty()
@@ -243,10 +263,15 @@ final class ResourceLayout
                 ['id' => 'build-pipeline-section', 'label' => 'Build & deploy'],
                 $isComposeApp ? null : ['id' => 'container-section', 'label' => 'Container'],
             ])),
+            'project.application.domains' => array_values(array_filter([
+                ['id' => 'domains-section', 'label' => 'Domains'],
+                $hasApplicationDomain && $application->settings->is_container_label_readonly_enabled
+                    ? ['id' => 'domain-redirects-section', 'label' => 'Redirects'] : null,
+                $hasApplicationDomain ? ['id' => 'application-ingress-options', 'label' => 'Ingress options'] : null,
+            ])),
             'project.application.advanced' => [
                 ['id' => 'advanced-build-section', 'label' => 'Build & deploy'],
                 ['id' => 'advanced-container-section', 'label' => 'Container'],
-                ['id' => 'advanced-proxy-section', 'label' => 'Proxy'],
             ],
             'project.application.webhooks' => [
                 ['id' => 'deploy-webhook-section', 'label' => 'Deploy webhook'],

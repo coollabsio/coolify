@@ -214,6 +214,23 @@ final class GoldenHarness
     }
 
     /**
+     * Only creates the rows of an application fixture, for a runtime that runs the deployment itself. Returns the ID
+     * of the queued deployment.
+     *
+     * @param  array<string, mixed>  $fixture
+     */
+    public static function seedDeployment(array $fixture): int
+    {
+        $harness = new self($fixture);
+        $server = $harness->createServer();
+        $harness->createBuildServer($server);
+        $harness->createOtherProjects($server);
+        $harness->createMembers($server);
+
+        return $harness->createApplicationDeployment($server)->id;
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function execute(): array

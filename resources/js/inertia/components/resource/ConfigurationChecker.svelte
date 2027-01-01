@@ -2,19 +2,20 @@
     // livewire/project/shared/configuration-checker.blade.php: the missing required variables of a service (popup),
     // and the "Changes pending" warning of the top bar (components/configuration-warning.blade.php) with the diff dialog.
     import AppLink from '@/components/ui/AppLink.svelte';
+    import PendingChangesWarning from '@/components/ui/PendingChangesWarning.svelte';
     import PopupSmall from '@/components/ui/PopupSmall.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import { teleport } from '@/components/server/api';
-    import { trapFocus } from '@/lib/focusTrap';
+    import { trap } from '@/lib/focusTrap';
     import { portal } from '@/lib/portal';
-    import { clickOutside } from '@/lib/shell.svelte';
     import { alpineFade } from '@/lib/transitions';
     import ConfigurationDiff from './ConfigurationDiff.svelte';
+    import type { ClusterLayoutData } from './clusterTypes';
     import type { ResourceLayoutData, ResourceLive } from './types';
 
     // `live`: the merged live state of ResourceLayout (the 10 s poll and the team events replace `layout.live`).
-    let { layout, live, onrestart }: { layout: ResourceLayoutData; live: ResourceLive; onrestart: () => void } = $props();
+    let { layout, live, onrestart }: { layout: ResourceLayoutData | ClusterLayoutData; live: Pick<ResourceLive, 'checker'>; onrestart: () => void } = $props();
 
     const checker = $derived(live.checker);
     const diff = $derived(checker.diff);
@@ -22,81 +23,48 @@
     const reasonText = $derived(buildReasons.slice(0, 3).join(', ') + (buildReasons.length > 3 ? ` and ${buildReasons.length - 3} more` : ''));
     const titleId = $props.id();
 
-    let warningOpen = $state(false);
-    let warningOpenMobile = $state(false);
     let diffOpen = $state(false);
-
-    function trap(node: HTMLElement): { destroy(): void } {
-        const release = trapFocus(node);
-        return { destroy: release };
-    }
 </script>
 
-<svelte:window onkeydown={(event) => {
-    if (event.key === 'Escape') {
-        warningOpen = false;
-        warningOpenMobile = false;
-        diffOpen = false;
-    }
-}} />
+<svelte:window onkeydown={(event) => event.key === 'Escape' && (diffOpen = false)} />
 
-{#snippet warning(mobile: boolean)}
-    <div class="relative" use:clickOutside={() => (mobile ? (warningOpenMobile = false) : (warningOpen = false))}>
-        <button type="button" aria-label="Configuration changes not applied" aria-haspopup="dialog" aria-expanded={mobile ? warningOpenMobile : warningOpen}
-            onclick={() => (mobile ? (warningOpenMobile = !warningOpenMobile) : (warningOpen = !warningOpen))}
-            class="flex h-8 items-center justify-center gap-1.5 rounded-lg px-2 text-amber-700 transition-colors hover:bg-amber-100 dark:text-warning dark:hover:bg-warning/10">
-            <Reicon name="alert-triangle" />
-            <span class="hidden text-xs font-medium lg:inline">Changes pending</span>
-        </button>
-
-        {#if mobile ? warningOpenMobile : warningOpen}
-            <div transition:alpineFade={{ duration: 150 }} role="dialog"
-                class="surface-popover fixed top-14 left-1/2 z-[1100] w-[calc(100vw-2rem)] max-w-sm -translate-x-1/2 rounded-lg p-3 lg:absolute lg:top-full lg:right-0 lg:left-auto lg:mt-2 lg:translate-x-0">
-                <div class="flex items-start gap-2.5">
-                    <span class="flex size-7 shrink-0 items-center justify-center rounded-md bg-amber-100 text-amber-700 dark:bg-warning/10 dark:text-warning">
-                        <Reicon name="alert-triangle" />
-                    </span>
-                    <div class="min-w-0 flex-1">
-                        <p class="text-[13px] font-semibold leading-4 text-neutral-950 dark:text-fg">
-                            The latest configuration has not been applied
-                        </p>
-                        <p class="mt-0.5 text-[11px] leading-4 text-neutral-600 dark:text-fg-dim">
-                            {#if diff.count}
-                                {diff.count}
-                                {diff.count === 1 ? 'change' : 'changes'} unapplied.
-                                {diff.requires_build ? 'A rebuild is necessary.' : 'A restart applies them. No build is necessary.'}
-                            {:else}
-                                Redeploy to apply.
-                            {/if}
-                        </p>
-                        {#if diff.requires_build && buildReasons.length}
-                            <div class="mt-1.5 text-[11px] leading-4 text-neutral-600 dark:text-fg-dim">
-                                <span class="font-medium text-neutral-800 dark:text-fg">Why:</span>
-                                {reasonText}.
-                                A restart cannot apply these changes, because they change the image.
-                            </div>
-                        {/if}
-                        {#if diff.count}
-                            <div class="mt-2 flex items-center gap-3 text-[11px]">
-                                {#if checker.canRestart && !diff.requires_build}
-                                    <button type="button" onclick={() => { warningOpen = false; warningOpenMobile = false; onrestart(); }}
-                                        class="inline-flex items-center gap-1 font-semibold text-coollabs transition-colors hover:text-coollabs-100 dark:text-brand-light dark:hover:text-brand-light/80">
-                                        <Reicon name="restart" class="size-3" />
-                                        Restart
-                                    </button>
-                                {/if}
-                                <button type="button" onclick={() => { warningOpen = false; warningOpenMobile = false; diffOpen = true; }}
-                                    class="inline-flex items-center gap-0.5 font-semibold text-coollabs transition-colors hover:text-coollabs-100 dark:text-brand-light dark:hover:text-brand-light/80">
-                                    View changes
-                                    <Reicon name="arrow-right" class="size-2.5" />
-                                </button>
-                            </div>
-                        {/if}
-                    </div>
+{#snippet warning()}
+    <PendingChangesWarning label="Configuration changes not applied" title="The latest configuration has not been applied">
+        {#snippet children(close)}
+            <p class="mt-0.5 text-[11px] leading-4 text-neutral-600 dark:text-fg-dim">
+                {#if diff.count}
+                    {diff.count}
+                    {diff.count === 1 ? 'change' : 'changes'} unapplied.
+                    {diff.requires_build ? 'A rebuild is necessary.' : 'A restart applies them. No build is necessary.'}
+                {:else}
+                    Redeploy to apply.
+                {/if}
+            </p>
+            {#if diff.requires_build && buildReasons.length}
+                <div class="mt-1.5 text-[11px] leading-4 text-neutral-600 dark:text-fg-dim">
+                    <span class="font-medium text-neutral-800 dark:text-fg">Why:</span>
+                    {reasonText}.
+                    A restart cannot apply these changes, because they change the image.
                 </div>
-            </div>
-        {/if}
-    </div>
+            {/if}
+            {#if diff.count}
+                <div class="mt-2 flex items-center gap-3 text-[11px]">
+                    {#if checker.canRestart && !diff.requires_build}
+                        <button type="button" onclick={() => { close(); onrestart(); }}
+                            class="inline-flex items-center gap-1 font-semibold text-coollabs transition-colors hover:text-coollabs-100 dark:text-brand-light dark:hover:text-brand-light/80">
+                            <Reicon name="restart" class="size-3" />
+                            Restart
+                        </button>
+                    {/if}
+                    <button type="button" onclick={() => { close(); diffOpen = true; }}
+                        class="inline-flex items-center gap-0.5 font-semibold text-coollabs transition-colors hover:text-coollabs-100 dark:text-brand-light dark:hover:text-brand-light/80">
+                        View changes
+                        <Reicon name="arrow-right" class="size-2.5" />
+                    </button>
+                </div>
+            {/if}
+        {/snippet}
+    </PendingChangesWarning>
 {/snippet}
 
 <div>
@@ -122,11 +90,11 @@
     {/if}
 
     {#if checker.show}
-        {#key checker.hash}
-            <div>
-                <div use:teleport={'configuration-warning-hud-slot'}><div>{@render warning(false)}</div></div>
-                <div use:teleport={'configuration-warning-hud-slot-mobile'}><div>{@render warning(true)}</div></div>
+        <div>
+            <div use:teleport={'configuration-warning-hud-slot'}><div>{@render warning()}</div></div>
+            <div use:teleport={'configuration-warning-hud-slot-mobile'}><div>{@render warning()}</div></div>
 
+            {#key checker.hash}
                 {#if diff.count && diffOpen}
                     <div use:portal class="fixed inset-0 z-99 flex h-screen w-screen items-center justify-center p-4">
                         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -170,7 +138,7 @@
                         </div>
                     </div>
                 {/if}
-            </div>
-        {/key}
+            {/key}
+        </div>
     {/if}
 </div>

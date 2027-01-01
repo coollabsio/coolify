@@ -213,7 +213,7 @@ class CreatePendingResource
      */
     public static function creationKey(array $parameters): array
     {
-        return collect(['project_uuid', 'environment_uuid', 'type', 'destination', 'database_image'])
+        return collect(['project_uuid', 'environment_uuid', 'type', 'destination', 'database_image', 'cluster', 'server', 'placement'])
             ->mapWithKeys(fn (string $key): array => [$key => (string) data_get($parameters, $key)])
             ->all();
     }

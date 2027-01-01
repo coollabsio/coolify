@@ -83,6 +83,52 @@ policy deletes queued jobs without an error.
 - Do not lower `retry_after` below the worker timeout. A running job would
   then be given to a second worker.
 
+### The Go worker (image without PHP)
+
+The [image without PHP](../backend/README.md#the-image-without-php) runs the Go
+worker in place of Horizon. It reads `WORKER_*` variables, for example
+`WORKER_DEPLOYMENTS_PROCESSES`. When one is not set, the worker uses
+`HORIZON_ENABLED`, `HORIZON_TIMEOUT` and `HORIZON_*_PROCESSES`. Its commands are `worker:*`, and the `horizon:*`
+names still work. It has its own time limit:
+
+- **Graceful**: run this command in the container of the node:
+
+  ```bash
+  docker exec coolify coolify worker:terminate
+  ```
+
+  The worker takes no new job, waits for its running jobs without a time
+  limit, and exits. `coolify start` then starts it again. The command returns at once and
+  needs no settings. The report of the node shows the state `stopping` during
+  the wait. While the worker waits, new Go jobs of this node run only on the
+  Go worker of another node. The restart also ends a pause.
+- The new worker reads `.env` again. The variables of the container win over
+  `.env`. Docker Compose sets them when it creates the container, so a change
+  of them needs a new container.
+- **SIGTERM (`docker stop`, an upgrade, a new container)**: the running jobs
+  have `WORKER_GRACE` seconds, 5 by default. Then the worker stops
+  them and stores their results. A deployment with one try fails then. A
+  second SIGTERM changes nothing. A SIGTERM during the graceful wait starts
+  this limit.
+- Docker kills the container 10 seconds after `docker stop`, because the
+  Compose files and `upgrade.sh` set no other limit. A killed job is not lost: its lease ends after one minute, and another
+  Go worker takes it. A job without another try is then recorded as failed
+  once, and does not run again.
+
+To let long jobs finish when the container stops, set both limits. Keep the
+grace at least one minute shorter than the limit of Docker, because a stopped
+deployment still cleans up on the server. `docker stop` and `upgrade.sh` use
+the limit that the container got when it was created.
+
+```yaml
+# /data/coolify/source/docker-compose.custom.yml
+services:
+  coolify:
+    stop_grace_period: 1h
+    environment:
+      - WORKER_GRACE=3500
+```
+
 ### Which settings need new workers
 
 | Change                                                    | Needed action                                    |
@@ -98,7 +144,8 @@ policy deletes queued jobs without an error.
 Use `horizon:drain` before you stop or restart one node and do not want to
 wait for its long deployments and backups. Run it on the node to drain. The
 other node must run Horizon and must not be paused. The command refuses to
-run if it is not.
+run if it is not. See [Drain a node with the Go worker](#drain-a-node-with-the-go-worker)
+for a node with the image without PHP.
 
 ```bash
 docker exec coolify php artisan horizon:drain --dry-run
@@ -132,6 +179,25 @@ A stopped scheduled task command can still finish inside the container on
 the server. The new run can then do the same work a second time. A stopped
 database dump can also finish on the server, but its file is not used.
 
+### Drain a node with the Go worker
+
+In the image without PHP, the command is `coolify worker:drain`, and
+`php artisan horizon:drain` still works. It pauses the Go worker of
+the node and waits up to 60 seconds until the worker reports `paused`. Then
+it moves the deployments, scheduled tasks, and backups.
+
+- A Go worker of another node must run. The command refuses to start without
+  one, because Horizon cannot read the Go queues.
+- Run it as the user of the worker, `www-data`, which is the default of the
+  image. Another user, also `root`, cannot stop the commands of the worker, so
+  the command stops before it changes something.
+- The other jobs of the node finish. Look at the running jobs first if you
+  want to wait for them.
+- To pause a node without moving its work, click `Pause` in `Settings` >
+  `Workers`. The node is ready when the page shows `Safe to restart`.
+- End the pause with `Continue` on that page or `coolify worker:continue`, or restart the worker.
+  The pause also ends after 7 days.
+
 ## Rollout
 
 Do these steps on one node at a time. Do not flush Redis or clear queues.
@@ -156,6 +222,12 @@ Do these steps on one node at a time. Do not flush Redis or clear queues.
 
    ```bash
    docker exec coolify php artisan horizon:terminate
+   ```
+
+   On a node with the image without PHP, restart the Go worker instead:
+
+   ```bash
+   docker exec coolify coolify worker:terminate
    ```
 
 5. Make sure the seven supervisors are running on this node:

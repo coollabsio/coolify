@@ -1,0 +1,420 @@
+package nodedns
+
+import (
+	"errors"
+	"net"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"app/internal/apiwrite"
+	"app/internal/dns"
+	"app/internal/handoff"
+	"app/internal/outbound"
+	"app/internal/phpvalue"
+	"app/models"
+)
+
+const (
+	jobClass      = `App\Jobs\SyncNodeClusterDnsRecordsJob`
+	noZoneMessage = "No connected DNS provider of the team manages this domain."
+)
+
+// state shares the zone cache of a dns.Manager across the calls of one operation.
+type state struct {
+	u *apiwrite.Unit
+	m *dns.Manager
+}
+
+func newState(u *apiwrite.Unit) *state { return &state{u: u, m: dns.New(u)} }
+
+func workloadClass() string { return apiwrite.ModelOf("node_workload").Class }
+
+func queueCluster(u *apiwrite.Unit, cluster int64) {
+	u.Dispatch(handoff.Job{Class: jobClass, Args: handoff.Args{"clusterId": cluster}})
+}
+
+func hostnames(workload *models.NodeWorkload) []string {
+	return dns.ClusterHostnames(workload.Domains.Decode(), workload.WwwRedirect)
+}
+
+func (s *state) clusterOf(workload *models.NodeWorkload) (*models.NodeCluster, error) {
+	rows, err := models.Select[int64](s.u.Ctx, `SELECT n.node_cluster_id FROM node_workload_nodes p JOIN nodes n ON n.id=p.node_id
+ WHERE p.node_workload_id=$1 AND n.node_cluster_id IS NOT NULL ORDER BY p.node_id, p.instance LIMIT 1`, workload.ID)
+	if err != nil {
+		return nil, err
+	}
+	var clusterID *int64
+	if len(rows) > 0 {
+		clusterID = rows[0]
+	}
+	if clusterID == nil {
+		rows, err = models.Select[int64](s.u.Ctx, `SELECT s.node_cluster_id FROM node_workloads w JOIN node_stacks s ON s.id=w.node_stack_id
+ WHERE w.id=$1 AND s.node_cluster_id IS NOT NULL LIMIT 1`, workload.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(rows) > 0 {
+			clusterID = rows[0]
+		}
+	}
+	if clusterID == nil {
+		return nil, nil
+	}
+	return models.First[models.NodeCluster](s.u.Ctx, "", "id=$1", *clusterID)
+}
+
+func (s *state) resolveNodeIP(raw string) string {
+	configured := phpvalue.Trim(raw)
+	if configured == "" {
+		return ""
+	}
+	candidate := strings.Trim(configured, "[]")
+	if _, ok := outbound.ParseIP(candidate); ok {
+		return candidate
+	}
+	key := "server-ip-resolve:" + strings.ToLower(candidate)
+	if cached, found := cacheGetString(s.u, key); found {
+		if _, ok := outbound.ParseIP(cached); ok {
+			return cached
+		}
+	}
+	resolved := ""
+	if addresses, err := net.DefaultResolver.LookupNetIP(s.u.Ctx, "ip4", candidate); err == nil && len(addresses) > 0 {
+		resolved = addresses[0].Unmap().String()
+	}
+	if resolved == "" {
+		if addresses, err := net.DefaultResolver.LookupNetIP(s.u.Ctx, "ip6", candidate); err == nil && len(addresses) > 0 {
+			resolved = addresses[0].Unmap().String()
+		}
+	}
+	if resolved != "" {
+		cachePutString(s.u, key, resolved, 60*time.Second)
+	}
+	return resolved
+}
+
+// nodePublicAddresses is ServerDnsAddresses::forNode($node)->publicAddresses().
+func (s *state) nodePublicAddresses(node *models.Node) []string {
+	address := s.resolveNodeIP(node.IP)
+	if address == "" {
+		return nil
+	}
+	if _, ok := outbound.ParseIP(address); !ok || !dns.IsPublic(address) {
+		return nil
+	}
+	return []string{address}
+}
+
+func appendUnique(list []string, more ...string) []string {
+	for _, value := range more {
+		if !slices.Contains(list, value) {
+			list = append(list, value)
+		}
+	}
+	return list
+}
+
+// clusterIngressAddresses is NodeWorkloadDnsRecords::clusterIngressAddresses().
+func (s *state) clusterIngressAddresses(cluster *models.NodeCluster, teamID int64, failover bool) ([]string, error) {
+	nodes, err := models.ListOwned[models.Node](s.u.Ctx, teamID, "id", "node_cluster_id=$2 AND is_ingress", cluster.ID)
+	if err != nil {
+		return []string{}, err
+	}
+	all, online := []string{}, []string{}
+	for _, node := range nodes {
+		addresses := s.nodePublicAddresses(node)
+		all = appendUnique(all, addresses...)
+		if failover && !isOffline(s.u, node) {
+			online = appendUnique(online, addresses...)
+		}
+	}
+	if len(online) > 0 {
+		return online, nil
+	}
+	return all, nil
+}
+
+func (s *state) ingressAddresses(workload *models.NodeWorkload, failover bool) ([]string, error) {
+	cluster, err := s.clusterOf(workload)
+	if err != nil || cluster == nil {
+		return []string{}, err
+	}
+	return s.clusterIngressAddresses(cluster, workload.TeamID, failover)
+}
+
+func (s *state) records(workload *models.NodeWorkload) ([]*models.ManagedDnsRecord, error) {
+	return models.ListOwned[models.ManagedDnsRecord](s.u.Ctx, workload.TeamID, "name,type,id", `EXISTS(
+ SELECT 1 FROM managed_dns_record_references f WHERE f.managed_dns_record_id=managed_dns_records.id AND f.resource_type=$2 AND f.resource_id=$3)`,
+		workloadClass(), workload.ID)
+}
+
+func (s *state) zones(workload *models.NodeWorkload, hostname string) ([]*dns.Zone, error) {
+	if strings.HasSuffix(hostname, ".sslip.io") {
+		return nil, nil
+	}
+	return s.m.FindZones(workload.TeamID, hostname, "")
+}
+
+func (s *state) automaticZone(workload *models.NodeWorkload, hostname string) (*dns.Zone, error) {
+	zones, err := s.zones(workload, hostname)
+	if err != nil || len(zones) != 1 || !zones[0].Token.Automatic {
+		return nil, err
+	}
+	return zones[0], nil
+}
+
+func containsAddress(addresses []string, content string) bool {
+	return slices.ContainsFunc(addresses, func(address string) bool { return dns.SameAddress(address, content) })
+}
+
+func (s *state) createRecord(workload *models.NodeWorkload, zone *dns.Zone, hostname, address string) error {
+	users, err := s.u.List("node_workload", "id", "id=$1", workload.ID)
+	if err != nil {
+		return err
+	}
+	proxied := false
+	_, err = s.m.Create(dns.Change{Zone: zone, Hostname: hostname, Content: address, Proxied: &proxied, Users: users, RoundRobin: true})
+	return err
+}
+
+func (s *state) createMissing(workload *models.NodeWorkload, hostname string, zone *dns.Zone, addresses []string) (*string, error) {
+	if len(addresses) == 0 {
+		message := NoIngressAddressMessage
+		return &message, nil
+	}
+	records, err := s.records(workload)
+	if err != nil {
+		return nil, err
+	}
+	for _, address := range addresses {
+		if slices.ContainsFunc(records, func(record *models.ManagedDnsRecord) bool {
+			return record.Name == hostname && dns.SameAddress(record.Content, address)
+		}) {
+			continue
+		}
+		if err := s.createRecord(workload, zone, hostname, address); err != nil {
+			problem := ""
+			var conflict *dns.Conflict
+			switch {
+			case errors.As(err, &conflict):
+				problem = "A DNS record that Coolify did not create points " + hostname + " to " + conflict.Current +
+					". Coolify does not change it. Delete it in " + zone.Token.ProviderName() + ", then create the records again."
+			case errors.Is(err, dns.ErrBusy):
+				problem = dns.BusyMessage(hostname)
+			default:
+				problem = err.Error()
+			}
+			return &problem, nil
+		}
+	}
+	return nil, nil
+}
+
+func (s *state) syncCluster(cluster *models.NodeCluster) error {
+	ids, err := models.PluckOwned[models.NodeWorkload, int64](s.u.Ctx, cluster.TeamID, "id", "id", `
+ EXISTS(SELECT 1 FROM node_workload_nodes p JOIN nodes n ON n.id=p.node_id WHERE p.node_workload_id=node_workloads.id AND n.node_cluster_id=$2)
+ OR EXISTS(SELECT 1 FROM node_stacks s WHERE s.id=node_workloads.node_stack_id AND s.node_cluster_id=$2)`, cluster.ID)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		workload, err := models.First[models.NodeWorkload](s.u.Ctx, "", "id=$1", id)
+		if err != nil {
+			return err
+		}
+		if workload == nil {
+			continue
+		}
+		if err := s.sync(workload); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *state) sync(workload *models.NodeWorkload) error {
+	names := hostnames(workload)
+	cluster, err := s.clusterOf(workload)
+	if err != nil {
+		return err
+	}
+	hasCluster := cluster != nil
+	addresses, err := s.ingressAddresses(workload, true)
+	if err != nil {
+		return err
+	}
+	allAddresses, err := s.ingressAddresses(workload, false)
+	if err != nil {
+		return err
+	}
+	records, err := s.records(workload)
+	if err != nil {
+		return err
+	}
+	problems := map[string]string{}
+	for _, record := range records {
+		removed := !slices.Contains(names, record.Name)
+		zone, err := s.automaticZone(workload, record.Name)
+		if err != nil {
+			return err
+		}
+		targets := allAddresses
+		if zone != nil {
+			targets = addresses
+		}
+		stale := hasCluster && !containsAddress(targets, record.Content)
+		if !removed && !stale {
+			continue
+		}
+		result, err := s.m.ReleaseRecord(record, []dns.Key{dns.Key(workloadClass() + "|" + strconv.FormatInt(workload.ID, 10))})
+		if err != nil {
+			if !removed {
+				problems[record.Name] = err.Error()
+			}
+			continue
+		}
+		if result.Retry() && !removed {
+			problems[record.Name] = "The old record to " + record.Content + " could not be deleted. Coolify tries again with the next change."
+		}
+	}
+	for _, hostname := range names {
+		zone, err := s.automaticZone(workload, hostname)
+		if err != nil {
+			return err
+		}
+		if zone == nil {
+			continue
+		}
+		problem, err := s.createMissing(workload, hostname, zone, addresses)
+		if err != nil {
+			return err
+		}
+		if problem != nil {
+			if _, exists := problems[hostname]; !exists {
+				problems[hostname] = *problem
+			}
+		}
+	}
+	saveProblems(s.u, workload.ID, problems)
+	return nil
+}
+
+func (s *state) status(workload *models.NodeWorkload) (StatusData, error) {
+	addresses, err := s.ingressAddresses(workload, true)
+	if err != nil {
+		return StatusData{}, err
+	}
+	records, err := s.records(workload)
+	if err != nil {
+		return StatusData{}, err
+	}
+	problems := loadProblems(s.u, workload.ID)
+	byName := map[string][]*models.ManagedDnsRecord{}
+	for _, record := range records {
+		byName[record.Name] = append(byName[record.Name], record)
+	}
+	rows := []Row{}
+	for _, hostname := range hostnames(workload) {
+		if strings.HasSuffix(hostname, ".sslip.io") {
+			continue
+		}
+		rawZones, err := s.zones(workload, hostname)
+		if err != nil {
+			return StatusData{}, err
+		}
+		zones := make([]Zone, 0, len(rawZones))
+		for _, z := range rawZones {
+			zones = append(zones, Zone{ID: z.ID, Zone: z.Name, Credential: z.Token.Name, Automatic: z.Token.Automatic})
+		}
+		hostnameRecords := byName[hostname]
+		records := make([]Record, 0, len(hostnameRecords))
+		for _, record := range hostnameRecords {
+			records = append(records, Record{Type: record.Type, Content: record.Content, Owned: record.Owned})
+		}
+		missing := []string{}
+		for _, address := range addresses {
+			if !slices.ContainsFunc(hostnameRecords, func(record *models.ManagedDnsRecord) bool {
+				return dns.SameAddress(record.Content, address)
+			}) {
+				missing = append(missing, address)
+			}
+		}
+		var problem *string
+		if text, found := problems[hostname]; found {
+			value := text
+			problem = &value
+		}
+		row := Row{Hostname: hostname, Zones: zones, Records: records, Missing: missing, Problem: problem}
+		row.Status = rowStatus(zones, problem, addresses, missing)
+		row.DNS = s.detect(workload.TeamID, hostname)
+		rows = append(rows, row)
+	}
+	if addresses == nil {
+		addresses = []string{}
+	}
+	return StatusData{Addresses: addresses, Rows: rows}, nil
+}
+
+func rowStatus(zones []Zone, problem *string, addresses, missing []string) string {
+	switch {
+	case len(zones) == 0:
+		return "Manual"
+	case problem != nil && *problem != "":
+		return "Failed"
+	case len(addresses) > 0 && len(missing) == 0:
+		return "Managed"
+	case len(zones) > 1:
+		return "Choose a provider"
+	case zones[0].Automatic && len(addresses) > 0:
+		return "Pending"
+	}
+	return "Not created"
+}
+
+func (s *state) createRecords(workload *models.NodeWorkload, hostname string, zoneID int64) (CreateResult, error) {
+	current, err := models.First[models.NodeWorkload](s.u.Ctx, "", "id=$1", workload.ID)
+	if err != nil {
+		return CreateResult{}, err
+	}
+	if current == nil {
+		current = workload
+	}
+	hostname = strings.ToLower(hostname)
+	var zone *dns.Zone
+	if slices.Contains(hostnames(current), hostname) {
+		zones, err := s.zones(current, hostname)
+		if err != nil {
+			return CreateResult{}, err
+		}
+		for _, candidate := range zones {
+			if candidate.ID == zoneID {
+				zone = candidate
+				break
+			}
+		}
+	}
+	if zone == nil {
+		return CreateResult{Success: false, Message: noZoneMessage}, nil
+	}
+	addresses, err := s.ingressAddresses(current, true)
+	if err != nil {
+		return CreateResult{}, err
+	}
+	problem, err := s.createMissing(current, hostname, zone, addresses)
+	if err != nil {
+		return CreateResult{}, err
+	}
+	problems := loadProblems(s.u, current.ID)
+	if problem == nil {
+		delete(problems, hostname)
+	} else {
+		problems[hostname] = *problem
+	}
+	saveProblems(s.u, current.ID, problems)
+	if problem == nil {
+		return CreateResult{Success: true, Message: "DNS records created for " + hostname + "."}, nil
+	}
+	return CreateResult{Success: false, Message: *problem}, nil
+}

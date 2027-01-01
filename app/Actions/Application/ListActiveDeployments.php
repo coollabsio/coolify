@@ -36,4 +36,21 @@ class ListActiveDeployments
                 'status',
             ]);
     }
+
+    /**
+     * The rows of the Svelte indicator (components/shell/DeploymentsIndicator).
+     *
+     * @return list<array{applicationName: string|null, applicationUuid: string|null, url: string|null, status: 'in_progress'|'queued', serverName: string|null, pullRequestId: int|null}>
+     */
+    public static function rows(int $teamId): array
+    {
+        return self::run($teamId)->map(fn (ApplicationDeploymentQueue $deployment): array => [
+            'applicationName' => $deployment->application_name,
+            'applicationUuid' => $deployment->application?->uuid,
+            'url' => $deployment->deployment_url,
+            'status' => $deployment->status === 'in_progress' ? 'in_progress' : 'queued',
+            'serverName' => $deployment->server_name,
+            'pullRequestId' => $deployment->pull_request_id ?: null,
+        ])->values()->all();
+    }
 }

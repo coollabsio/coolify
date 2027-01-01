@@ -11,15 +11,22 @@ use App\Actions\Database\StopDatabase;
 use App\Actions\Docker\GetContainersStatus;
 use App\Actions\Service\StartService;
 use App\Actions\Service\StopService;
+use App\Enums\NodeWorkloadAction;
 use App\Enums\ProcessStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Web\Server\Concerns\ToastsHandledErrors;
 use App\Models\Application;
+use App\Models\NodeWorkload;
 use App\Models\Service;
+use App\Models\Star;
+use App\Support\ClusterLifecycle;
 use App\Support\StopProgress;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Route as RouteFacade;
+use Illuminate\Validation\ValidationException;
 use Spatie\Activitylog\Models\Activity;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -34,9 +41,14 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
  *
  * Each action answers {toasts, live?, redirect?, activityId?}; components/resource/ResourceLayout.svelte shows the
  * toasts, takes `live`, follows `redirect`, and opens the startup log of `activityId`.
+ *
+ * components/resource/ClusterResourceLayout.svelte uses the same endpoints (without check and activity) for the cluster
+ * types, and section() for the pages that poll. The heading actions of the cluster types are in ClusterLifecycle.
  */
 class ResourceLayoutController extends Controller
 {
+    use ToastsHandledErrors;
+
     /**
      * The polls of the Livewire status components (refreshStatus) and the team events (ServiceChecked,
      * ApplicationConfigurationChanged): the current state, read only.
@@ -47,6 +59,37 @@ class ResourceLayoutController extends Controller
         $this->authorize('view', $resolved->resource);
 
         return response()->json(ResourceLive::props($resolved, $request));
+    }
+
+    /**
+     * The poll of a cluster page (`pollInterval` in the props of its section, see Sections\ResourceSection): the props
+     * of the section again, and the state of the heading. `path` is the path and query of the page. The section gets a
+     * request of that page, so it reads route parameters and the query like on a page load.
+     */
+    public function section(Request $request, string $type, string $uuid): JsonResponse
+    {
+        $resolved = ConfigurationResource::fromUuid($type, $uuid, $request->user());
+        $this->authorize('view', $resolved->resource);
+        $path = $request->validate(['path' => ['required', 'string', 'max:2048', 'regex:/\A\/(?!\/)/']])['path'];
+
+        $pageRequest = Request::create($path);
+        $route = RouteFacade::getRoutes()->match($pageRequest);
+        $routeName = (string) $route->getName();
+        $sectionClass = ResourceSections::forRoute($routeName, $resolved->resource);
+        abort_unless($sectionClass !== null && str_starts_with($routeName, "project.{$type}."), 404);
+        foreach ($resolved->routeParameters() as $name => $value) {
+            abort_unless($route->parameter($name) === $value, 404);
+        }
+        // The middleware of the page does not run here.
+        abort_if(in_array('can.access.terminal', $route->gatherMiddleware(), true) && Gate::denies('canAccessTerminal'), 403);
+        $pageRequest->setRouteResolver(fn () => $route);
+        $pageRequest->setUserResolver($request->getUserResolver());
+        $pageRequest->setLaravelSession($request->session());
+        ClusterResourceLayout::abortUnlessPageExists($resolved, $pageRequest, $routeName);
+
+        $live = ResourceLive::props($resolved, $request);
+
+        return response()->json(['sectionProps' => $sectionClass::props($resolved->resource, $pageRequest), 'live' => $live]);
     }
 
     /**
@@ -85,6 +128,7 @@ class ResourceLayoutController extends Controller
     {
         $resolved = ConfigurationResource::fromUuid($type, $uuid, $request->user());
         $resource = $resolved->resource;
+        abort_unless(in_array($resource->getMorphClass(), Star::STARRABLE_TYPES, true), 404);
         $this->authorize('view', $resource);
 
         $user = $request->user();
@@ -118,6 +162,7 @@ class ResourceLayoutController extends Controller
         return response()->json([
             'output' => RunRemoteProcess::decodeOutput($record),
             'exitCode' => data_get($record, 'properties.exitCode'),
+            'error' => RunRemoteProcess::failureWithoutExitCode($record),
         ]);
     }
 
@@ -133,8 +178,11 @@ class ResourceLayoutController extends Controller
         } catch (AuthorizationException|HttpException $e) {
             throw $e;
         } catch (\Throwable $e) {
+            if ($resolved->isCluster() && $e instanceof ValidationException) {
+                throw $e;
+            }
             // handleError(): the message as an error toast.
-            $result = ['toasts' => [['error', 'Error', e($e->getMessage())]]];
+            $result = ['toasts' => [['error', 'Error', $resolved->isCluster() ? $this->handledErrorMessage($e) : e($e->getMessage())]]];
         }
 
         return SectionResponse::toasts($result['toasts'] ?? [], [
@@ -161,16 +209,62 @@ class ResourceLayoutController extends Controller
             'database.restart' => $this->restartDatabase($resource),
             'database.stop' => $this->stopDatabase($resource, $request->boolean('docker_cleanup', true)),
             'database.reopen', 'service.reopen' => $this->reopen($resource),
-            'database.checked' => $this->databaseChecked($resource),
-            'service.checked' => $this->serviceChecked($resource),
-            'application.checked' => [],
             'service.start' => $this->startService($resource),
             'service.force-deploy' => $this->forceDeployService($resource),
             'service.restart' => $this->restartService($resource, pullLatestImages: false),
             'service.pull-and-restart' => $this->restartService($resource, pullLatestImages: true),
             'service.stop' => $this->stopService($resource, $request->boolean('docker_cleanup', true)),
+            'cluster-application.deploy' => $this->clusterResult(ClusterLifecycle::deploy($resource, $request->user())),
+            'cluster-application.restart' => $this->clusterResult(ClusterLifecycle::run($resource, NodeWorkloadAction::RESTART, $request->user())),
+            'cluster-application.stop' => $this->clusterResult(ClusterLifecycle::run($resource, NodeWorkloadAction::STOP, $request->user())),
+            'cluster-application.remove-container' => $this->clusterResult(ClusterLifecycle::run($resource, NodeWorkloadAction::REMOVE, $request->user())),
+            'cluster-application.move' => $this->moveWorkload($resource, $request),
+            'cluster-application.move-options' => $this->moveOptions($resource, $request),
+            'cluster-stack.deploy' => $this->clusterResult(ClusterLifecycle::deployStack($resource, $request->user())),
+            'cluster-stack.restart' => $this->clusterResult(ClusterLifecycle::runStack($resource, NodeWorkloadAction::RESTART, $request->user())),
+            'cluster-stack.stop' => $this->clusterResult(ClusterLifecycle::runStack($resource, NodeWorkloadAction::STOP, $request->user())),
             default => abort(404),
         };
+    }
+
+    /**
+     * The answer for a result of ClusterLifecycle. A toast without a title gets the default title of its type.
+     *
+     * @param  array{toasts: list<array{0: string, 1: ?string, 2: string}>, redirect: array{0: string, 1: array<string, string>}|null}  $result
+     * @return array<string, mixed>
+     */
+    private function clusterResult(array $result): array
+    {
+        return [
+            'toasts' => array_map(fn (array $toast): array => [$toast[0], $toast[1] ?? ucfirst($toast[0]), $toast[2]], $result['toasts']),
+            ...($result['redirect'] === null ? [] : ['redirect' => route(...$result['redirect'], absolute: false)]),
+        ];
+    }
+
+    /**
+     * ClusterApplication\Show::moveWorkload().
+     *
+     * @return array<string, mixed>
+     */
+    private function moveWorkload(NodeWorkload $workload, Request $request): array
+    {
+        $this->authorize('update', $workload);
+        $input = $request->validate(['moveSource' => ['required', 'string'], 'moveTarget' => ['required', 'string']]);
+
+        return $this->clusterResult(ClusterLifecycle::move($workload, $input['moveSource'], $input['moveTarget'], $request->user()));
+    }
+
+    /**
+     * What the move dialog shows for the selected servers.
+     *
+     * @return array{move: array<string, mixed>|null}
+     */
+    private function moveOptions(NodeWorkload $workload, Request $request): array
+    {
+        $this->authorize('update', $workload);
+        $input = $request->validate(['moveSource' => ['nullable', 'string'], 'moveTarget' => ['nullable', 'string']]);
+
+        return ['move' => ClusterResourceLayout::moveProps($workload, (string) ($input['moveSource'] ?? ''), (string) ($input['moveTarget'] ?? ''))];
     }
 
     /**
@@ -299,7 +393,16 @@ class ResourceLayoutController extends Controller
         }
         $diff = $application->pendingDeploymentConfigurationDiff();
 
-        return ['restartPlan' => ['builds' => $diff->requiresBuild(), 'reasons' => array_values($diff->buildReasons())]];
+        $reason = $diff->requiresBuild() ? null : $application->outdatedImageReason(
+            $application->restartCommit() ?? ($application->git_commit_sha ?: 'HEAD'),
+            $application->destination->server->id,
+        );
+
+        return ['restartPlan' => [
+            'builds' => $diff->requiresBuild() || $reason !== null,
+            'reasons' => array_values($diff->buildReasons()),
+            'outdatedImageReason' => $reason,
+        ]];
     }
 
     /**
@@ -373,44 +476,6 @@ class ResourceLayoutController extends Controller
     }
 
     /**
-     * Database\Heading::activityFinished() (ServiceChecked): records the start time and the configuration state.
-     *
-     * @return array<string, mixed>
-     */
-    private function databaseChecked($database): array
-    {
-        $this->authorize('view', $database);
-        if (Gate::denies('update', $database)) {
-            return [];
-        }
-
-        if ($database->isRunning()) {
-            $database->started_at ??= now();
-        }
-        $database->save();
-        if (is_null($database->config_hash) || $database->isConfigurationChanged()) {
-            $database->isConfigurationChanged(true);
-        }
-
-        return [];
-    }
-
-    /**
-     * Service\Heading::serviceChecked() (ServiceChecked).
-     *
-     * @return array<string, mixed>
-     */
-    private function serviceChecked(Service $service): array
-    {
-        $this->authorize('view', $service);
-        if (is_null($service->config_hash)) {
-            $service->isConfigurationChanged(true);
-        }
-
-        return [];
-    }
-
-    /**
      * Service\Heading::start().
      *
      * @return array<string, mixed>
@@ -419,6 +484,9 @@ class ResourceLayoutController extends Controller
     {
         $this->authorize('deploy', $service);
 
+        if (ResourceLive::runningActivity($service->uuid) !== null) {
+            return ['toasts' => [['error', 'Error', 'There is a deployment in progress.']]];
+        }
         $activity = StartService::run($service, pullLatestImages: true);
         $this->auditService($service, 'ui.service.started');
 

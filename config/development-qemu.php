@@ -11,12 +11,92 @@
  *   MAC addresses stay identical to legacy mode because the prepared images match them.
  *
  * Values are computed here so the host and the Coolify container resolve identical settings.
+ *
+ * Profiles with 'runtime' => 'podman' are v5 worker Nodes (seeded as App\Models\Node, not Server).
+ * 'coolify_host_port' is the host port of this instance's Coolify UI; Nodes reach it through the gateway.
  */
 $developmentQemuInstance = trim((string) env('DEVELOPMENT_QEMU_INSTANCE', ''));
 $developmentQemuInstance = $developmentQemuInstance === '' ? null : $developmentQemuInstance;
 $developmentQemuSlot = $developmentQemuInstance === null ? null : (int) env('DEVELOPMENT_QEMU_SLOT', 0);
 
 $developmentQemuProfiles = [
+    'node-worker-a' => [
+        'label' => 'Coolify worker node A (Ubuntu 24.04, Podman)',
+        'domain' => 'coolify-dev-node-worker-a',
+        'uuid' => 'development-qemu-node-worker-a',
+        'name' => 'QEMU worker node A',
+        'ip' => '192.168.122.50',
+        'user' => 'root',
+        'mac' => '52:54:00:ca:00:09',
+        'image' => 'ubuntu-noble-amd64.qcow2',
+        'image_url' => 'https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img',
+        'os_variant' => 'ubuntu24.04',
+        'provisioner' => 'apt',
+        'runtime' => 'podman',
+        'memory' => 3072,
+    ],
+    'node-worker-b' => [
+        'label' => 'Coolify worker node B (Ubuntu 24.04, Podman)',
+        'domain' => 'coolify-dev-node-worker-b',
+        'uuid' => 'development-qemu-node-worker-b',
+        'name' => 'QEMU worker node B',
+        'ip' => '192.168.122.51',
+        'user' => 'root',
+        'mac' => '52:54:00:ca:00:0a',
+        'image' => 'ubuntu-noble-amd64.qcow2',
+        'image_url' => 'https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img',
+        'os_variant' => 'ubuntu24.04',
+        'provisioner' => 'apt',
+        'runtime' => 'podman',
+        'memory' => 3072,
+    ],
+    'node-onboarding' => [
+        'label' => 'Clean Node for UI onboarding (Ubuntu 24.04)',
+        'domain' => 'coolify-dev-node-onboarding',
+        'uuid' => 'development-qemu-node-onboarding',
+        'name' => 'QEMU onboarding Node',
+        'ip' => '192.168.122.52',
+        'user' => 'root',
+        'mac' => '52:54:00:ca:00:0b',
+        'image' => 'ubuntu-noble-amd64.qcow2',
+        'image_url' => 'https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img',
+        'os_variant' => 'ubuntu24.04',
+        'provisioner' => 'apt',
+        // Only SSH: Node onboarding installs Podman, WireGuard, and Sentinel itself. Never seeded.
+        'runtime' => 'naked',
+        'memory' => 3072,
+    ],
+    'node-onboarding-b' => [
+        'label' => 'Second clean Node for UI onboarding (Ubuntu 24.04)',
+        'domain' => 'coolify-dev-node-onboarding-b',
+        'uuid' => 'development-qemu-node-onboarding-b',
+        'name' => 'QEMU onboarding Node B',
+        'ip' => '192.168.122.53',
+        'user' => 'root',
+        'mac' => '52:54:00:ca:00:0c',
+        'image' => 'ubuntu-noble-amd64.qcow2',
+        'image_url' => 'https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img',
+        'os_variant' => 'ubuntu24.04',
+        'provisioner' => 'apt',
+        'runtime' => 'naked',
+        'memory' => 3072,
+    ],
+    'node-onboarding-c' => [
+        'label' => 'Third clean Node for UI onboarding (Ubuntu 24.04)',
+        'domain' => 'coolify-dev-node-onboarding-c',
+        'uuid' => 'development-qemu-node-onboarding-c',
+        'name' => 'QEMU onboarding Node C',
+        'ip' => '192.168.122.54',
+        'user' => 'root',
+        'mac' => '52:54:00:ca:00:0d',
+        'image' => 'ubuntu-noble-amd64.qcow2',
+        'image_url' => 'https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img',
+        'os_variant' => 'ubuntu24.04',
+        'provisioner' => 'apt',
+        'runtime' => 'naked',
+        // A third Node for tests that need one more Node than the workload runs on (decision 0037).
+        'memory' => 1024,
+    ],
     'ubuntu-root' => [
         'label' => 'Ubuntu 24.04 (root)',
         'domain' => 'coolify-dev-ubuntu-root',
@@ -155,5 +235,8 @@ return [
     'bridge' => $developmentQemuInstance === null ? 'virbr0' : "cdevbr{$developmentQemuSlot}",
     'docker_network' => env('DEVELOPMENT_QEMU_DOCKER_NETWORK') ?: 'coolify',
     'coolify_container' => env('DEVELOPMENT_QEMU_COOLIFY_CONTAINER') ?: 'coolify',
+    'private_key_path' => '/var/www/html/storage/app/ssh/keys/ssh_key@ssh',
+    'coolify_host_port' => (int) env('DEVELOPMENT_QEMU_COOLIFY_PORT', 8000),
+    'legacy_domains' => ['coolify-dev-node-worker'],
     'profiles' => $developmentQemuProfiles,
 ];

@@ -12,6 +12,9 @@
             ['label' => 'Backup', 'route' => 'settings.backup', 'icon' => 'database'],
         ],
     ];
+    if (nodesEnabled()) {
+        $settingsMenuSections['Instance'][] = ['label' => 'Cluster trust', 'route' => 'settings.node-trust', 'icon' => 'shield-star'];
+    }
 @endphp
 
 {{-- The pages are in the Settings submenu of the main sidebar (components/navbar.blade.php). --}}

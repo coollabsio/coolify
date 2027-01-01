@@ -239,6 +239,9 @@
                                 :class="collapsed && 'lg:justify-center lg:px-0'">
                                 <x-reicon :name="$item['icon']" class="menu-item-icon" />
                                 <span class="menu-item-label flex-1" :class="collapsed && 'lg:hidden'">{{ $item['label'] }}</span>
+                                @if ($item['experimental'] ?? false)
+                                    <x-experimental-icon class="shrink-0" ::class="collapsed && 'lg:hidden'" />
+                                @endif
                             </a>
                         @endisset
                     </li>

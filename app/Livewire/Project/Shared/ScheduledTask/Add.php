@@ -4,6 +4,7 @@ namespace App\Livewire\Project\Shared\ScheduledTask;
 
 use App\Actions\ScheduledTask\CreateScheduledTask;
 use App\Models\Application;
+use App\Models\NodeWorkload;
 use App\Models\Service;
 use App\Models\StandalonePostgresql;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -77,11 +78,17 @@ class Add extends Component
             case 'standalone-postgresql':
                 $this->resource = StandalonePostgresql::ownedByCurrentTeam()->findOrFail($this->id);
                 break;
+            case 'cluster-application':
+                abort_unless(nodesEnabled(), 404);
+                $this->resource = NodeWorkload::query()->where('team_id', currentTeam()->id)->findOrFail($this->id);
+                break;
             default:
                 throw new \Exception('Invalid resource type');
         }
 
-        $this->serverTimezone = getServerTimezone($this->resource->destination?->server);
+        $this->serverTimezone = $this->resource instanceof NodeWorkload
+            ? (instanceSettings()->instance_timezone ?: config('app.timezone'))
+            : getServerTimezone($this->resource->destination?->server);
 
         if ($this->containerNames->count() > 0) {
             $this->container = $this->containerNames->first();
@@ -92,6 +99,11 @@ class Add extends Component
     {
         try {
             $this->authorize('update', $this->resource);
+            if ($this->resource instanceof NodeWorkload && ! nodesEnabled()) {
+                $this->dispatch('error', 'Nodes are turned off. Turn them on in Settings > Advanced to add a scheduled task.');
+
+                return;
+            }
             $this->validate();
             $isValid = validate_cron_expression($this->frequency);
             if (! $isValid) {

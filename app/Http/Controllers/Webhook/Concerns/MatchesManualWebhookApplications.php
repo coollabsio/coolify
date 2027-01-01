@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Webhook\Concerns;
 
 use App\Models\Application;
+use App\Models\NodeWorkload;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Response;
 use Illuminate\Support\Collection;
@@ -34,7 +35,7 @@ trait MatchesManualWebhookApplications
     }
 
     /**
-     * @return Collection<int, Application>
+     * @return Collection<int, Application|NodeWorkload>
      */
     protected function manualWebhookApplications(Builder $query, string $fullName): Collection
     {
@@ -49,8 +50,11 @@ trait MatchesManualWebhookApplications
 
         // Applications that are not Git based (Application::git_based()) all
         // store the same placeholder repository, so its name would load them all.
-        $query->where('build_pack', '!=', 'dockerimage')
-            ->where(fn (Builder $query) => $query->whereNull('dockerfile')->orWhere('dockerfile', ''));
+        // Cluster applications have no placeholder and no such columns.
+        if ($query->getModel() instanceof Application) {
+            $query->where('build_pack', '!=', 'dockerimage')
+                ->where(fn (Builder $query) => $query->whereNull('dockerfile')->orWhere('dockerfile', ''));
+        }
 
         return $query->where(function (Builder $query) use ($name): void {
             foreach (['', '%/', '%:'] as $before) {
@@ -60,7 +64,7 @@ trait MatchesManualWebhookApplications
             }
         })
             ->get()
-            ->filter(fn (Application $application): bool => $this->manualWebhookRepositoryMatches($application->git_repository, $fullName))
+            ->filter(fn (Application|NodeWorkload $application): bool => $this->manualWebhookRepositoryMatches($application->git_repository, $fullName))
             ->values();
     }
 

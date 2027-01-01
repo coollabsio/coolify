@@ -90,6 +90,45 @@ it('passes the preserved Coolify image tag to docker compose when starting the s
     'release script' => 'scripts/upgrade-postgres.sh',
 ]);
 
+it('stops the upgrade when the dump is restored with errors', function (string $psqlOutput, int $expectedExitCode) {
+    [$exitCode] = runPostgresUpgradeScriptCommand(sprintf(
+        'source scripts/upgrade-postgres.sh; directory=$(mktemp -d); LOGFILE="$directory/upgrade.log"; DUMP_FILE="$directory/dump.sql.gz"; echo "SELECT 1;" | gzip > "$DUMP_FILE"; docker() { if [ "$1" = "exec" ]; then cat > /dev/null; printf "%%s\n" %s; fi; }; restore_dump',
+        escapeshellarg($psqlOutput),
+    ));
+
+    expect($exitCode)->toBe($expectedExitCode);
+})->with([
+    'no errors' => ['CREATE TABLE', 0],
+    'postgres role exists in the new cluster' => ['ERROR:  role "postgres" already exists', 0],
+    'lost table data' => ["ERROR:  role \"postgres\" already exists\nERROR:  invalid input syntax for type json", 1],
+]);
+
+it('rolls back with metadata that has the volume of PostgreSQL 18 twice', function () {
+    [$exitCode, $output] = runPostgresUpgradeScriptCommand(<<<'BASH'
+        source scripts/upgrade-postgres.sh
+        directory=$(mktemp -d); LOGFILE="$directory/upgrade.log"; ROLLBACK_FILE="$directory/rollback.env"; OVERRIDE_FILE="$directory/override.yml"
+        printf '%s\n' "PREVIOUS_IMAGE='postgres:18-alpine'" "PREVIOUS_VOLUME='coolify-db-pg18coolify-db-pg18'" "PREVIOUS_MOUNT_PATH='/var/lib/postgresql/var/lib/postgresql/data'" "PREVIOUS_OVERRIDE_PRESENT='true'" > "$ROLLBACK_FILE"
+        validate_common_requirements() { :; }
+        start_stack() { :; }
+        docker() { if [ "$1 $2" = "volume inspect" ]; then [ "$3" = "coolify-db-pg18" ]; fi; }
+        rollback_postgres > /dev/null
+        cat "$OVERRIDE_FILE"
+        BASH);
+
+    expect($exitCode)->toBe(0)
+        ->and($output)->toBe(<<<'YAML'
+            services:
+              postgres:
+                image: "postgres:18-alpine"
+                volumes:
+                  - coolify-db:/var/lib/postgresql
+            volumes:
+              coolify-db:
+                name: "coolify-db-pg18"
+                external: true
+            YAML);
+});
+
 /**
  * Runs a whole upgrade or rollback against a mocked Docker CLI.
  *
@@ -109,7 +148,7 @@ PREVIOUS_IMAGE='postgres:15-alpine'
 PREVIOUS_VOLUME='coolify-db'
 PREVIOUS_MOUNT_PATH='/var/lib/postgresql/data'
 PREVIOUS_OVERRIDE_PRESENT='false'
-UPGRADED_VOLUME='coolify-db-pg18'
+UPGRADED_VOLUME='coolify-db-pg19'
 ENV);
     File::put($binDirectory.'/docker', <<<'BASH'
 #!/bin/bash
@@ -117,8 +156,8 @@ printf '%s\n' "$*" >> "$MOCK_DOCKER_CALLS"
 
 case "$*" in
     'compose version') exit "$MOCK_COMPOSE_EXIT_CODE" ;;
-    'volume inspect coolify-db-pg18') exit 1 ;;
-    'ps '*) echo 'coolify-db' ;;
+    'volume inspect coolify-db-pg19') exit 1 ;;
+    'ps '*) printf '%s\n' coolify coolify-db ;;
     'inspect coolify '*) echo 'ghcr.io/coollabsio/coolify:4.5.0' ;;
     'inspect coolify-db '*.Config.Image*) echo 'postgres:15-alpine' ;;
     'inspect coolify-db '*.Name*) echo 'coolify-db' ;;
@@ -126,7 +165,11 @@ case "$*" in
     *'SHOW server_version_num;') echo '150004' ;;
     'exec coolify-db psql -w -h coolify-db '*) exit 2 ;;
     *'SELECT 1;') echo '1' ;;
+    *pg_database_size*) echo '1024' ;;
+    'info --format '*) echo '/' ;;
+    'run --rm '*' --version') echo 'postgres (PostgreSQL) 19.0' ;;
     *pg_dumpall*) echo '-- dump' ;;
+    'exec -i '*' -At') cat >/dev/null; echo 'public.users|1' ;;
     'exec -i '*) cat >/dev/null ;;
 esac
 BASH);
@@ -149,8 +192,8 @@ BASH;
             ->env([
                 'PATH' => $binDirectory.':'.getenv('PATH'),
                 'COOLIFY_POSTGRES_UPGRADE_SOURCE_ONLY' => 'true',
-                'COOLIFY_POSTGRES_TARGET_IMAGE' => 'postgres:18-alpine',
-                'COOLIFY_POSTGRES_TARGET_VOLUME' => 'coolify-db-pg18',
+                'COOLIFY_POSTGRES_TARGET_IMAGE' => 'postgres:19-alpine',
+                'COOLIFY_POSTGRES_TARGET_VOLUME' => 'coolify-db-pg19',
                 'MOCK_SOURCE_DIR' => $workingDirectory,
                 'MOCK_DOCKER_CALLS' => $callsFile,
                 'MOCK_COMPOSE_EXIT_CODE' => $composeAvailable ? '0' : '1',
@@ -192,6 +235,6 @@ it('replaces the database container when the Docker Compose plugin is available'
         ->and($result['output'])->toContain($expectedOutput)
         ->and($result['changes'])->toContain(...$expectedChanges);
 })->with([
-    'upgrade' => ['upgrade_postgres', ['stop coolify', 'volume create coolify-db-pg18', 'rm -f coolify-db'], 'upgrade completed successfully'],
+    'upgrade' => ['upgrade_postgres', ['stop coolify', 'volume create coolify-db-pg19', 'rm -f coolify-db'], 'upgrade completed successfully'],
     'rollback' => ['rollback_postgres', ['stop coolify', 'rm -f coolify-db'], 'Rollback completed successfully'],
 ]);

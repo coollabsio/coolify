@@ -1,6 +1,7 @@
 <script lang="ts">
     // components/top-user-menu.blade.php.
     import { tick } from 'svelte';
+    import CsrfField from '@/components/ui/CsrfField.svelte';
     import Icon from '@/components/ui/Reicon.svelte';
     import FeedbackForm from './Feedback/FeedbackForm.svelte';
     import Modal from '@/components/ui/Modal.svelte';
@@ -27,7 +28,6 @@
     const userEmail = $derived(user?.email ?? '');
     const userInitial = $derived((user?.name || user?.email || 'A').slice(0, 1).toUpperCase());
     const avatarUrl = $derived(avatarOverride ?? user?.avatarUrl ?? null);
-    const csrfToken = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
 
     function fitPanel() {
         const rect = button.getBoundingClientRect();
@@ -158,7 +158,7 @@
             <div class="my-1 h-px bg-neutral-200 dark:bg-white/[0.07]"></div>
 
             <form action="/logout" method="POST">
-                <input type="hidden" name="_token" value={csrfToken} />
+                <CsrfField />
                 <button type="submit" class="listbox-option w-full text-left text-error dark:text-error">
                     <span class="flex items-center gap-2">
                         <Icon name="logout" class="size-4 opacity-90" />

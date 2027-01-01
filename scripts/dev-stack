@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Deprecated entry point kept for existing habits: the development stack, including the
+# node-dev overlay (Flux) and the optional QEMU worker Nodes, is managed by scripts/dev.
+set -Eeuo pipefail
+
+exec "$(dirname "$0")/dev" run "$@"

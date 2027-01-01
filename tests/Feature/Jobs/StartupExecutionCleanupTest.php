@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\ApplicationDeploymentStatus;
+use App\Jobs\ApplicationDeploymentJob;
 use App\Jobs\SyncGithubDeploymentJob;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
@@ -21,6 +22,7 @@ use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
@@ -277,6 +279,16 @@ test('cleanup does not send notifications even when team has notification settin
     Notification::assertNothingSent();
 });
 
+test('app:init does not cache the testing configuration into the shared bootstrap cache', function () {
+    $cachedConfig = app()->getCachedConfigPath();
+    $before = file_exists($cachedConfig) ? filemtime($cachedConfig) : null;
+
+    Artisan::call('app:init');
+
+    clearstatcache();
+    expect(file_exists($cachedConfig) ? filemtime($cachedConfig) : null)->toBe($before);
+});
+
 test('app:init queues a GitHub deployment sync for each interrupted deployment', function () {
     $team = Team::factory()->create();
     $server = Server::factory()->create(['team_id' => $team->id]);
@@ -321,4 +333,43 @@ test('app:init queues a GitHub deployment sync for each interrupted deployment',
     foreach ([$inProgress, $queued] as $failed) {
         Queue::assertPushed(SyncGithubDeploymentJob::class, fn (SyncGithubDeploymentJob $job): bool => $job->deploymentQueueId === $failed->id);
     }
+});
+
+test('app:init tells the reason in the log of interrupted deployments and keeps the ones added while it runs', function () {
+    $server = Server::factory()->create(['team_id' => Team::factory()->create()->id]);
+    $destination = StandaloneDocker::where('server_id', $server->id)->firstOrFail();
+    $application = Application::factory()->create([
+        'environment_id' => Environment::factory()->create(['project_id' => Project::factory()->create(['team_id' => $server->team_id])->id])->id,
+        'destination_id' => $destination->id,
+        'destination_type' => $destination->getMorphClass(),
+    ]);
+    $deploy = fn (ApplicationDeploymentStatus $status): ApplicationDeploymentQueue => ApplicationDeploymentQueue::create([
+        'application_id' => $application->id,
+        'deployment_uuid' => (string) Str::uuid(),
+        'pull_request_id' => 0,
+        'commit' => 'HEAD',
+        'status' => $status->value,
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+    ]);
+    $interrupted = $deploy(ApplicationDeploymentStatus::IN_PROGRESS);
+    $added = null;
+    // The web server already answers while app:init pulls the service templates.
+    Http::swap(new Factory);
+    Http::fake([
+        config('constants.services.official') => function () use ($deploy, &$added) {
+            Carbon::setTestNow(now()->addSeconds(5));
+            $added = $deploy(ApplicationDeploymentStatus::QUEUED);
+
+            return Http::response(file_get_contents(service_templates_path()));
+        },
+        '*' => Http::response(),
+    ]);
+
+    Artisan::call('app:init');
+
+    expect($interrupted->fresh()->status)->toBe(ApplicationDeploymentStatus::FAILED->value)
+        ->and((string) $interrupted->fresh()->logs)->toContain('Coolify restarted before this deployment ended, so it was stopped. Deploy again to continue.')
+        ->and($added->fresh()->status)->toBe(ApplicationDeploymentStatus::IN_PROGRESS->value);
+    Queue::assertPushed(ApplicationDeploymentJob::class, 1);
 });
