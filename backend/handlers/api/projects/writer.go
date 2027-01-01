@@ -43,7 +43,7 @@ func Create(c *api.Context) {
 		respond(c, forbidden)
 		return
 	}
-	if fields, ok := validateFields(c.W, c.R, true, true); ok {
+	if fields, ok := validateFields(c.W, c.R, requiredName, true); ok {
 		mutate(c, fields, false, (*mutation).createProject)
 	}
 }
@@ -65,7 +65,7 @@ func Delete(c *api.Context) {
 }
 
 func CreateEnvironment(c *api.Context) {
-	fields, ok := validateFields(c.W, c.R, true, false)
+	fields, ok := validateFields(c.W, c.R, requiredName, false)
 	if !ok {
 		return
 	}
@@ -85,7 +85,7 @@ func CreateEnvironment(c *api.Context) {
 }
 
 func UpdateEnvironment(c *api.Context) {
-	fields, ok := validateFields(c.W, c.R, false, true)
+	fields, ok := validateFields(c.W, c.R, optionalName, true)
 	if !ok {
 		return
 	}

@@ -6,16 +6,20 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"app/internal/api"
 )
 
 func TestPatchInput(t *testing.T) {
+	const requiredName = `{"message":"Validation failed.","errors":{"name":["The name field is required."]}}`
 	for _, tc := range []struct {
 		label, query, body, want string
 		status                   int
 	}{
 		{"body wins and missing fields come from query", "?name=Old&description=%20Second%20", `{"name":" \u200bSão 海 "}`, `{"name":"São 海","description":"Second"}`, 200},
-		{"explicit null clears both fields", "", `{"name":null,"description":null}`, `{"name":"","description":null}`, 200},
-		{"empty name", "", `{"name":"  "}`, `{"name":""}`, 200},
+		{"null name", "", `{"name":null,"description":null}`, requiredName, 422},
+		{"empty name", "", `{"name":""}`, requiredName, 422},
+		{"whitespace name", "", `{"name":"  "}`, requiredName, 422},
 		{"blank description and omitted name", "", `{"description":"\n\u00a0 "}`, `{"description":null}`, 200},
 		{"empty object cannot use query alone", "?name=New", `{}`, `{"message":"Invalid request.","error":"Empty JSON."}`, 400},
 		{"trailing JSON", "", `{"name":"New"}{}`, `{"message":"Invalid request.","error":"Invalid JSON."}`, 400},
@@ -56,5 +60,28 @@ func TestPatchErrorsKeepTheOrderOfPHP(t *testing.T) {
 		if _, ok := validatePatch(w, req); ok || strings.TrimSpace(w.Body.String()) != want {
 			t.Fatalf("got %s", w.Body)
 		}
+	}
+}
+
+func TestEnvironmentPatchName(t *testing.T) {
+	for _, body := range []string{`{"name":""}`, `{"name":"  "}`, `{"name":null}`} {
+		req := httptest.NewRequest("PATCH", "/api/v1/projects/test/environments/staging", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		UpdateEnvironment(&api.Context{W: w, R: req})
+		const want = `{"message":"Validation failed.","errors":{"name":["The name field is required."]}}`
+		if w.Code != 422 || strings.TrimSpace(w.Body.String()) != want {
+			t.Errorf("%s: got %d %s, want 422 %s", body, w.Code, w.Body.String(), want)
+		}
+	}
+}
+
+func TestEnvironmentPatchWithoutName(t *testing.T) {
+	req := httptest.NewRequest("PATCH", "/api/v1/projects/test/environments/staging", strings.NewReader(`{"description":"Updated"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	fields, ok := validateFields(w, req, optionalName, true)
+	if !ok || len(fields) != 1 || fields["description"] == nil || *fields["description"] != "Updated" {
+		t.Fatalf("description-only update: got %v, response %s", fields, w.Body.String())
 	}
 }

@@ -13,20 +13,25 @@ import (
 	"app/internal/phpvalue"
 )
 
-// Match ValidationPatterns::nameRules(false) and descriptionRules(). Go's
+// Match ValidationPatterns::nameRules() and descriptionRules(). Go's
 // regexp \s covers only ASCII, so include Unicode separators and NEL.
 var (
 	projectName        = regexp.MustCompile(`^[\pL\pM\pN\pZ\s\v\x{85}_.@/&()#,:+-]+$`)
 	projectDescription = regexp.MustCompile(`^[\pL\pM\pN\pZ\s\v\x{85}_.,!?()'"+=*/@&-]+$`)
 )
 
-// Omitted fields must stay absent. HasSafeStringAttribute converts a null
-// name to an empty string and preserves a null description.
+type nameRule int
+
+const (
+	requiredName nameRule = iota
+	optionalName
+)
+
 func validatePatch(w http.ResponseWriter, r *http.Request) (map[string]*string, bool) {
-	return validateFields(w, r, false, true)
+	return validateFields(w, r, optionalName, true)
 }
 
-func validateFields(w http.ResponseWriter, r *http.Request, requireName, allowDescription bool) (map[string]*string, bool) {
+func validateFields(w http.ResponseWriter, r *http.Request, rule nameRule, allowDescription bool) (map[string]*string, bool) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache, private")
 	invalid := func(reason string) (map[string]*string, bool) {
@@ -67,7 +72,7 @@ func validateFields(w http.ResponseWriter, r *http.Request, requireName, allowDe
 		for i := range errs {
 			errs[i] = []string{"This field is not allowed."}
 		}
-		if requireName {
+		if rule == requiredName {
 			issues := map[string][]string{"name": {"The name field is required."}}
 			for i, messages := range errs {
 				issues[strconv.Itoa(i)] = messages
@@ -101,11 +106,7 @@ func validateFields(w http.ResponseWriter, r *http.Request, requireName, allowDe
 		text, isString := value.(string)
 		text = phpvalue.StrTrim(text)
 		if value == nil || (isString && text == "") {
-			if key == "name" {
-				fields[key] = &text
-			} else {
-				fields[key] = nil
-			}
+			fields[key] = nil
 			continue
 		}
 		// Laravel runs all rules, including length and regex on non-strings.
@@ -138,8 +139,8 @@ func validateFields(w http.ResponseWriter, r *http.Request, requireName, allowDe
 		}
 		fields[key] = &text
 	}
-	if requireName {
-		if name := fields["name"]; name == nil || (*name == "" && len(errs["name"]) == 0) {
+	if _, present := input["name"]; rule == requiredName || (rule == optionalName && present) {
+		if fields["name"] == nil {
 			errs["name"] = []string{"The name field is required."}
 		}
 	}
