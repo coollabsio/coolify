@@ -1,4 +1,4 @@
 ---
 type: fixed
 ---
-Numeric network aliases lost when saving an application
+Numeric values in `custom_network_aliases` lost when saving an application ([#13126](https://github.com/coollabsio/coolify/issues/13126))
