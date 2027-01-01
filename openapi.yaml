@@ -14101,7 +14101,7 @@ paths:
       tags:
         - Servers
       summary: 'Update image scanning settings'
-      description: 'Turn image vulnerability scanning of a server owned by the authenticated team on or off, or change the limits of the scanner (memory, CPUs, and the Syft and Grype time limits). Send at least one field. Turning it on gets the scanner on the server in the background. A new limit applies to the next scan.'
+      description: 'Turn image vulnerability scanning of a server owned by the authenticated team on or off, or change the limits of the scanner (memory, CPUs, and the Syft and Grype time limits). Send at least one field. Turning it on gets the scanner on the server in the background and needs a token with the write and deploy permissions. A new limit applies to the next scan.'
       operationId: update-server-image-scanning
       parameters:
         -
@@ -14148,7 +14148,7 @@ paths:
         '400':
           $ref: '#/components/responses/400'
         '403':
-          description: 'Needs a team admin or owner.'
+          description: 'Needs a team admin or owner. Turning scanning on also needs a token with the deploy permission.'
         '404':
           $ref: '#/components/responses/404'
         '409':
@@ -14698,7 +14698,7 @@ paths:
       tags:
         - Servers
       summary: 'Migrate server to another Coolify instance'
-      description: 'Start a transfer in the background: export this server, import and claim it on the target instance (with the given token), then disable automations here. All secrets of the server, also locked environment variables, are sent to the target. Follow the progress with GET /servers/{uuid}/transfer. The target URL must use https. Requires read:sensitive and write, and the owner role of the server team.'
+      description: 'Start a transfer in the background: export this server, import and claim it on the target instance (with the given token), then disable automations here. All secrets of the server, also locked environment variables, are sent to the target. Follow the progress with GET /servers/{uuid}/transfer. The target URL must use https. Requires read:sensitive, write, and deploy, and the owner role of the server team.'
       operationId: migrate-server-between-instances
       parameters:
         -
@@ -14720,14 +14720,14 @@ paths:
                   type: string
                   example: 'https://coolify-b.example.com'
                 target_token:
-                  description: 'API token on the target instance (root or write)'
+                  description: 'API token on the target instance (root, or write and deploy)'
                   type: string
               type: object
       responses:
         '202':
           description: 'Transfer started'
         '403':
-          description: 'Missing sensitive permission or not an owner of the server team'
+          description: 'Missing the read:sensitive or deploy permission, or not an owner of the server team'
         '404':
           $ref: '#/components/responses/404'
         '422':

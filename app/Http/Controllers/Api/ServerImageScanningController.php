@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Actions\ImageScan\SetServerImageScanning;
+use App\Http\Controllers\Api\Concerns\RequiresDeployAbility;
 use App\Http\Controllers\Controller;
 use App\Jobs\PrepareImageScannerJob;
 use App\Models\Server;
@@ -18,6 +19,8 @@ use OpenApi\Attributes as OA;
 
 class ServerImageScanningController extends Controller
 {
+    use RequiresDeployAbility;
+
     /** Scanner settings that the API can change; each one has fixed options in ServerSetting. */
     private const LIMIT_FIELDS = ['image_scan_memory_mb', 'image_scan_syft_timeout', 'image_scan_grype_timeout', 'image_scan_cpus', 'image_rescan_days'];
 
@@ -116,7 +119,7 @@ class ServerImageScanningController extends Controller
 
     #[OA\Patch(
         summary: 'Update image scanning settings',
-        description: 'Turn image vulnerability scanning of a server owned by the authenticated team on or off, or change the limits of the scanner (memory, CPUs, and the Syft and Grype time limits). Send at least one field. Turning it on gets the scanner on the server in the background. A new limit applies to the next scan.',
+        description: 'Turn image vulnerability scanning of a server owned by the authenticated team on or off, or change the limits of the scanner (memory, CPUs, and the Syft and Grype time limits). Send at least one field. Turning it on gets the scanner on the server in the background and needs a token with the write and deploy permissions. A new limit applies to the next scan.',
         path: '/servers/{uuid}/image-scanning',
         operationId: 'update-server-image-scanning',
         security: [['bearerAuth' => []]],
@@ -142,7 +145,7 @@ class ServerImageScanningController extends Controller
             new OA\Response(response: 200, description: 'Updated image scanning settings.'),
             new OA\Response(response: 401, ref: '#/components/responses/401'),
             new OA\Response(response: 400, ref: '#/components/responses/400'),
-            new OA\Response(response: 403, description: 'Needs a team admin or owner.'),
+            new OA\Response(response: 403, description: 'Needs a team admin or owner. Turning scanning on also needs a token with the deploy permission.'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
             new OA\Response(response: 409, description: 'The instance does not allow image scanning, or another Coolify instance manages the server.'),
             new OA\Response(response: 422, ref: '#/components/responses/422'),
@@ -189,6 +192,10 @@ class ServerImageScanningController extends Controller
                 'message' => 'Validation failed.',
                 'errors' => $errors,
             ], 422);
+        }
+
+        if ($request->boolean('is_image_scan_enabled') && ($response = $this->deployAbilityForbiddenResponse($request, 'Turning on image scanning gets the scanner on the server, so it needs a token with the deploy permission.'))) {
+            return $response;
         }
 
         $audit = [
