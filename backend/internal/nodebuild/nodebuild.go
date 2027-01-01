@@ -252,21 +252,26 @@ func CancelAll(u *apiwrite.Unit, workload int64, reason string) error {
 	return nil
 }
 
-// RemovePreview cancels the builds of a preview and queues its removal, with its volumes. The caller checks the level Delete.
+// RemovePreview marks a preview as being deleted, cancels its builds and queues its removal, with its volumes. The caller checks the
+// level Delete. A second request queues the removal again, in case the first job was lost: only one of them runs.
 func RemovePreview(u *apiwrite.Unit, preview *models.NodeWorkload, requester *int64) error {
-	if _, err := models.Lock[models.NodeWorkload](u.Ctx, preview.ID); err != nil {
+	locked, err := models.Lock[models.NodeWorkload](u.Ctx, preview.ID)
+	if err != nil || locked == nil {
 		return err
 	}
-	if err := CancelAll(u, preview.ID, "Cancelled because the preview is removed."); err != nil {
+	if err := models.Update(u.Ctx, locked, apiwrite.M("deletion_requested_at", u.Now())); err != nil {
 		return err
 	}
-	if preview.GitHubAppID != nil && preview.PullRequestCommentID != nil {
+	if err := CancelAll(u, locked.ID, "Cancelled because the preview is removed."); err != nil {
+		return err
+	}
+	if locked.GitHubAppID != nil && locked.PullRequestCommentID != nil {
 		u.Dispatch(handoff.Job{Class: `App\Jobs\DeleteNodePreviewCommentJob`, Queue: "high", Args: handoff.Args{
-			"githubAppId": *preview.GitHubAppID, "repository": gitsource.Slug(text(preview.GitRepository)), "commentId": *preview.PullRequestCommentID,
+			"githubAppId": *locked.GitHubAppID, "repository": gitsource.Slug(text(locked.GitRepository)), "commentId": *locked.PullRequestCommentID,
 		}})
 	}
 	u.Dispatch(handoff.Job{Class: `App\Jobs\DeleteNodeWorkloadJob`, Queue: "high", Args: handoff.Args{
-		"workloadId": preview.ID, "requestedById": requester, "deleteFromCoolifyOnly": false, "deleteVolumes": true,
+		"workloadId": locked.ID, "requestedById": requester, "deleteFromCoolifyOnly": false, "deleteVolumes": true,
 	}})
 	return nil
 }

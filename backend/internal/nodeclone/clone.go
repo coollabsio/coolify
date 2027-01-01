@@ -48,7 +48,7 @@ func target(u *apiwrite.Unit, team, environmentID int64, actor clusternode.Actor
 func notCopied() []string {
 	return []string{
 		"id", "uuid", "created_at", "updated_at", "name", "project_id", "environment_id", "internal_dns_name",
-		"desired_state", "domains", "domain_routes", "resource_type", "resource_id", "preview_of_id", "pull_request_id",
+		"desired_state", "deletion_requested_at", "domains", "domain_routes", "resource_type", "resource_id", "preview_of_id", "pull_request_id",
 		"pull_request_ref", "pull_request_url", "pull_request_from_fork", "pull_request_comment_id", "failover_state",
 		"failover_started_at", "is_failover_paused", "exit_code", "manual_webhook_secret_github", "manual_webhook_secret_gitlab",
 		"manual_webhook_secret_bitbucket", "manual_webhook_secret_gitea",

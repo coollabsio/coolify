@@ -599,6 +599,7 @@ var All = []db.Migration{
 	{Name: "2026_12_30_100300_add_nodes_to_shared_tables", Run: addNodesToSharedTables},
 	{Name: "2026_12_31_140000_add_git_ssh_known_hosts_to_node_workloads_table", Run: addGitSshKnownHostsToNodeWorkloadsTable},
 	{Name: "2026_12_31_160000_add_git_ssh_known_hosts_to_node_stacks_table", Run: addGitSshKnownHostsToNodeStacksTable},
+	{Name: "2027_01_01_120000_add_deletion_requested_at_to_node_workloads_table", Run: addDeletionRequestedAtToNodeWorkloadsTable},
 }
 
 // exec runs SQL that the schema builder does not have.

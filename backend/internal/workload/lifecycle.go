@@ -411,9 +411,14 @@ func removeFrom(ctx context.Context, s *apiwrite.Service, link nodelink.Link, p 
 func DeleteStopped(ctx context.Context, s *apiwrite.Service, id int64, cause error) error {
 	var operations []int64
 	err := s.InTx(ctx, func(u *apiwrite.Unit) error {
-		workload, err := models.First[models.NodeWorkload](u.Ctx, "", "id=$1", id)
+		workload, err := models.Lock[models.NodeWorkload](u.Ctx, id)
 		if err != nil || workload == nil {
 			return err
+		}
+		if workload.DeletionRequestedAt != nil {
+			if err := models.Update(u.Ctx, workload, apiwrite.M("deletion_requested_at", nil)); err != nil {
+				return err
+			}
 		}
 		if operations, err = models.Pluck[models.NodeOperation, int64](u.Ctx, "id", "id", "node_workload_id=$1 AND command_type=$2 AND status IN ('queued','dispatched')", id, lifecycleCommand); err != nil {
 			return err

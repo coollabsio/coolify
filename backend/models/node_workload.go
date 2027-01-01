@@ -14,6 +14,7 @@ type NodeWorkload struct {
 	Name                                   string     `db:"name" json:"name"`
 	InternalDNSName                        *string    `db:"internal_dns_name" json:"internal_dns_name"`
 	DesiredState                           string     `db:"desired_state" json:"desired_state"`
+	DeletionRequestedAt                    *time.Time `db:"deletion_requested_at" json:"deletion_requested_at"`
 	Domains                                *JSON      `db:"domains" json:"domains"`
 	Description                            *string    `db:"description" json:"description"`
 	IsEnvSortingEnabled                    bool       `db:"is_env_sorting_enabled" json:"is_env_sorting_enabled"`

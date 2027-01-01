@@ -32,7 +32,7 @@ func UpdatePreviewComment(ctx context.Context, d *live.Deps, previewID, buildID 
 		if err != nil {
 			return err
 		}
-		if found == nil || found.DesiredState == "removed" || found.GitHubAppID == nil {
+		if found == nil || Removing(found) || found.GitHubAppID == nil {
 			return nil
 		}
 		preview = found

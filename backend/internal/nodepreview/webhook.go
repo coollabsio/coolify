@@ -96,7 +96,7 @@ func HandlePullRequest(ctx context.Context, s *apiwrite.Service, parent *models.
 			result.Status, result.Message = "skipped", "This pull request has no preview."
 			return result, nil
 		}
-		if preview.DesiredState == "removed" {
+		if Removing(preview) {
 			result.Status, result.Message, result.PreviewUUID = "skipped", "The preview is already being removed.", preview.UUID
 			return result, nil
 		}

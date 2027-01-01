@@ -73,6 +73,11 @@ func text(value *string) string { return phpvalue.OrEmpty(value) }
 // IsPreview tells whether the workload is the preview of a pull request.
 func IsPreview(w *models.NodeWorkload) bool { return w.PreviewOfID != nil }
 
+// Removing tells whether a preview is being deleted: its deletion was requested, or its removal from the servers started.
+func Removing(w *models.NodeWorkload) bool {
+	return w.DeletionRequestedAt != nil || w.DesiredState == "removed"
+}
+
 // CanHavePreviews is NodeWorkload::canHavePreviews().
 func CanHavePreviews(w *models.NodeWorkload) bool {
 	return nodebuild.UsesGit(w.SourceType) && !workload.IsDatabase(w) && w.NodeStackID == nil && !IsPreview(w)
@@ -316,7 +321,7 @@ func Deploy(ctx context.Context, s *apiwrite.Service, parent *models.NodeWorkloa
 		if err != nil {
 			return err
 		}
-		if current != nil && current.DesiredState == "removed" {
+		if current != nil && Removing(current) {
 			return refusal("The preview of pull request #%d is being removed. Deploy it again when the removal finishes.", o.PullRequestID)
 		}
 		values, err := copyValues(u, parent)
@@ -903,7 +908,7 @@ func Cards(u *apiwrite.Unit, parent *models.NodeWorkload) ([]Card, error) {
 		} else if build != nil {
 			latestBuild = &build.UUID
 		}
-		removing := preview.DesiredState == "removed"
+		removing := Removing(preview)
 		card := Card{
 			Preview: preview, UUID: preview.UUID, Number: number, URL: preview.PullRequestURL, FromFork: preview.PullRequestFromFork,
 			Removing: removing, State: state, Status: apiwrite.Headline(state), StatusType: workload.StateBadge(state), ContainerPresent: present,

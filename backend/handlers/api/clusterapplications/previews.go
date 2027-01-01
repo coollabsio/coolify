@@ -42,7 +42,7 @@ func Previews(c *apiwrite.Call) (*apiwrite.Response, error) {
 			"pull_request_url", phpvalue.Nullable(preview.PullRequestURL),
 			"pull_request_from_fork", preview.PullRequestFromFork,
 			"status", statuses[preview.ID],
-			"removing", preview.DesiredState == "removed",
+			"removing", nodepreview.Removing(preview),
 			"domains", domains,
 		))
 	}
