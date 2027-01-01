@@ -1923,7 +1923,8 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                             $previousServices = [];
                         }
                         $previousVolumes = $previousServices[$serviceName]['volumes'] ?? [];
-                        if (! in_array("$source:$target", (array) $previousVolumes, true)) {
+                        $previousSource = resolveComposeBindSource($source, str(''), $foundConfig->fs_path);
+                        if (! in_array("$previousSource:$target", (array) $previousVolumes, true)) {
                             $foundConfig = null;
                         }
                     }

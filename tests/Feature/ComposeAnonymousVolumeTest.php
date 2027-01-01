@@ -107,24 +107,26 @@ it('keeps an application volume anonymous when another service binds the same pa
     }
 })->with(['bind first' => true, 'anonymous first' => false]);
 
-it('keeps the saved host directory with a warning until its storage entry is deleted', function (string $kind) {
-    ['parse' => $parse, 'owner' => $owner] = anonymousVolumeResource($kind, "      - /data\n");
+it('keeps the saved host directory with a warning until its storage entry is deleted', function (string $kind, string $path) {
+    ['parse' => $parse, 'owner' => $owner] = anonymousVolumeResource($kind, "      - {$path}\n");
     $parse();
     if ($kind === 'application') {
         // Older versions wrote the bind into the generated Compose file.
-        $owner()->update(['docker_compose' => "services:\n  probe:\n    volumes: [/data:/data]\n"]);
+        $owner()->update(['docker_compose' => "services:\n  probe:\n    volumes: ['/data:{$path}']\n"]);
     }
-    $storage = $owner()->fileStorages()->create(['fs_path' => '/data', 'mount_path' => '/data', 'is_directory' => true]);
+    $storage = $owner()->fileStorages()->create(['fs_path' => '/data', 'mount_path' => $path, 'is_directory' => true]);
 
-    expect($parse())->toBe(['/data:/data'])
-        ->and(implode("\n", test()->warnings))->toContain('/data');
+    for ($pass = 0; $pass < 2; $pass++) {
+        expect($parse())->toBe(["/data:{$path}"])
+            ->and(implode("\n", test()->warnings))->toContain('/data');
+    }
 
     $storage->delete();
 
-    expect($parse())->toBe(['/data'])
+    expect($parse())->toBe([$path])
         ->and(test()->warnings)->toBe([])
         ->and($owner()->fileStorages()->count())->toBe(0);
-})->with(['application', 'service']);
+})->with(['application', 'service'])->with(['/data', '/data/']);
 
 it('warns how to switch from a saved named volume to anonymous volumes', function (string $kind) {
     ['parse' => $parse, 'owner' => $owner, 'uuid' => $uuid] = anonymousVolumeResource($kind, "      - type: volume\n        target: /data\n");
