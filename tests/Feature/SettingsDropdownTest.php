@@ -1,19 +1,26 @@
 <?php
 
 use App\Livewire\SettingsDropdown;
+use App\Models\Team;
 use App\Models\User;
 use App\Services\ChangelogService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Auth;
 use Livewire\Livewire;
 
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    $this->team = Team::factory()->create();
+    $this->user = User::factory()->create();
+    $this->team->members()->attach($this->user->id, ['role' => 'owner']);
+
+    session(['currentTeam' => $this->team]);
+    $this->actingAs($this->user);
+});
+
 it('opens the changelog modal with its entries from the sidebar trigger', function () {
-    $user = new User(['email' => 'test@example.com']);
-    $user->id = 1;
-
-    Auth::setUser($user);
-
     app()->instance(ChangelogService::class, new class extends ChangelogService
     {
         public function getEntriesForUser(User $user): Collection
@@ -43,11 +50,6 @@ it('opens the changelog modal with its entries from the sidebar trigger', functi
 });
 
 it('does not load or render the changelog until the modal opens', function () {
-    $user = new User(['email' => 'test@example.com']);
-    $user->id = 1;
-
-    Auth::setUser($user);
-
     $service = new class extends ChangelogService
     {
         public int $entryLoads = 0;

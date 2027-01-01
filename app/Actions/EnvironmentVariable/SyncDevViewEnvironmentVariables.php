@@ -209,7 +209,9 @@ class SyncDevViewEnvironmentVariables
                 if (! $found->is_shown_once && ! $found->is_multiline && formatEnvValueForDevView($found->value) !== null) {
                     $changed = false;
 
-                    if ($found->value !== $value) {
+                    // Null and an empty text both show as `KEY=`, but only null lets Docker Compose use its default.
+                    // So a value that was and stays empty keeps its stored form.
+                    if ((string) $found->value !== (string) $value) {
                         $found->value = $value;
                         $changed = true;
                     }
