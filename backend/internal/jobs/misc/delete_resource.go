@@ -141,7 +141,12 @@ func (t *target) delete(ctx context.Context, d *live.Deps, o deletion) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		warn("remote cleanup of %s %d failed; the rows are deleted", t.Class, t.ID)
+		if t.Class == `App\Models\Service` {
+			d.Remote.Log.Warn("Remote cleanup failed while deleting resource; continuing with local deletion.",
+				"resource_id", t.ID, "resource_type", "service", "error", remote.Redact(err.Error(), nil, nil))
+		} else {
+			warn("remote cleanup of %s %d failed; the rows are deleted", t.Class, t.ID)
+		}
 		// A deleted server has nothing left to clean up.
 		if t.Server != nil {
 			if err := tell(ctx, d, t.TeamID, "'"+t.Name+"' was removed from Coolify, but its Docker resources could not be removed from server '"+t.Server.Name+
@@ -364,7 +369,10 @@ func (t *target) cleanUpService(ctx context.Context, d *live.Deps, stops stoppin
 	script := "container_ids=$({ " + strings.Join(stopping.OwnerCommands("service", t.UUID, nil, nil, "{{.ID}}"), "; ") +
 		`; } | sort -u); [ -z "$container_ids" ] || docker rm -f $container_ids`
 	commands := []string{"sh -c " + remote.Quote(script)}
-	databases, err := models.Pluck[models.ServiceDatabase, string](d.Write.Context(ctx), "uuid", "id", "service_id=$1", t.ID)
+	databaseUUIDs := func() ([]string, error) {
+		return models.Pluck[models.ServiceDatabase, string](d.Write.Context(ctx), "uuid", "", "service_id=$1", t.ID)
+	}
+	databases, err := databaseUUIDs()
 	if err != nil {
 		return err
 	}
@@ -376,12 +384,12 @@ func (t *target) cleanUpService(ctx context.Context, d *live.Deps, stops stoppin
 		return err
 	}
 	var failed, order []string
+	messages := map[string]string{}
 	if o.DeleteVolumes {
 		volumes, err := t.volumes(ctx, d)
 		if err != nil {
 			return err
 		}
-		messages := map[string]string{}
 		for _, v := range volumes {
 			if v.external {
 				continue
@@ -394,7 +402,7 @@ func (t *target) cleanUpService(ctx context.Context, d *live.Deps, stops stoppin
 				if _, found := messages[v.name]; !found {
 					order = append(order, v.name)
 				}
-				messages[v.name] = err.Error()
+				messages[v.name] = remote.Redact(err.Error(), nil, nil)
 			}
 		}
 		for _, name := range order {
@@ -415,9 +423,16 @@ func (t *target) cleanUpService(ctx context.Context, d *live.Deps, stops stoppin
 		if _, err := run(ctx, d, t.Server, true, "rm -rf "+folder); err != nil {
 			return err
 		}
-		stops.RemoveProxyFolders(ctx, t.own.Server, databases...)
+		// A part can change while the remote commands run.
+		databases, err := databaseUUIDs()
+		if err != nil {
+			return err
+		}
+		stops.RemoveProxyFolders(ctx, t.own.Server, t.UUID, databases...)
 	}
 	if len(failed) > 0 {
+		d.Remote.Log.Warn("Could not remove all volumes of a deleted service.",
+			"service_uuid", t.UUID, "server_uuid", t.own.UUID, "volumes", messages)
 		return errors.New("Could not remove these volumes: " + strings.Join(failed, ", "))
 	}
 	return nil

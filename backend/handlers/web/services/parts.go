@@ -563,11 +563,26 @@ func PublishPart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, e
 	return resources.Success(p.Context, message)
 }
 
+// A deleted server is absent from the service relation, even while its settings still say it is usable.
+func partServer(p *resources.Page, env *serverstate.Env) (*stopping.Server, error) {
+	if p.Record.Raw("server_id") == nil {
+		return nil, nil
+	}
+	server, err := stopping.LoadServer(p, env.DB, apiwrite.Int(p.Record.Raw("server_id")), false)
+	if server != nil && server.TeamID != p.TeamID {
+		return nil, webauth.NotFound
+	}
+	return server, err
+}
+
 // stopPartProxy is StopDatabaseProxy.
 func stopPartProxy(p *resources.Page, env *serverstate.Env, part *apiwrite.Record) error {
-	server, err := stopping.LoadServer(p, env.DB, apiwrite.Int(p.Record.Raw("server_id")), false)
+	server, err := partServer(p, env)
 	if err != nil {
 		return err
+	}
+	if server == nil {
+		return resourcepage.ErrServerGone
 	}
 	return stopping.Deps{Env: env}.DatabaseProxy(p, part.UUID(), server)
 }
@@ -580,8 +595,8 @@ func removePartContainer(p *resources.Page, part *apiwrite.Record) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	server, err := serverstate.Load(p, p.Unit.Tx, apiwrite.Int(p.Record.Raw("server_id")))
-	if err != nil || server == nil || !env.Functional(server) {
+	server, err := partServer(p, env)
+	if err != nil || server == nil || !env.Functional(server.Server) {
 		return false, err
 	}
 	kind := "application"
@@ -595,11 +610,13 @@ func removePartContainer(p *resources.Page, part *apiwrite.Record) (bool, error)
 	if isDatabase(part) {
 		commands = append(commands, stopping.RemoveCommand(part.UUID()+"-proxy"))
 	}
-	if _, err := p.Unit.Remote.Run(p.Unit.Ctx, server.Server, commands, remote.Opts{}); err != nil {
+	if _, err := p.Unit.Remote.Run(p.Unit.Ctx, server.Server.Server, commands, remote.Opts{}); err != nil {
+		p.Unit.Remote.Log.Warn("Could not remove the container of a service part; it is removed when the service starts again.",
+			"service_uuid", p.Record.UUID(), "subresource_uuid", part.UUID(), "server_uuid", server.UUID, "error", remote.Redact(err.Error(), nil, nil))
 		return false, p.Unit.Ctx.Err()
 	}
 	if isDatabase(part) {
-		stopping.Deps{Env: env}.RemoveProxyFolders(p.Unit.Ctx, server, part.UUID())
+		stopping.Deps{Env: env}.RemoveProxyFolders(p.Unit.Ctx, server.Server, p.Record.UUID(), part.UUID())
 	}
 	return true, nil
 }
@@ -662,12 +679,12 @@ func ConvertPart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, e
 			}
 		}
 		// A private database can have proxy files from the time when it was public.
-		server, err := serverstate.Load(p, p.Unit.Tx, apiwrite.Int(p.Record.Raw("server_id")))
-		if err != nil && !errors.Is(err, remote.ErrServerNotFound) {
+		server, err := partServer(p, env)
+		if err != nil {
 			return nil, err
 		}
-		if err == nil && server != nil && env.Functional(server) {
-			stopping.Deps{Env: env}.RemoveProxyFolders(p, server, part.UUID())
+		if server != nil && env.Functional(server.Server) {
+			stopping.Deps{Env: env}.RemoveProxyFolders(p, server.Server, p.Record.UUID(), part.UUID())
 		}
 	}
 	converted, err := p.Unit.Create(target, apiwrite.M("name", part.Get("name"), "human_name", part.Get("human_name"), "description", part.Get("description"),

@@ -3,7 +3,6 @@ package stopping
 import (
 	"context"
 	"errors"
-	"log"
 	"regexp"
 	"time"
 
@@ -34,10 +33,10 @@ var folderName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 // RemoveProxyFolders is DeleteService::removeProxyFolders(): it removes the files of the public proxy of each database of a
 // service, and then the folder of the database when it is empty, because that folder can hold directories of the user. A
 // failure stops nothing.
-func (d Deps) RemoveProxyFolders(ctx context.Context, s *serverstate.Server, uuids ...string) {
+func (d Deps) RemoveProxyFolders(ctx context.Context, s *serverstate.Server, serviceUUID string, uuids ...string) {
 	var commands []string
 	for _, uuid := range uuids {
-		if !folderName.MatchString(uuid) {
+		if uuid == "0" || !folderName.MatchString(uuid) {
 			continue
 		}
 		folder := "/data/coolify/databases/" + uuid
@@ -47,6 +46,7 @@ func (d Deps) RemoveProxyFolders(ctx context.Context, s *serverstate.Server, uui
 		return
 	}
 	if _, err := d.Remote.Run(ctx, s.Server, commands, remote.Opts{}); err != nil {
-		log.Printf("could not remove the proxy files of a service database on server %s: %v", s.Server.UUID, err)
+		d.Remote.Log.Warn("Could not remove the proxy files of a service database.",
+			"service_uuid", serviceUUID, "database_uuids", uuids, "server_uuid", s.UUID, "error", remote.Redact(err.Error(), nil, nil))
 	}
 }
