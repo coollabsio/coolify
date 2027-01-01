@@ -299,6 +299,18 @@ it('follows production again when the file removes the preview value', function 
         ->and($this->adapter->read($app, $this->ctx)['env'])->toBe(['API_URL' => ['value' => 'https://api.acme.com']]);
 });
 
+it('copies required production when the file removes an explicit empty preview', function () {
+    childWrite(['env' => ['TOKEN' => ['value' => 'production-token']]]);
+    $app = childWrite(['env' => ['TOKEN' => ['required' => true, 'preview' => ['value' => '']]]]);
+    expect(childWriteValue($app, 'TOKEN', true))->toBe('');
+
+    $app = childWrite(['env' => ['TOKEN' => ['required' => true]]]);
+
+    expect(childWriteValue($app, 'TOKEN', true))->toBe('production-token')
+        ->and(childPreviewRow($app, 'TOKEN')->is_production_value_copy)->toBeTrue()
+        ->and($this->adapter->read($app, $this->ctx)['env'])->toBe(['TOKEN' => ['required' => true]]);
+});
+
 it('leaves a new preview copy empty when previews do not use production values', function () {
     $desired = ['settings' => ['use_production_values_in_previews' => false], 'env' => ['TOKEN' => ['value' => 'secret']]];
     childWrite($desired);

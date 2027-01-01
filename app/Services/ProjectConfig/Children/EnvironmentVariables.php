@@ -240,8 +240,8 @@ class EnvironmentVariables implements ChildRecords
         $isRequired = ($production->config_meta['form'] ?? null) === 'required';
         $copiesValue = $isCopy || $owner->settings?->use_production_values_in_previews !== false;
         // Only explicit preview entries omit `follows` from their metadata.
-        $isOwnValue = ! $isCopy && (empty($preview?->config_meta) || isset($preview->config_meta['follows']));
-        $keepsValue = $preview !== null && ($isRequired || $isOwnValue)
+        $removedPreview = ! empty($preview?->config_meta) && ! isset($preview->config_meta['follows']);
+        $keepsValue = $preview !== null && ! $removedPreview && ($isRequired || ! $isCopy)
             && (filled($preview->value) || ($copiesValue && ! $productionWasEmpty));
 
         $preview ??= new EnvironmentVariable([
