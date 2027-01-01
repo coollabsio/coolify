@@ -291,9 +291,8 @@ func (e *applicationEditor) validate() error {
 		}
 		return f(field, call("shellSafeCommandRules()")...)
 	}
-	// The credential fields are shown after basic authentication is turned on, so they can be empty in that one save.
 	credential := "string|nullable"
-	if e.flag("isHttpBasicAuthEnabled") && apiwrite.Bool(e.Record.Original("is_http_basic_auth_enabled")) {
+	if e.flag("isHttpBasicAuthEnabled") {
 		credential = "required|" + credential
 	}
 	return invalid(in.Validate(generalMessages,
@@ -704,6 +703,13 @@ func (e *applicationEditor) instantSave(confirmed bool) error {
 			e.values.Set("isContainerLabelReadonlyEnabled", false)
 			return nil
 		}
+	}
+	// The credential fields appear only now. Without credentials the proxy gets no authentication labels, so a saved setting
+	// would show a public application as protected.
+	if e.flag("isHttpBasicAuthEnabled") && !apiwrite.Bool(e.Record.Get("is_http_basic_auth_enabled")) &&
+		(strings.TrimSpace(e.values.Text("httpBasicAuthUsername")) == "" || strings.TrimSpace(e.values.Text("httpBasicAuthPassword")) == "") {
+		e.toast("info", "Info", "Enter a username and a password, then save to turn on HTTP basic authentication.")
+		return nil
 	}
 	ports, escaped := e.Record.Get("ports_exposes"), settings.IsContainerLabelEscapeEnabled
 	preserved, spa, protected := settings.IsPreserveRepositoryEnabled, settings.IsSpa, e.Record.Get("is_http_basic_auth_enabled")

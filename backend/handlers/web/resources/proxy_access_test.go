@@ -116,7 +116,7 @@ func TestAdvancedComposeProxyAccess(t *testing.T) {
 		refused         bool
 	}{
 		{"clears the username", true, true, "", true}, {"keeps the username", true, true, "demo", false},
-		{"turns it on first", false, true, "", false}, {"turns it off", true, false, "", false}, {"stays off", false, false, "", false},
+		{"turns it on without credentials", false, true, "", true}, {"turns it on", false, true, "demo", false}, {"turns it off", true, false, "", false}, {"stays off", false, false, "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := db.Exec("UPDATE applications SET is_http_basic_auth_enabled=$1,ip_allowlist=NULL", tc.stored); err != nil {
@@ -146,4 +146,32 @@ func TestAdvancedComposeProxyAccess(t *testing.T) {
 			}
 		})
 	}
+	t.Run("shows the credential fields without a save", func(t *testing.T) {
+		if _, err := db.Exec("UPDATE applications SET is_http_basic_auth_enabled=false"); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Write(func(u *apiwrite.Unit) error {
+			p, err := OpenUUID(c, u, "application", "app")
+			if err != nil {
+				return err
+			}
+			e := &applicationEditor{Page: p, serviceDomains: php.NewArray(), values: apiwrite.Input{Map: apiwrite.M("isHttpBasicAuthEnabled", true)}}
+			if err := e.instantSave(true); err != nil {
+				return err
+			}
+			if !e.flag("isHttpBasicAuthEnabled") {
+				t.Error("the form does not show the credential fields")
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var enabled bool
+		if err := db.QueryRow("SELECT is_http_basic_auth_enabled FROM applications WHERE id=1").Scan(&enabled); err != nil {
+			t.Fatal(err)
+		}
+		if enabled {
+			t.Error("saved basic authentication without credentials")
+		}
+	})
 }
