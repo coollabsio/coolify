@@ -1419,7 +1419,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             $this->application->persistentStorages()->pluck('name')->all(),
         );
         foreach ($containers as $containerName => $volumeName) {
-            $this->application_deployment_queue->addLogEntry("Removing container {$containerName}, so that it does not keep the old mount of {$volumeName}.");
+            $this->application_deployment_queue->addLogEntry("Removing container {$containerName}, so that it does not keep the deleted volume {$volumeName}.");
             // Without --time, Docker waits the stop_grace_period of the Compose file, as Compose does.
             $this->execute_remote_command(['docker stop '.escapeshellarg($containerName), 'hidden' => true, 'ignore_errors' => true]);
             $this->removeContainerWithTimeout($containerName);

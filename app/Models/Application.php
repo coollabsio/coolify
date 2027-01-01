@@ -158,7 +158,7 @@ class Application extends BaseModel
 
     public const MAX_DOCKER_COMPOSE_COLLECTION_ALIASES = 256;
 
-    private static $parserVersion = '5';
+    private static $parserVersion = '6';
 
     /**
      * Set by a preview deployment that uses the Compose file of its pull request (not saved). The parser then

@@ -547,6 +547,8 @@ function keepSavedComposeNamedVolume(string $volume, string $uuid, array $variab
 
 /**
  * Whether a Compose volume is anonymous: it has a container path, but no volume name and no host path.
+ * Before compose_parsing_version 6, the parsers mount the host directory with the same path for the short syntax,
+ * and the shared volume "{uuid}_" for the long syntax.
  *
  * @param  string|array<string, mixed>  $volume  The volume as written in the Compose file
  */
@@ -558,35 +560,6 @@ function isComposeAnonymousVolume(string|array $volume): bool
     $volume = trim($volume);
 
     return str_starts_with($volume, '/') && ! str_contains($volume, ':');
-}
-
-/**
- * Whether the parser uses an anonymous volume as written. Older Coolify versions mounted the host directory with the
- * same path for the short syntax, and the volume "{uuid}_" for the long syntax. While the storage entry of that
- * mount exists, the resource keeps it, so its data does not move after the upgrade.
- *
- * @param  string|array<string, mixed>  $volume  The volume as written in the Compose file
- */
-function useComposeAnonymousVolumeAsWritten(string|array $volume, string $uuid, ?LocalFileVolume $savedStorage, Application|ServiceApplication|ServiceDatabase $owner, Application|Service $resource): bool
-{
-    if (! isComposeAnonymousVolume($volume)) {
-        return false;
-    }
-    if (is_array($volume)) {
-        $name = "{$uuid}_";
-        if (! $owner->persistentStorages()->where('name', $name)->exists()) {
-            return true;
-        }
-        $resource->addComposeVolumeWarning("Coolify keeps the shared volume {$name} to preserve its data. To use separate anonymous volumes, copy the data you need, delete the storage entry {$name} in Persistent Storage, and redeploy.");
-
-        return false;
-    }
-    if ($savedStorage === null) {
-        return true;
-    }
-    $resource->addComposeVolumeWarning("The volume {$savedStorage->mount_path} has no host path in the Compose file, but it still mounts the directory {$savedStorage->fs_path} of the server, so its data does not move. To use an anonymous volume, copy the data that you need, delete the storage entry {$savedStorage->fs_path} in Persistent Storage, and redeploy.");
-
-    return false;
 }
 
 /**
@@ -1914,21 +1887,8 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         // An earlier parse of this version mounted the host path. That bind is not mounted anymore.
                         forgetComposeVariableBindStorage($originalResource, $volume, $volumeVariables, str(base_configuration_dir().'/applications/'.$uuid), $target->value());
                     }
-                    $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, $volume);
-                    if ($foundConfig && isComposeAnonymousVolume($volume)) {
-                        // Application services share storage rows. Only the previous generated file
-                        // tells us whether this service used the legacy bind.
-                        try {
-                            $previousServices ??= parseDockerComposeYaml($resource->docker_compose ?? '')['services'] ?? [];
-                        } catch (ParseException) {
-                            $previousServices = [];
-                        }
-                        $previousVolumes = $previousServices[$serviceName]['volumes'] ?? [];
-                        $previousSource = resolveComposeBindSource($source, str(''), $foundConfig->fs_path);
-                        if (! in_array("$previousSource:$target", (array) $previousVolumes, true)) {
-                            $foundConfig = null;
-                        }
-                    }
+                    // Mode is available in $parsed['mode'] if needed
+                    $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, is_string($volume) ? $volume : null);
                     if (sourceIsLocal($source)) {
                         $type = str('bind');
                         if ($foundConfig) {
@@ -1977,7 +1937,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         $isDirectory = is_null($isDirectory) ? is_null($content) : (bool) $isDirectory;
                     }
                 }
-                if (useComposeAnonymousVolumeAsWritten($volume, $uuid, $foundConfig, $originalResource, $resource)) {
+                if ((int) $resource->compose_parsing_version >= 6 && isComposeAnonymousVolume($volume)) {
                     // Docker makes the volume, so it gets no row.
                     $volumesParsed->put($index, $volume);
 
@@ -3412,7 +3372,7 @@ function serviceParser(Service $resource): Collection
                         $isDirectory = is_null($isDirectory) ? is_null($content) : (bool) $isDirectory;
                     }
                 }
-                if (useComposeAnonymousVolumeAsWritten($volume, $uuid, $foundConfig, $originalResource, $resource)) {
+                if ((int) $resource->compose_parsing_version >= 6 && isComposeAnonymousVolume($volume)) {
                     // Docker makes the volume, so it gets no row.
                     $volumesParsed->put($index, $volume);
 

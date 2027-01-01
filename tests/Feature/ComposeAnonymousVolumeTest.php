@@ -17,9 +17,8 @@ use Illuminate\Support\Facades\Queue;
 uses(RefreshDatabase::class);
 
 /**
- * A Compose volume with only a container path is an anonymous volume. It must not mount the directory of the
- * server with the same path. A resource that an older version gave that directory keeps it until the user deletes
- * the storage entry, so its data does not move.
+ * A Compose volume with only a container path is an anonymous volume. New resources (compose_parsing_version 6) keep
+ * it as written. Older resources mount the directory of the server with the same path, and keep that mount.
  */
 beforeEach(function () {
     Server::flushIdentityMap();
@@ -43,7 +42,7 @@ beforeEach(function () {
 /**
  * @return array{parse: Closure(): array<int, mixed>, owner: Closure(): mixed, uuid: string}
  */
-function anonymousVolumeResource(string $kind, string $volumes): array
+function anonymousVolumeResource(string $kind, string $volumes, ?string $parsingVersion = null): array
 {
     $attributes = [
         'docker_compose_raw' => "services:\n  probe:\n    image: alpine:3.22\n    volumes:\n{$volumes}",
@@ -54,6 +53,9 @@ function anonymousVolumeResource(string $kind, string $volumes): array
     $resource = $kind === 'service'
         ? Service::factory()->create([...$attributes, 'server_id' => test()->destination->server_id])->fresh()
         : Application::factory()->create([...$attributes, 'build_pack' => 'dockercompose'])->fresh();
+    if ($parsingVersion !== null) {
+        $resource->update(['compose_parsing_version' => $parsingVersion]);
+    }
     $parser = $kind === 'service' ? 'serviceParser' : 'applicationParser';
 
     return [
@@ -107,39 +109,23 @@ it('keeps an application volume anonymous when another service binds the same pa
     }
 })->with(['bind first' => true, 'anonymous first' => false]);
 
-it('keeps the saved host directory with a warning until its storage entry is deleted', function (string $kind, string $path) {
-    ['parse' => $parse, 'owner' => $owner] = anonymousVolumeResource($kind, "      - {$path}\n");
-    $parse();
-    if ($kind === 'application') {
-        // Older versions wrote the bind into the generated Compose file.
-        $owner()->update(['docker_compose' => "services:\n  probe:\n    volumes: ['/data:{$path}']\n"]);
-    }
-    $storage = $owner()->fileStorages()->create(['fs_path' => '/data', 'mount_path' => $path, 'is_directory' => true]);
+it('keeps the mount of a volume with only a container path in an older resource', function (string $kind, string $version, string $path, string $mount, int $storages) {
+    ['parse' => $parse, 'owner' => $owner] = anonymousVolumeResource($kind, "      - {$path}\n", $version);
 
-    for ($pass = 0; $pass < 2; $pass++) {
-        expect($parse())->toBe(["/data:{$path}"])
-            ->and(implode("\n", test()->warnings))->toContain('/data');
-    }
+    expect($parse())->toBe([$mount])
+        ->and($parse())->toBe([$mount])
+        ->and($owner()->fileStorages()->count())->toBe($storages)
+        ->and(test()->warnings)->toBe([]);
+})->with(['application', 'service'])->with(['3', '4', '5'])->with([
+    'directory' => ['/data', '/data:/data', 1],
+    'Docker socket' => ['/var/run/docker.sock', '/var/run/docker.sock:/var/run/docker.sock', 0],
+]);
 
-    $storage->delete();
-
-    expect($parse())->toBe([$path])
-        ->and(test()->warnings)->toBe([])
-        ->and($owner()->fileStorages()->count())->toBe(0);
-})->with(['application', 'service'])->with(['/data', '/data/']);
-
-it('warns how to switch from a saved named volume to anonymous volumes', function (string $kind) {
-    ['parse' => $parse, 'owner' => $owner, 'uuid' => $uuid] = anonymousVolumeResource($kind, "      - type: volume\n        target: /data\n");
-    $parse();
-    $storage = $owner()->persistentStorages()->create(['name' => "{$uuid}_", 'mount_path' => '/data']);
+it('keeps the shared volume of long-syntax volumes without a source in an older resource', function (string $kind) {
+    ['parse' => $parse, 'owner' => $owner, 'uuid' => $uuid] = anonymousVolumeResource($kind, "      - type: volume\n        target: /data\n", '5');
 
     expect($parse()[0]['source'])->toBe("{$uuid}_")
-        ->and(implode("\n", test()->warnings))->toContain("{$uuid}_", 'separate anonymous volumes', 'Persistent Storage', 'redeploy');
-
-    $storage->delete();
-
-    expect($parse())->toBe([['type' => 'volume', 'target' => '/data']])
-        ->and(test()->warnings)->toBe([]);
+        ->and($owner()->persistentStorages()->pluck('name')->all())->toBe(["{$uuid}_"]);
 })->with(['application', 'service']);
 
 it('refuses shell characters in a volume with only a container path', function (string $kind) {

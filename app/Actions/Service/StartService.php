@@ -175,7 +175,7 @@ class StartService
             ->all();
         $commands = [];
         foreach (composeContainersWithRemovedVolumes($projectMounts, $services, $service->uuid, $storageNames) as $containerName => $volumeName) {
-            $commands[] = 'echo '.escapeshellarg("Removing container {$containerName}, so that it does not keep the old mount of {$volumeName}.");
+            $commands[] = 'echo '.escapeshellarg("Removing container {$containerName}, so that it does not keep the deleted volume {$volumeName}.");
             // Without --time, Docker waits the stop_grace_period of the Compose file, as Compose does.
             $commands[] = 'docker stop '.escapeshellarg($containerName).' || true';
             $commands[] = dockerRemoveCommand($containerName);

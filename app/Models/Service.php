@@ -52,7 +52,7 @@ class Service extends BaseModel
 {
     use Auditable, ClearsGlobalSearchCache, HasComposeVolumeWarnings, HasFactory, HasMaintenancePage, HasSafeStringAttribute, HasSecretManager, HasStars, ScopedByAccessGrants, SoftDeletes;
 
-    private static $parserVersion = '5';
+    private static $parserVersion = '6';
 
     protected $fillable = [
         'uuid',

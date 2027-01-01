@@ -585,13 +585,10 @@ function composeProjectMountsCommand(string $projectName): string
  * anymore counts. A volume that is only removed from the Compose file still has its row, and an
  * external volume or a bind mount is not Coolify's, so Compose keeps using them as before.
  *
- * Compose also gives an anonymous volume the mount of the old container at its path. Older Coolify
- * versions used a same-path bind mount or a shared "{uuid}_" volume at anonymous targets.
- *
  * @param  string  $projectMounts  output of composeProjectMountsCommand()
  * @param  array<string, mixed>  $composeServices  the services of the Compose file that `up` starts
  * @param  list<string>  $storageNames  names of the storage rows that the resource still has
- * @return array<string, string> container name => volume or host directory that the container must not keep
+ * @return array<string, string> container name => volume that the user deleted
  */
 function composeContainersWithRemovedVolumes(string $projectMounts, array $composeServices, string $uuid, array $storageNames): array
 {
@@ -608,23 +605,11 @@ function composeContainersWithRemovedVolumes(string $projectMounts, array $compo
             continue;
         }
         $imageVolumes = array_map($normalize, array_keys(data_get($container, 'imageVolumes') ?? []));
-        $anonymousTargets = composeServiceVolumeTargets(array_filter(
-            data_get($composeServices, "{$service}.volumes") ?? [],
-            fn (mixed $volume): bool => (is_string($volume) || is_array($volume)) && isComposeAnonymousVolume($volume),
-        )) ?? [];
         foreach (data_get($container, 'mounts') ?? [] as $mount) {
             $name = (string) data_get($mount, 'Name');
             $path = $normalize((string) data_get($mount, 'Destination'));
-            if (data_get($mount, 'Type') === 'bind' && in_array($path, $anonymousTargets, true) && $normalize((string) data_get($mount, 'Source')) === $path) {
-                $containers[ltrim((string) data_get($container, 'name'), '/')] = $path;
-
-                continue;
-            }
-            if (data_get($mount, 'Type') !== 'volume' || ! str_starts_with($name, "{$uuid}_") || in_array($name, $storageNames, true)) {
-                continue;
-            }
-            $legacyAnonymous = $name === "{$uuid}_" && in_array($path, $anonymousTargets, true);
-            if (! $legacyAnonymous && (! in_array($path, $imageVolumes, true) || in_array($path, $targets, true))) {
+            if (data_get($mount, 'Type') !== 'volume' || ! str_starts_with($name, "{$uuid}_") || in_array($name, $storageNames, true)
+                || ! in_array($path, $imageVolumes, true) || in_array($path, $targets, true)) {
                 continue;
             }
             $containers[ltrim((string) data_get($container, 'name'), '/')] = $name;

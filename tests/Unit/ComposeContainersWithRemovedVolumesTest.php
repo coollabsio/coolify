@@ -90,39 +90,3 @@ it('keeps containers of services that up does not start, and paths it cannot rea
 
     expect(composeContainersWithRemovedVolumes($projectMounts, ['web' => ['volumes' => ['web-data:${DATA_TARGET}']]], 'abc123', []))->toBe([]);
 });
-
-it('finds a container whose host directory Compose would keep at the path of an anonymous volume', function (mixed $volume) {
-    $projectMounts = inspectedComposeContainer('app', [], [
-        ['Type' => 'bind', 'Source' => '/data', 'Destination' => '/data'],
-    ]);
-
-    expect(composeContainersWithRemovedVolumes($projectMounts, ['app' => ['volumes' => [$volume]]], 'abc123', []))
-        ->toBe(['app-abc123' => '/data']);
-})->with([
-    'short syntax' => '/data',
-    'short syntax with a slash at the end' => '/data/',
-    'long syntax' => [['type' => 'volume', 'target' => '/data']],
-]);
-
-it('keeps a container whose Compose file still mounts the host directory', function (mixed $volume) {
-    $projectMounts = inspectedComposeContainer('app', ['/data'], [
-        ['Type' => 'bind', 'Source' => '/data', 'Destination' => '/data'],
-    ]);
-
-    expect(composeContainersWithRemovedVolumes($projectMounts, ['app' => ['volumes' => [$volume]]], 'abc123', []))->toBe([]);
-})->with([
-    'short syntax' => '/data:/data',
-    'long syntax' => [['type' => 'bind', 'source' => '/data', 'target' => '/data']],
-]);
-
-it('selects only containers that retain a deleted legacy volume at an anonymous target', function (string $name, array $storageNames, array $volume, array $expected) {
-    $projectMounts = inspectedComposeContainer('app', [], [namedVolumeMount($name, '/data')]);
-
-    expect(composeContainersWithRemovedVolumes($projectMounts, ['app' => ['volumes' => [$volume]]], 'abc123', $storageNames))
-        ->toBe($expected);
-})->with([
-    'deleted legacy volume' => ['abc123_', [], ['type' => 'volume', 'target' => '/data/'], ['app-abc123' => 'abc123_']],
-    'saved legacy volume' => ['abc123_', ['abc123_'], ['type' => 'volume', 'target' => '/data'], []],
-    'explicit mapping' => ['abc123_', [], ['type' => 'volume', 'source' => 'other', 'target' => '/data'], []],
-    'anonymous volume' => [str_repeat('a1', 32), [], ['type' => 'volume', 'target' => '/data'], []],
-]);
