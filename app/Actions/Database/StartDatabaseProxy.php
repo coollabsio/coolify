@@ -199,14 +199,24 @@ class StartDatabaseProxy
                     return;
                 }
 
-                instant_remote_process([
-                    "mkdir -p $configuration_dir",
-                    "echo '{$nginxconf_base64}' | base64 -d | tee $configuration_dir/nginx.conf > /dev/null",
-                    "echo '{$dockercompose_base64}' | base64 -d | tee $configuration_dir/docker-compose.yaml > /dev/null",
-                    dockerRemoveCommand($proxyContainerName),
-                    // Pass -f so Compose uses only the file that Coolify wrote.
-                    "docker compose --project-directory {$configuration_dir} -f {$configuration_dir}/docker-compose.yaml up -d",
-                ], $server, timeout: self::LOCKED_COMMAND_TIMEOUT);
+                try {
+                    instant_remote_process([
+                        "mkdir -p $configuration_dir",
+                        "echo '{$nginxconf_base64}' | base64 -d | tee $configuration_dir/nginx.conf > /dev/null",
+                        "echo '{$dockercompose_base64}' | base64 -d | tee $configuration_dir/docker-compose.yaml > /dev/null",
+                        dockerRemoveCommand($proxyContainerName),
+                        // Pass -f so Compose uses only the file that Coolify wrote.
+                        "docker compose --project-directory {$configuration_dir} -f {$configuration_dir}/docker-compose.yaml up -d",
+                    ], $server, timeout: self::LOCKED_COMMAND_TIMEOUT);
+                } catch (\RuntimeException $e) {
+                    if ($this->isNonTransientError($e->getMessage())) {
+                        // Compose created the container before the port failed, and no later start removes it. One
+                        // attempt, so that the lock does not end first.
+                        instant_remote_process([dockerRemoveCommand($proxyContainerName)], $server, throwError: false, timeout: self::LOCKED_COMMAND_TIMEOUT, maxAttempts: 1);
+                    }
+
+                    throw $e;
+                }
             });
         } catch (\RuntimeException $e) {
             if ($this->isNonTransientError($e->getMessage())) {
