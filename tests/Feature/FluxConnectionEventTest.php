@@ -25,6 +25,7 @@ beforeEach(function () {
 });
 
 it('records a bounded Flux connection observation', function () {
+    $this->freezeSecond();
     $this->postJson('/api/v1/internal/sentinel/control/events', [
         'event' => 'connected',
         'server_id' => $this->node->uuid,
