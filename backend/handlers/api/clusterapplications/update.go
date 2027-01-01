@@ -2,12 +2,14 @@ package clusterapplications
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
 	"app/internal/gitevents"
 	"app/internal/nodebuild"
+	"app/internal/nodefailover"
 	"app/internal/noderuntime"
 	"app/internal/phpvalue"
 	"app/internal/workload"
@@ -21,13 +23,14 @@ var updateFields = []string{
 	"gpu_count", "gpu_device_ids", "pre_deployment_command", "post_deployment_command", "deployment_command_timeout",
 	"watch_paths", "is_git_submodules_enabled", "is_git_lfs_enabled", "is_git_shallow_clone_enabled", "replicas",
 	"selected_server_uuids", "git_repository", "git_commit_sha", "git_source", "git_source_uuid", "git_ssh_known_hosts", "git_branch", "build_pack",
-	"base_directory", "dockerfile_location", "publish_directory", "dockerfile",
+	"base_directory", "dockerfile_location", "publish_directory", "dockerfile", "manual_webhook_secret_github", "manual_webhook_secret_gitlab", "manual_webhook_secret_bitbucket", "manual_webhook_secret_gitea",
 }
 
 var (
-	gitFields   = []string{"git_repository", "git_commit_sha", "git_source", "git_source_uuid", "git_ssh_known_hosts"}
-	buildFields = []string{"build_pack", "base_directory", "dockerfile_location", "publish_directory", "dockerfile"}
-	imageFields = []string{"docker_registry_image_name", "docker_registry_image_tag", "registry_credential_uuid", "start_command"}
+	gitFields     = []string{"git_repository", "git_commit_sha", "git_source", "git_source_uuid", "git_ssh_known_hosts"}
+	buildFields   = []string{"build_pack", "base_directory", "dockerfile_location", "publish_directory", "dockerfile"}
+	imageFields   = []string{"docker_registry_image_name", "docker_registry_image_tag", "registry_credential_uuid", "start_command"}
+	webhookFields = []string{"manual_webhook_secret_github", "manual_webhook_secret_gitlab", "manual_webhook_secret_bitbucket", "manual_webhook_secret_gitea"}
 )
 
 func hasAny(in apiwrite.Input, fields []string) bool {
@@ -104,6 +107,9 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	built := nodebuild.Builds(found)
+	if hasAny(in, webhookFields) && !built {
+		return nil, apiwrite.FailMessage(422, "This application has no webhook secrets.")
+	}
 	if hasAny(in, gitFields) && !nodebuild.UsesGit(found.SourceType) {
 		return nil, apiwrite.FailMessage(422, "This application has no Git repository. Create a Git application instead.")
 	}
@@ -124,7 +130,21 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	for _, field := range append([]string{"git_repository", "git_branch", "build_pack", "dockerfile"}, "git_commit_sha", "git_ssh_known_hosts", "base_directory", "dockerfile_location", "publish_directory") {
 		rules = append(rules, apiwrite.F(field, "string|nullable"))
 	}
-	if err := validate(in, updateFields, rules...); err != nil {
+	var webhookRecord *apiwrite.Record
+	if hasAny(in, webhookFields) {
+		if webhookRecord, err = models.Record(c.Ctx, found); err != nil {
+			return nil, err
+		}
+		for _, field := range webhookFields {
+			rules = append(rules, apiwrite.F(field, "nullable|string", apiwrite.ManualWebhookSecret(webhookRecord.Get(field))))
+		}
+	}
+	allowed := updateFields
+	if nodefailover.Enabled {
+		allowed = append(slices.Clone(updateFields), "is_failover_enabled")
+		rules = append(rules, apiwrite.F("is_failover_enabled", "boolean"))
+	}
+	if err := validate(in, allowed, rules...); err != nil {
 		return nil, err
 	}
 	if hasAny(in, []string{"replicas", "selected_server_uuids"}) && !c.P.HasAbility("deploy") {
@@ -132,6 +152,18 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	if hasAny(in, gitFields) || in.Has("git_branch") {
 		if err := updateGitSource(c, in, found); err != nil {
+			return nil, err
+		}
+	}
+	if webhookRecord != nil {
+		for _, field := range webhookFields {
+			if in.Has(field) {
+				if err := webhookRecord.Set(field, in.Get(field)); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if err := webhookRecord.Unit().Save(webhookRecord); err != nil {
 			return nil, err
 		}
 	}
@@ -239,6 +271,14 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 		normalized := gitevents.NormalizeWatchPaths(in.Text("watch_paths"))
 		if err := models.Update(c.Ctx, found, apiwrite.M("watch_paths", phpvalue.OrNil(normalized))); err != nil {
+			return nil, err
+		}
+	}
+	if nodefailover.Enabled && in.Has("is_failover_enabled") {
+		if found.DatabaseType != nil || found.PreviewOfID != nil || found.NodeStackID != nil {
+			return nil, apiwrite.InvalidField("is_failover_enabled", "Only a cluster application or stack has this setting. A stack service uses the setting of its stack.")
+		}
+		if err := models.Update(c.Ctx, found, apiwrite.M("is_failover_enabled", in.Boolean("is_failover_enabled", false))); err != nil {
 			return nil, err
 		}
 	}

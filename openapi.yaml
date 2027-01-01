@@ -6118,6 +6118,18 @@ paths:
                   type: integer
                   maximum: 3600
                   minimum: 1
+                manual_webhook_secret_github:
+                  description: 'Manual webhook secret for Github. Null removes the secret.'
+                  type: [string, 'null']
+                manual_webhook_secret_gitlab:
+                  description: 'Manual webhook secret for Gitlab. Null removes the secret.'
+                  type: [string, 'null']
+                manual_webhook_secret_bitbucket:
+                  description: 'Manual webhook secret for Bitbucket. Null removes the secret.'
+                  type: [string, 'null']
+                manual_webhook_secret_gitea:
+                  description: 'Manual webhook secret for Gitea. Null removes the secret.'
+                  type: [string, 'null']
               type: object
       responses:
         '200':

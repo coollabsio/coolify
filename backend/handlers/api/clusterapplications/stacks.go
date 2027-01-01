@@ -9,6 +9,7 @@ import (
 	"app/internal/clusternode"
 	"app/internal/composestore"
 	"app/internal/nodebuild"
+	"app/internal/nodefailover"
 	"app/internal/nodestack"
 	"app/internal/workload"
 	"app/models"
@@ -206,7 +207,7 @@ WHERE s.id = $1`, stack.ID)
 	if stack.ComposeChanges != nil {
 		changes = stack.ComposeChanges.Decode()
 	}
-	return apiwrite.M("uuid", stack.UUID, "name", stack.Name, "template", stack.Template, "status", statuses[stack.ID],
+	row := apiwrite.M("uuid", stack.UUID, "name", stack.Name, "template", stack.Template, "status", statuses[stack.ID],
 		"deploy_status", stack.DeployStatus, "deploy_error", stack.DeployError,
 		"git_repository", stack.GitRepository, "git_branch", stack.GitBranch, "base_directory", stack.BaseDirectory,
 		"docker_compose_location", stack.ComposeLocation, "commit_sha", stack.CommitSha,
@@ -215,7 +216,11 @@ WHERE s.id = $1`, stack.ID)
 		"github_app_uuid", link.GitHub, "gitlab_app_uuid", link.GitLab, "gitea_app_uuid", link.Gitea, "private_key_uuid", link.PrivateKey,
 		"docker_compose_raw", source, "compose_changes", changes, "dns_label", stack.DNSLabel, "search_domain", workload.StackSearchDomain(stack.DNSLabel),
 		"project_uuid", link.Project, "environment_uuid", link.Environment, "cluster_uuid", link.Cluster,
-		"created_at", models.JSONTime(stack.CreatedAt), "updated_at", models.JSONTime(stack.UpdatedAt)), nil
+		"created_at", models.JSONTime(stack.CreatedAt), "updated_at", models.JSONTime(stack.UpdatedAt))
+	if nodefailover.Enabled {
+		row.Set("is_failover_enabled", stack.IsFailoverEnabled)
+	}
+	return row, nil
 }
 
 // CreateStackFromTemplate creates a stack from a one-click service, and deploys it with instant_deploy.
@@ -371,6 +376,9 @@ func UpdateStack(c *apiwrite.Call) (*apiwrite.Response, error) {
 	for _, option := range gitOptions {
 		rules, allowed = append(rules, apiwrite.F(option, "sometimes|boolean")), append(allowed, option)
 	}
+	if nodefailover.Enabled {
+		rules, allowed = append(rules, apiwrite.F("is_failover_enabled", "sometimes|boolean")), append(allowed, "is_failover_enabled")
+	}
 	if err := validate(in, allowed, rules...); err != nil {
 		return nil, err
 	}
@@ -390,6 +398,9 @@ func UpdateStack(c *apiwrite.Call) (*apiwrite.Response, error) {
 			continue
 		}
 		columns.Set(option, in.Boolean(option, true))
+	}
+	if nodefailover.Enabled && in.Has("is_failover_enabled") {
+		columns.Set("is_failover_enabled", in.Boolean("is_failover_enabled", false))
 	}
 	// The Compose file goes first, so its refusal changes nothing.
 	var changes any

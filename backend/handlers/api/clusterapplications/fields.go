@@ -5,6 +5,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/clusternode"
+	"app/internal/nodefailover"
 	"app/internal/workload"
 	"app/models"
 )
@@ -209,6 +210,9 @@ func fields(c *apiwrite.Call, w *models.NodeWorkload, link *related, placed []*r
 		"stack_uuid", link.Stack, "stack_service", w.StackService, "project_uuid", link.Project, "environment_uuid", link.Environment,
 		"cluster_uuid", cluster, "servers", servers, "created_at", models.JSONTime(w.CreatedAt), "updated_at", models.JSONTime(w.UpdatedAt),
 	)
+	if nodefailover.Enabled {
+		row.Set("is_failover_enabled", w.IsFailoverEnabled)
+	}
 	if workload.IsDatabase(w) {
 		return row, addDatabase(c, w, row, sensitive)
 	}

@@ -362,6 +362,10 @@ class ClusterApplicationsController extends Controller
                 'pre_deployment_command' => new OA\Property(property: 'pre_deployment_command', type: 'string', nullable: true, description: 'Runs with sh -c in the running container of the old revision. A failure stops the deploy.'),
                 'post_deployment_command' => new OA\Property(property: 'post_deployment_command', type: 'string', nullable: true, description: 'Runs with sh -c in the new container after the deploy. A failure is a warning.'),
                 'deployment_command_timeout' => new OA\Property(property: 'deployment_command_timeout', type: 'integer', minimum: 1, maximum: 3600),
+                'manual_webhook_secret_github' => new OA\Property(property: 'manual_webhook_secret_github', type: 'string', nullable: true, description: 'Manual webhook secret for Github. Null removes the secret.'),
+                'manual_webhook_secret_gitlab' => new OA\Property(property: 'manual_webhook_secret_gitlab', type: 'string', nullable: true, description: 'Manual webhook secret for Gitlab. Null removes the secret.'),
+                'manual_webhook_secret_bitbucket' => new OA\Property(property: 'manual_webhook_secret_bitbucket', type: 'string', nullable: true, description: 'Manual webhook secret for Bitbucket. Null removes the secret.'),
+                'manual_webhook_secret_gitea' => new OA\Property(property: 'manual_webhook_secret_gitea', type: 'string', nullable: true, description: 'Manual webhook secret for Gitea. Null removes the secret.'),
             ],
         )),
         responses: [
