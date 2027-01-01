@@ -162,7 +162,7 @@ func Show(p *resources.Page) (*webauth.Response, error) {
 
 // stopped is the state of a resource without the container.
 func stopped() inertia.Props {
-	return inertia.P("containerRunning", false, "containers", []string{}, "container", nil, "path", "", "breadcrumbs", []any{},
+	return inertia.P("containerRunning", false, "containers", []string{}, "containerLabels", map[string]string{}, "container", nil, "path", "", "breadcrumbs", []any{},
 		"useHelper", false, "shellUnavailable", false, "helperError", nil, "entries", []any{})
 }
 
@@ -228,7 +228,7 @@ func (p *place) state() (inertia.Props, error) {
 	if listing.HelperError != "" {
 		hint = listing.HelperError
 	}
-	return inertia.P("containerRunning", true, "containers", p.containers, "container", p.container, "path", p.path,
+	return inertia.P("containerRunning", true, "containers", p.containers, "containerLabels", map[string]string{}, "container", p.container, "path", p.path,
 		"breadcrumbs", containerfiles.Breadcrumbs(p.path), "useHelper", listing.Helper, "shellUnavailable", listing.Unavailable,
 		"helperError", hint, "entries", entries), nil
 }
