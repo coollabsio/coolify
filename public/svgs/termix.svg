@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<!-- Termix © 2026 Luke Gustafson, Apache-2.0. https://github.com/Termix-SSH/Termix/blob/main/LICENSE -->
+  <rect width="1024" height="1024" rx="225" fill="#141513"/>
+  <rect x="227" y="244" width="570" height="92" rx="46" fill="#ffffff"/>
+  <path d="M474 336H550V786A38 38 0 0 1 474 786V572.2L542 545V447L474 419.8ZM498 647.5V761.5H550V647.5Z" fill="#ffffff" fill-rule="evenodd"/>
+  <path d="M306 387.2L510 468.8V523.2L306 604.8V547.5L435.5 496L306 444.5Z" fill="#f59145"/>
+  <rect x="530.5" y="679.5" width="213" height="50" fill="#f59145"/>
+</svg>

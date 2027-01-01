@@ -1,4 +1,4 @@
 ---
 type: fixed
 ---
-Default logo of the Celld, Obsidian LiveSync, and PG Back Web services on the `New Resource` page instead of their own logo
+Default logo of 10 services, such as InfluxDB, PeerTube, and Obsidian LiveSync, on the `New Resource` page instead of their own logo
