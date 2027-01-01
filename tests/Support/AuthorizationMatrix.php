@@ -1,5 +1,10 @@
 <?php
 
+use App\Actions\Database\StopDatabase;
+use App\Livewire\Help;
+use App\Livewire\Project\Database\Heading as DatabaseHeading;
+use App\Livewire\Server\Sentinel as ServerSentinel;
+use App\Livewire\Upgrade;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\Environment;
@@ -41,9 +46,21 @@ use App\Models\StandalonePostgresql;
 use App\Models\Tag;
 use App\Models\Team;
 use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Queue\CallQueuedClosure;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
+use Lorisleiva\Actions\Decorators\JobDecorator;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\Yaml\Yaml;
 
 /*
@@ -644,4 +661,218 @@ function authzMatrixOutcome(int $status, ?string $location, string $content, arr
         $status === (int) ($operation['allow'] ?? 200) => 'allow',
         default => "unexpected {$status}: ".mb_substr($content, 0, 300),
     };
+}
+
+/*
+ * The runner of the PHP cells of the matrix. The cells are split over six files in
+ * tests/Feature/AuthorizationMatrix/, one bucket for each:
+ *   file = crc32(operation) % 6.
+ * The bucket of an operation does not change when rows or actors are added.
+ */
+
+/**
+ * The file of each bucket, in bucket order.
+ *
+ * @return array<string, int>
+ */
+function authzMatrixFileNames(): array
+{
+    return [
+        'AlphaTest.php' => 0,
+        'BetaTest.php' => 1,
+        'DeltaTest.php' => 2,
+        'EpsilonTest.php' => 3,
+        'SigmaTest.php' => 4,
+        'TauTest.php' => 5,
+    ];
+}
+
+/**
+ * The PHP cells of the matrix that belong to one file, by cell name.
+ *
+ * @return Closure(): Generator<string, array{0: int, 1: string, 2: string}>
+ */
+function authzMatrixCells(string $file): Closure
+{
+    $files = authzMatrixFileNames();
+    if (! isset($files[$file])) {
+        throw new InvalidArgumentException("Unknown matrix file {$file}");
+    }
+    $bucket = $files[$file];
+
+    return function () use ($bucket): Generator {
+        foreach (authzMatrix()['operations'] as $index => $operation) {
+            if (! in_array('php', $operation['runtimes'] ?? ['php'], true) || crc32($operation['operation']) % 6 !== $bucket) {
+                continue;
+            }
+            foreach ($operation['expect'] as $actor => $expected) {
+                yield "{$operation['operation']} | {$actor}" => [$index, $actor, (string) $expected];
+            }
+        }
+    };
+}
+
+/**
+ * The setup of each PHP cell test.
+ *
+ * @return Closure(): void
+ */
+function authzMatrixBeforeEach(): Closure
+{
+    return function (): void {
+        config([
+            'cache.default' => 'array',
+            'session.driver' => 'array',
+            'app.maintenance.store' => 'array',
+        ]);
+        Cache::flush();
+        Server::flushIdentityMap();
+        InstanceSettings::unguarded(fn () => InstanceSettings::updateOrCreate(['id' => 0], ['is_api_enabled' => true]));
+
+        Queue::fake();
+        Bus::fake();
+        Notification::fake();
+        Mail::fake();
+        Http::fake();
+        fakeRemoteProcesses([]);
+    };
+}
+
+function authzMatrixAssertCell(int $index, string $actorName, string $expected): void
+{
+    $operation = authzMatrix()['operations'][$index];
+    if ($operation['instance']['transactional_email'] ?? false) {
+        InstanceSettings::find(0)->forceFill(['smtp_enabled' => true, 'smtp_host' => 'smtp.matrix.invalid', 'smtp_port' => 587, 'smtp_from_address' => 'coolify@matrix.invalid', 'smtp_from_name' => 'Coolify'])->save();
+    }
+    $world = authzMatrixBuildFixture(authzMatrix()['fixture']);
+    $actor = authzMatrixActor($actorName, $world);
+
+    [$verb, $target] = explode(' ', $operation['operation'], 2);
+    $body = authzMatrixBody($operation['body'] ?? [], $actor, $world);
+    $actual = match (true) {
+        $verb === 'ui' => authzMatrixRunUiAction($target, $actor, $world),
+        str_starts_with($target, '/api/') => authzMatrixResult(authzMatrixSendApi($verb, authzMatrixPath($target, $world), $body, $actor), $operation, 'api'),
+        default => authzMatrixResult(authzMatrixSendPage($verb, authzMatrixPath($target, $world), $body, $actor), $operation, 'page'),
+    };
+
+    expect($actual)->toBe($expected);
+}
+
+function authzMatrixAssertEachCellInOneFile(): void
+{
+    $files = array_map('basename', glob(__DIR__.'/../Feature/AuthorizationMatrix/*Test.php') ?: []);
+    $expectedFiles = array_keys(authzMatrixFileNames());
+    sort($files);
+    sort($expectedFiles);
+    expect($files)->toBe($expectedFiles);
+
+    $seen = [];
+    foreach ($expectedFiles as $file) {
+        foreach (authzMatrixCells($file)() as $name => $cell) {
+            $seen[$name] = ($seen[$name] ?? 0) + 1;
+        }
+    }
+    $missing = [];
+    $twice = [];
+    foreach (authzMatrix()['operations'] as $operation) {
+        if (! in_array('php', $operation['runtimes'] ?? ['php'], true)) {
+            continue;
+        }
+        foreach ($operation['expect'] as $actor => $expected) {
+            $name = "{$operation['operation']} | {$actor}";
+            $count = $seen[$name] ?? 0;
+            if ($count === 0) {
+                $missing[] = $name;
+            } elseif ($count > 1) {
+                $twice[] = $name;
+            }
+        }
+    }
+    expect($missing)->toBe([], 'Cells in no file: '.implode(', ', array_slice($missing, 0, 5)));
+    expect($twice)->toBe([], 'Cells in more than one file: '.implode(', ', array_slice($twice, 0, 5)));
+}
+
+/**
+ * @param  array<string, mixed>  $body
+ * @param  array{user: ?User, team: ?Team, token: ?string}  $actor
+ */
+function authzMatrixSendApi(string $method, string $path, array $body, array $actor): TestResponse
+{
+    $request = test();
+    if ($actor['token'] !== null) {
+        $request = $request->withToken($actor['token']);
+    }
+
+    return $request->json($method, $path, $body);
+}
+
+/**
+ * @param  array<string, mixed>  $body
+ * @param  array{user: ?User, team: ?Team, token: ?string}  $actor
+ */
+function authzMatrixSendPage(string $method, string $path, array $body, array $actor): TestResponse
+{
+    if ($actor['user'] !== null) {
+        test()->actingAs($actor['user']);
+        session(['currentTeam' => $actor['team']]);
+        if ($method !== 'GET') {
+            return test()->json($method, $path, $body);
+        }
+    }
+
+    return test()->call($method, $path, $body);
+}
+
+/**
+ * @param  array<string, mixed>  $operation
+ */
+function authzMatrixResult(TestResponse $response, array $operation, string $kind): string
+{
+    return authzMatrixOutcome($response->getStatusCode(), $response->isRedirect() ? $response->headers->get('Location') : null, (string) $response->getContent(), $operation, $kind);
+}
+
+/**
+ * @param  array{user: ?User, team: ?Team, token: ?string}  $actor
+ * @param  array<string, mixed>  $world
+ */
+function authzMatrixRunUiAction(string $key, array $actor, array $world): string
+{
+    [$run, $effectHappened] = match ($key) {
+        'instance.upgrade' => [
+            fn () => Livewire::test(Upgrade::class)->call('upgrade'),
+            fn (): bool => Bus::dispatchedAfterResponse(CallQueuedClosure::class)->isNotEmpty(),
+        ],
+        'help.send-feedback' => [
+            fn () => Livewire::test(Help::class)->set('subject', 'Matrix subject')->set('description', 'Matrix feedback description')->call('submit'),
+            fn (): bool => Http::recorded()->isNotEmpty(),
+        ],
+        'server.sentinel.toggle-build-server' => [
+            function () use ($world) {
+                $world['server']->settings->forceFill(['server_role' => 'build', 'is_build_server' => true])->saveQuietly();
+                // The component refuses in mount(); without this, Livewire renders the refusal as a 403 page.
+                test()->withoutExceptionHandling();
+                Livewire::test(ServerSentinel::class, ['server' => $world['server']->fresh()])->call('toggleBuildServerSentinel');
+            },
+            fn (): bool => (bool) $world['server']->settings()->value('is_build_server_sentinel_enabled'),
+        ],
+        'database.stop' => [
+            fn () => Livewire::test(DatabaseHeading::class, ['database' => $world['database']])->call('stop'),
+            fn (): bool => Bus::dispatched(JobDecorator::class, fn (JobDecorator $job): bool => $job->getAction() instanceof StopDatabase)->isNotEmpty(),
+        ],
+    };
+
+    test()->actingAs($actor['user']);
+    session(['currentTeam' => $actor['team']]);
+
+    try {
+        $run();
+    } catch (AuthorizationException) {
+        return '403';
+    } catch (ModelNotFoundException) {
+        return '404';
+    } catch (HttpException $exception) {
+        return (string) $exception->getStatusCode();
+    }
+
+    return $effectHappened() ? 'allow' : '403';
 }

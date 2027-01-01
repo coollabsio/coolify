@@ -39,6 +39,26 @@ const GO_ACCESS_DIFFERENCES = [
     'POST /project/{project}/environment/{production}/service/{service}/template/seed' => ['member' => '403'],
 ];
 
+/** Paths that still wait for a Go handler (backend/bootstrap/web/testdata/pending-node-routes.txt). */
+const GO_ACCESS_PENDING = [
+    '/node-clusters',
+    '/node/{node}',
+    '/settings/node-trust',
+    '/settings/cluster-trust',
+    '/settings/advanced/nodes',
+];
+
+function goAccessPending(string $path): bool
+{
+    foreach (GO_ACCESS_PENDING as $prefix) {
+        if (str_starts_with($path, $prefix)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 it('gives the results of the authorization matrix', function () {
     $matrix = authzMatrix();
     $instance = new Instance(function () use ($matrix): array {
@@ -65,7 +85,7 @@ it('gives the results of the authorization matrix', function () {
     $only = (string) getenv('LARAVEL_GO_ACCESS_ONLY');
     foreach ($matrix['operations'] as $operation) {
         [$method, $path] = explode(' ', $operation['operation'], 2);
-        if ($method === 'ui' || ($only !== '' && ! str_contains($operation['operation'], $only))) {
+        if ($method === 'ui' || goAccessPending($path) || ($only !== '' && ! str_contains($operation['operation'], $only))) {
             continue; // The Svelte pages have a route for each action.
         }
         $differences = GO_ACCESS_DIFFERENCES[$operation['operation']] ?? [];
