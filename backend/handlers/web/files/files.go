@@ -156,7 +156,7 @@ func Show(p *resources.Page) (*webauth.Response, error) {
 		"layout", inertia.Lazy(func() (any, error) { return resources.Layout(p, route) }),
 		"navContext", resources.NavContext(p),
 		"breadcrumbs", inertia.Lazy(func() (any, error) { return resources.Breadcrumbs(p) }),
-		"files", inertia.P("containerRunning", f.isRunning, "maxUploadKilobytes", MaxUpload, "urls", urls),
+		"files", inertia.P("containerRunning", f.isRunning, "maxUploadKilobytes", MaxUpload, "editorLimit", nil, "urls", urls),
 	))
 }
 
