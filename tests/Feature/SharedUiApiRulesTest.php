@@ -285,6 +285,41 @@ describe('Compose file path', function () {
         expect($this->application->fresh())->docker_compose_location->toBe('/compose.prod.yml')->docker_compose_raw->toContain('redis:7');
     });
 
+    test('the API needs the deploy ability to change the path', function (array $change) {
+        fakeRemoteProcesses(['*git ls-tree*' => "services:\n  new:\n    image: redis:7\n"]);
+
+        $this->withToken(sharedRulesToken(['read', 'write']))
+            ->patchJson("/api/v1/applications/{$this->application->uuid}", [...$change, 'name' => 'renamed'])
+            ->assertForbidden()
+            ->assertJsonPath('message', 'Missing required permissions: deploy. Changing the Compose path loads the file from the repository on the server, so it needs a token with the deploy permission.');
+
+        Process::assertNothingRan();
+        expect($this->application->fresh())
+            ->name->toBe('shop')
+            ->docker_compose_location->toBe('/docker-compose.yml')
+            ->base_directory->toBe('/')
+            ->docker_compose_raw->toContain('nginx');
+
+        // The guard keeps the user and token of the first request.
+        auth()->forgetGuards();
+        $this->withToken(sharedRulesToken(['read', 'write', 'deploy']))
+            ->patchJson("/api/v1/applications/{$this->application->uuid}", $change)
+            ->assertOk();
+
+        expect($this->application->fresh()->docker_compose_raw)->toContain('redis:7');
+    })->with([
+        'docker_compose_location' => [['docker_compose_location' => '/compose.prod.yml']],
+        'base_directory' => [['base_directory' => '/stack']],
+    ]);
+
+    test('a token without the deploy ability can send the stored path again', function () {
+        $this->withToken(sharedRulesToken(['read', 'write']))
+            ->patchJson("/api/v1/applications/{$this->application->uuid}", ['docker_compose_location' => '/docker-compose.yml', 'base_directory' => '/', 'name' => 'renamed'])
+            ->assertOk();
+
+        expect($this->application->fresh()->name)->toBe('renamed');
+    });
+
     test('the audit log lists all fields that the API changed with the path', function () {
         fakeRemoteProcesses(['*git ls-tree*' => "services:\n  new:\n    image: redis:7\n"]);
 

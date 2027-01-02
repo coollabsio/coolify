@@ -4968,7 +4968,7 @@
                     "Applications"
                 ],
                 "summary": "Update",
-                "description": "Update application by UUID.",
+                "description": "Update application by UUID. A new `docker_compose_location` or `base_directory` of a Git-based Docker Compose application loads the file on the server, so it needs a token with the `deploy` permission. When the file cannot be loaded, nothing is saved.",
                 "operationId": "update-application-by-uuid",
                 "parameters": [
                     {

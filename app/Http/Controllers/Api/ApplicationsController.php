@@ -45,6 +45,7 @@ use App\Services\DockerImageParser;
 use App\Support\DomainPortOverrides;
 use App\Support\ValidationPatterns;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
@@ -3866,7 +3867,7 @@ class ApplicationsController extends Controller
 
     #[OA\Patch(
         summary: 'Update',
-        description: 'Update application by UUID.',
+        description: 'Update application by UUID. A new `docker_compose_location` or `base_directory` of a Git-based Docker Compose application loads the file on the server, so it needs a token with the `deploy` permission. When the file cannot be loaded, nothing is saved.',
         path: '/applications/{uuid}',
         operationId: 'update-application-by-uuid',
         security: [
@@ -4702,6 +4703,10 @@ class ApplicationsController extends Controller
             $composePathChanged = ($application->docker_compose_location ?: '/docker-compose.yaml') !== ($oldComposeLocation ?: '/docker-compose.yaml')
                 || rtrim((string) $application->base_directory, '/') !== rtrim((string) $oldBaseDirectory, '/');
             if ($composePathChanged && $application->build_pack === 'dockercompose' && $application->git_based()) {
+                if ($forbidden = $this->deployAbilityForbiddenResponse($request, 'Changing the Compose path loads the file from the repository on the server, so it needs a token with the deploy permission.')) {
+                    // The exception rolls back the changes above.
+                    throw new HttpResponseException($forbidden);
+                }
                 try {
                     $oldCompose = $application->docker_compose_raw;
                     $application->withoutAuditLogging(fn () => $application->loadComposeFile(restoreBaseDirectory: $oldBaseDirectory, restoreDockerComposeLocation: $oldComposeLocation));
