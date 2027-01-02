@@ -124,6 +124,17 @@ jobs:
           ini-values: memory_limit=-1
           coverage: none
       - run: composer install --no-interaction --no-progress --prefer-dist
+      # Only the node tests need user namespaces to set private host names.
+      - name: Allow user namespaces for the worker test binary
+        run: &worker-namespaces |
+          test_dir=$(mktemp -d "$RUNNER_TEMP/worker-tests.XXXXXXXX")
+          echo "GOTMPDIR=$test_dir" >> "$GITHUB_ENV"
+          sudo apparmor_parser -a <<EOF
+          abi <abi/4.0>,
+          profile coolify-worker-tests "$test_dir/go-build*/b*/coolify.test" flags=(unconfined) {
+            userns,
+          }
+          EOF
       - name: Run the Go tests
         run: scripts/test-laravel-go
 
@@ -195,14 +206,13 @@ jobs:
           - { part: jobs 2, checks: scripts/test-laravel-go-live-jobs --shard=2/3 }
           - { part: jobs 3, checks: scripts/test-laravel-go-live-jobs --shard=3/3 }
           - part: queues
-            # Each worker of the nodes check gets its own host name in a user namespace, which Ubuntu restricts.
             checks: |
               scripts/test-laravel-go-live-jobs handoff
               scripts/test-laravel-go-live-jobs import
               scripts/test-laravel-go-live-jobs scheduler
               scripts/test-laravel-go-live-jobs notifications
               scripts/test-laravel-go-live-jobs drain
-              sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0 && scripts/test-laravel-go-nodes
+              scripts/test-laravel-go-nodes
           - part: servers
             checks: |
               scripts/test-laravel-go-access
@@ -246,6 +256,9 @@ jobs:
           ini-values: memory_limit=-1
           coverage: none
       - run: composer install --no-interaction --no-progress --prefer-dist
+      - name: Allow user namespaces for the worker test binary
+        if: matrix.part == 'queues'
+        run: *worker-namespaces
       - name: Compare PHP and Go
         env:
           CHECKS: ${{ matrix.checks }}
