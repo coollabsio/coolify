@@ -207,6 +207,9 @@ func (t *target) add(in apiwrite.Input) (*apiwrite.Record, error) {
 
 func (t *target) change(in apiwrite.Input, variable *apiwrite.Record) error {
 	if in.Has("value") {
+		if envvars.LacksValue(apiwrite.Bool(variable.Get("is_required")), in.Get("value")) {
+			return apiwrite.InvalidField("value", envvars.RequiredMessage)
+		}
 		if err := variable.Set("value", in.Get("value")); err != nil {
 			return err
 		}
@@ -357,7 +360,14 @@ func (t *target) items(data any) ([]apiwrite.Input, error) {
 
 func (t *target) upsert(item apiwrite.Input) (*apiwrite.Record, error) {
 	if !t.isApplication() {
-		return t.owner.UpdateOrCreate(item.Text("key"), false, item.Map)
+		variable, created, err := t.owner.FirstOrCreate(item.Text("key"), false, item.Map)
+		if err != nil || created {
+			return variable, err
+		}
+		if err := t.change(item, variable); err != nil {
+			return nil, err
+		}
+		return variable, t.owner.Save(variable)
 	}
 	key, preview := item.Text("key"), t.preview(item)
 	stored, err := t.owner.Find(key, preview)
@@ -397,6 +407,13 @@ func Delete(kind string) apiwrite.Handler {
 		}
 		if variable == nil {
 			return nil, errMissing
+		}
+		if kind != "database" {
+			if needed, err := envvars.NeededByCompose(c.Ctx, t.Record, variable); err != nil {
+				return nil, err
+			} else if needed {
+				return nil, apiwrite.InvalidField("env_uuid", "Remove the environment variable from the Docker Compose file first.")
+			}
 		}
 		if err := t.owner.Delete(variable); err != nil {
 			return nil, err

@@ -389,11 +389,11 @@ func (e *envCall) save(in apiwrite.Input, changes ...any) (*webauth.Response, er
 			next = replacement
 		}
 	}
-	if required && apiwrite.String(next) == "" {
+	if envvars.LacksValue(required, next) {
 		if locked {
-			return refused("Required environment variables cannot be empty.")
+			return refused(envvars.RequiredMessage)
 		}
-		return refused("Required environment variables cannot be empty.", "value", value)
+		return refused(envvars.RequiredMessage, "value", value)
 	}
 	in.Set("key", phpvalue.StrTrim(key))
 	in.Set("is_shown_once", locked)
@@ -447,7 +447,7 @@ func (e *envCall) save(in apiwrite.Input, changes ...any) (*webauth.Response, er
 
 // duplicate is sameKeyVariables()->exists(): another variable of the resource has the key.
 func (e *envCall) duplicate(key string) (bool, error) {
-	return models.Exists[models.EnvironmentVariable](e.Unit.Ctx, "resourceable_type=$1 AND resourceable_id=$2 AND is_preview=$3 AND key=$4 AND id<>$5", e.Record.Model.Class, e.Record.ID(), e.variable.IsPreview, key, e.variable.ID)
+	return envvars.HasDuplicate(e.Unit.Ctx, e.Record, e.variable, key)
 }
 
 func Lock(e *envCall) (*webauth.Response, error) {
@@ -463,12 +463,12 @@ func inUse(key string) resources.Toast {
 
 func Delete(e *envCall) (*webauth.Response, error) {
 	key := e.variable.Key
-	duplicate, err := e.duplicate(key)
-	if err != nil {
-		return nil, err
-	}
-	if !duplicate && e.Type != "database" && compose.UsesVariable(e.Record.Text("docker_compose"), key) {
-		return resources.Toasts(e.Context, inertia.P("deleted", false), inUse(key))
+	if e.Type != "database" {
+		if needed, err := envvars.NeededByCompose(e.Unit.Ctx, e.Record, e.variable); err != nil {
+			return nil, err
+		} else if needed {
+			return resources.Toasts(e.Context, inertia.P("deleted", false), inUse(key))
+		}
 	}
 	if err := e.owner.Delete(e.variable); err != nil {
 		return resourcepage.Caught(e.Page, err)

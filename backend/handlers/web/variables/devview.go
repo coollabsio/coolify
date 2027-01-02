@@ -81,26 +81,36 @@ func SaveDevView(p *resources.Page) (*webauth.Response, error) {
 func (t *envTable) parse(text string, preview bool) ([]envvars.Line, error) {
 	containers := containerNames(t.Page)
 	lines, err := envvars.ParseDevView(text, len(containers) > 0)
-	if err != nil || len(containers) == 0 {
+	if err != nil || len(lines) == 0 {
 		return lines, err
 	}
 	stored, err := t.owner.List(preview)
 	if err != nil {
 		return nil, err
 	}
+	return lines, validateDevLines(lines, stored, containers)
+}
+
+func validateDevLines(lines []envvars.Line, stored []*models.EnvironmentVariable, containers []string) error {
 	for _, line := range lines {
 		known := slices.Clone(containers)
 		for _, variable := range stored {
-			if variable.Key == line.Key && variable.ComposeServices != nil {
+			if variable.Key != line.Key {
+				continue
+			}
+			if !variable.IsShownOnce && !variable.IsMultiline && !hasPrefix(line.Key, magicKeys) && envvars.LacksValue(variable.IsRequired, line.Value) {
+				return envvars.InvalidText(line.Key + ": " + envvars.RequiredMessage)
+			}
+			if variable.ComposeServices != nil {
 				known = append(slices.Clone(containers), names(variable.ComposeServices.Decode())...)
 			}
 		}
 		unknown := slices.DeleteFunc(names(line.Settings.Get("compose_services")), func(name string) bool { return slices.Contains(known, name) })
 		if len(unknown) > 0 {
-			return nil, envvars.InvalidText(line.Key + `: unknown container "` + strings.Join(unknown, `", "`) + `". Containers in the Compose file: ` + strings.Join(containers, ", ") + ".")
+			return envvars.InvalidText(line.Key + `: unknown container "` + strings.Join(unknown, `", "`) + `". Containers in the Compose file: ` + strings.Join(containers, ", ") + ".")
 		}
 	}
-	return lines, nil
+	return nil
 }
 
 // deleteRemoved deletes the variables that the text does not have. used is a variable that Docker Compose needs: then
