@@ -195,6 +195,7 @@ beforeEach(function () {
 
     $cloudflareToken = IntegrationToken::factory()->create([...$teamId, 'provider' => 'cloudflare', 'capabilities' => ['dns', 'tunnel'], 'metadata' => ['automatic_dns' => true]]);
     $secretsToken = IntegrationToken::factory()->create([...$teamId, 'provider' => 'infisical', 'capabilities' => ['secrets'], 'metadata' => ['client_id' => 'coverage']]);
+    $secretsToken->syncEnvironmentAccess([$environment->uuid]);
     $zone = DnsProviderZone::factory()->create(['integration_token_id' => $cloudflareToken->id]);
     ManagedDnsRecord::factory()->owned()->create(['dns_provider_zone_id' => $zone->id])->addReference($application);
     $application->secretManagerLink()->create(['integration_token_id' => $secretsToken->id, 'settings' => ['project_id' => 'coverage', 'environment' => 'prod']]);
@@ -241,6 +242,7 @@ test('every exported value arrives unchanged on the target', function () {
         EnvironmentVariable::class => ['key', 'value', 'is_preview'],
         SharedEnvironmentVariable::class => ['key', 'type'],
         Environment::class => ['canvas_positions'],
+        IntegrationToken::class => ['restrict_to_environments'],
     ];
     $values = [
         Server::class => ['proxy' => ['type' => 'TRAEFIK', 'status' => 'running', 'redirect_enabled' => false, 'redirect_url' => 'https://fuzz.example.test', 'unknown_host_status' => 404]],
@@ -301,7 +303,7 @@ test('every exported value arrives unchanged on the target', function () {
     foreach (array_keys(ServerTransferCoverage::TRANSFERRED) as $class) {
         DB::table((new $class)->getTable())->delete();
     }
-    foreach (['taggables', 'scheduled_database_backup_s3_storage', 'scheduled_volume_backup_s3_storage'] as $pivot) {
+    foreach (['environment_integration_token', 'taggables', 'scheduled_database_backup_s3_storage', 'scheduled_volume_backup_s3_storage'] as $pivot) {
         DB::table($pivot)->delete();
     }
     if (DB::connection()->getDriverName() === 'pgsql') {

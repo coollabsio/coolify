@@ -16101,6 +16101,16 @@
                                         "description": "Cloudflare only. Create new records proxied (orange cloud). Default: false.",
                                         "type": "boolean"
                                     },
+                                    "environment_uuids": {
+                                        "description": "Secret managers only. Null allows all team environments, [] denies all. Omit to preserve access on update.",
+                                        "type": [
+                                            "array",
+                                            "null"
+                                        ],
+                                        "items": {
+                                            "type": "string"
+                                        }
+                                    },
                                     "metadata": {
                                         "description": "Secret managers only: base_url, client_id (Infisical), namespace (Vault), timeout.",
                                         "type": "object"
@@ -16298,6 +16308,16 @@
                                     "proxied_dns": {
                                         "description": "Cloudflare only.",
                                         "type": "boolean"
+                                    },
+                                    "environment_uuids": {
+                                        "description": "Secret managers only. Null allows all team environments, [] denies all. Omit to preserve access on update.",
+                                        "type": [
+                                            "array",
+                                            "null"
+                                        ],
+                                        "items": {
+                                            "type": "string"
+                                        }
                                     },
                                     "metadata": {
                                         "description": "Secret managers only. Fields to change: base_url, client_id, namespace, timeout. An empty value removes a field.",
@@ -32890,6 +32910,10 @@
                     "linked": {
                         "type": "boolean"
                     },
+                    "available": {
+                        "description": "False when no source is linked, or when its token does not allow the environment of the resource. The token, provider, and settings are then null, and deployments that use the source fail.",
+                        "type": "boolean"
+                    },
                     "integration_token_uuid": {
                         "type": [
                             "string",
@@ -32940,6 +32964,10 @@
                                 "name": {
                                     "type": "string"
                                 },
+                                "available": {
+                                    "description": "False when the token does not allow the environment of the resource.",
+                                    "type": "boolean"
+                                },
                                 "integration_token_uuid": {
                                     "type": [
                                         "string",
@@ -32947,7 +32975,10 @@
                                     ]
                                 },
                                 "provider": {
-                                    "type": "string"
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
                                 },
                                 "settings": {
                                     "type": [

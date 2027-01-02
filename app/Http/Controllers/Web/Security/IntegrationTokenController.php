@@ -7,6 +7,7 @@ use App\Actions\IntegrationToken\DeleteIntegrationToken;
 use App\Actions\IntegrationToken\UpdateIntegrationToken;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Security\Concerns\AnswersWithSecurityPage;
+use App\Models\Environment;
 use App\Models\IntegrationToken;
 use App\Services\Dns\DnsRecordManager;
 use App\Services\IntegrationTokenValidator;
@@ -51,6 +52,7 @@ class IntegrationTokenController extends Controller
                 ->map(fn (IntegrationToken $token): array => $this->tokenData($token))
                 ->values()
                 ->all(),
+            'environmentProjects' => fn (): array => $this->environmentProjects(),
             'create' => $canCreate ? [
                 // CreatesInMountedTeam: the form creates the token only in the team that it was opened for.
                 'teamId' => currentTeam()?->id,
@@ -78,6 +80,7 @@ class IntegrationTokenController extends Controller
         $this->keepPageUrl($request, 'security.integration-tokens');
 
         $provider = $request->input('provider');
+        $isSecretManager = in_array($provider, IntegrationToken::SECRET_MANAGER_PROVIDERS, true);
         $input = [
             'provider' => $provider,
             'name' => $request->input('name'),
@@ -91,9 +94,13 @@ class IntegrationTokenController extends Controller
             'automaticDns' => ['boolean'],
             'proxiedDns' => ['boolean'],
         ];
+        if ($isSecretManager) {
+            $input += $request->only('environmentAccess');
+            $rules += $this->accessRules('environmentAccess');
+        }
         $validation = Validator::make($input, $rules, CreateIntegrationToken::messages());
         if ($validation->fails()) {
-            return $this->index($this->firstErrors($validation->errors()->messages()));
+            return $this->index($this->formErrors($validation->errors()->messages()));
         }
         $validated = $validation->validated();
 
@@ -102,6 +109,7 @@ class IntegrationTokenController extends Controller
             if ($teamId === null || (int) $request->input('teamId') !== $teamId) {
                 throw new \RuntimeException('You switched to another team after this page was opened. Nothing was created. Reload the page and try again.');
             }
+            $access = $validated['environmentAccess'] ?? null;
             $integrationToken = CreateIntegrationToken::run(
                 $teamId,
                 $validated['provider'],
@@ -111,6 +119,7 @@ class IntegrationTokenController extends Controller
                 data_get($validated, 'metadata', []),
                 $validated['automaticDns'],
                 $validated['proxiedDns'],
+                $isSecretManager ? ['environment_uuids' => $access === null ? null : Environment::existingUuidsOfTeam($teamId, $access)] : [],
             );
 
             auditLog('ui.integration_token.created', [
@@ -118,7 +127,10 @@ class IntegrationTokenController extends Controller
                 'integration_token_uuid' => $integrationToken->uuid,
                 'integration_token_name' => $integrationToken->name,
                 'provider' => $integrationToken->provider,
+                ...($integrationToken->isSecretManager() ? ['environment_uuids' => $integrationToken->environmentAccess() ?? 'all'] : []),
             ]);
+        } catch (ValidationException $e) {
+            return $this->index(['environmentAccess' => $e->getMessage()]);
         } catch (ConnectionException) {
             $this->flashToast('error', e($validator->connectionErrorMessage($validated['provider'])));
 
@@ -137,7 +149,8 @@ class IntegrationTokenController extends Controller
 
     /**
      * Livewire IntegrationTokenEditor::save(). A setting change without a new secret is an error below the secret
-     * field, as in Livewire (`newToken`).
+     * field, as in Livewire (`newToken`). `loadedEnvironmentAccess` is the environment access that the form was opened
+     * with: a form that is older than the stored access cannot restore access that another admin removed.
      */
     public function update(Request $request, string $token_uuid, IntegrationTokenValidator $validator): Response
     {
@@ -159,6 +172,10 @@ class IntegrationTokenController extends Controller
             'automaticDns' => ['boolean'],
             'proxiedDns' => ['boolean'],
         ];
+        if ($token->isSecretManager()) {
+            $input += $request->only(['environmentAccess', 'loadedEnvironmentAccess']);
+            $rules += $this->accessRules('environmentAccess') + $this->accessRules('loadedEnvironmentAccess');
+        }
         $validation = Validator::make($input, $rules, UpdateIntegrationToken::messages(), ['token' => 'new token']);
         if ($validation->fails()) {
             return $this->index($this->editorErrors($validation->errors()->messages()));
@@ -175,8 +192,16 @@ class IntegrationTokenController extends Controller
                 $validated['automaticDns'],
                 $validated['proxiedDns'],
                 'ui',
+                [
+                    'environment_uuids' => $validated['environmentAccess'] ?? null,
+                    'loaded_environment_uuids' => $validated['loadedEnvironmentAccess'] ?? null,
+                ],
             );
         } catch (ValidationException $e) {
+            if (isset($e->errors()['environment_uuids'])) {
+                return $this->index(['environmentAccess' => $e->errors()['environment_uuids'][0]]);
+            }
+
             return $this->index(['newToken' => (string) $e->validator->errors()->first('token')]);
         } catch (ConnectionException) {
             $this->flashToast('error', e($validator->connectionErrorMessage($token->provider)));
@@ -274,6 +299,8 @@ class IntegrationTokenController extends Controller
             'dnsZonesCount' => (int) ($token->dns_zones_count ?? count($zones)),
             'zones' => $zones,
             'zonesSyncedAgo' => $zonesSyncedAt ? Carbon::parse($zonesSyncedAt)->diffForHumans() : null,
+            'environmentAccess' => $token->isSecretManager() ? $token->environmentAccess() : null,
+            'resourcesWithAccess' => $token->isSecretManager() ? $token->resourcesWithAccess() : [],
             'canUpdate' => Gate::allows('update', $token),
             'urls' => [
                 'update' => route('security.integration-tokens.update', ['token_uuid' => $token->uuid], absolute: false),
@@ -281,6 +308,35 @@ class IntegrationTokenController extends Controller
                 'delete' => route('security.integration-tokens.destroy', ['token_uuid' => $token->uuid], absolute: false),
             ],
         ];
+    }
+
+    /**
+     * The environments of the team for the `Environment access` picker, grouped by project.
+     *
+     * @return list<array{uuid: string, name: string, environments: list<array{uuid: string, name: string}>}>
+     */
+    private function environmentProjects(): array
+    {
+        return Environment::ownedByCurrentTeam()->with('project')->get()
+            ->groupBy('project_id')
+            ->map(fn ($environments): array => [
+                'uuid' => $environments->first()->project->uuid,
+                'name' => $environments->first()->project->name,
+                'environments' => $environments->map->only(['uuid', 'name'])->values()->all(),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * An environment access: a list of environment UUIDs, or null for all team environments. The field must be sent,
+     * because a missing value would read as null and give access to all environments.
+     *
+     * @return array<string, array<int, string>>
+     */
+    private function accessRules(string $field): array
+    {
+        return [$field => ['present', 'nullable', 'array', 'list'], "{$field}.*" => ['string', 'distinct']];
     }
 
     /**
@@ -303,6 +359,21 @@ class IntegrationTokenController extends Controller
     }
 
     /**
+     * Every error of the environment access shows below the picker, also the error of one UUID.
+     *
+     * @param  array<string, array<int, string>>  $messages
+     * @return array<string, string>
+     */
+    private function formErrors(array $messages): array
+    {
+        return collect($this->firstErrors($messages))
+            ->mapWithKeys(fn (string $message, string $field): array => [
+                preg_match('/^(environmentAccess|loadedEnvironmentAccess)(\.|$)/', $field) ? 'environmentAccess' : $field => $message,
+            ])
+            ->all();
+    }
+
+    /**
      * Livewire IntegrationTokenEditor names the secret field `newToken`.
      *
      * @param  array<string, array<int, string>>  $messages
@@ -310,7 +381,7 @@ class IntegrationTokenController extends Controller
      */
     private function editorErrors(array $messages): array
     {
-        return collect($this->firstErrors($messages))
+        return collect($this->formErrors($messages))
             ->mapWithKeys(fn (string $message, string $field): array => [$field === 'token' ? 'newToken' : $field => $message])
             ->all();
     }

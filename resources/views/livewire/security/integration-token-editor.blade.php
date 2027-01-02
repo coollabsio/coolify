@@ -140,6 +140,10 @@
             </div>
         @endif
 
+        @if ($integrationToken->isSecretManager())
+            @include('livewire.security.secret-manager-environments', ['teamId' => $integrationToken->team_id])
+        @endif
+
         <div class="flex items-center justify-between gap-2 border-t border-neutral-200 pt-4 dark:border-white/[0.08]">
             <x-modal-confirmation title="Delete integration token?" isErrorButton buttonTitle="Delete"
                 submitAction="delete" :actions="['This integration token will be permanently deleted.']"

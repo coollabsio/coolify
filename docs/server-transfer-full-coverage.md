@@ -71,6 +71,7 @@ When you add a model or a setting to the transfer, add it to this file too.
 | ➕ | SFTP, FTPS, or WebDAV storage | a storage of another type (`type` column), used by a backup; an SFTP storage that logs in with a private key (`private_key_id`), with a saved host key (`sftp_host_key`) |
 | ✅ | Cloudflare integration token | for DNS zones and the tunnel |
 | ✅ | Secret manager token | Infisical, Doppler, or Vault |
+| ➕ | Secret manager token with `Environment access` set to `Selected environments` | select an environment on this server and an environment on a second server, and link a resource in each. Expected: after the first transfer, the token on the target is restricted to the first environment; after the transfer of the second server, it also has access to the second environment, and both links work. Access that you remove on the target does not come back for an environment that is already there |
 | ⚠️ | Cloud provider token | only with a real cloud server |
 
 ## 5. Projects and environments

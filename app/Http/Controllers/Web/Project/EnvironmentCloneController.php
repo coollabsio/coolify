@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Server\Concerns\ToastsHandledErrors;
 use App\Models\Project;
 use App\Models\Server;
+use App\Services\SecretManagers\ResourceSecretManager;
 use App\Support\ProjectBreadcrumbs;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -58,6 +59,7 @@ class EnvironmentCloneController extends Controller
                 ...$environment->databases()->sortBy('name')->map($resource('Database'))->values()->all(),
                 ...$environment->services->sortBy('name')->map($resource('Service'))->values()->all(),
             ],
+            'omittedSources' => Gate::allows('update', $project) ? app(ResourceSecretManager::class)->sourcesOmittedByClone($environment) : [],
             'cloneUrl' => route('project.clone-me.store', ['project_uuid' => $project->uuid, 'environment_uuid' => $environment->uuid], absolute: false),
             'breadcrumbs' => ProjectBreadcrumbs::forEnvironment($project, $environment),
         ]);

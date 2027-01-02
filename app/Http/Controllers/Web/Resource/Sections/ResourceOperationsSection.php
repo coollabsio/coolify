@@ -15,6 +15,7 @@ use App\Models\Environment;
 use App\Models\EnvironmentVariable;
 use App\Models\Project;
 use App\Models\Server;
+use App\Services\SecretManagers\ResourceSecretManager;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
@@ -96,6 +97,7 @@ class ResourceOperationsSection extends Controller implements ResourceSection, S
                     'name' => (string) $environment->name,
                 ])->values()->all(),
             ])->all(),
+            'restrictedSources' => app(ResourceSecretManager::class)->restrictedSources($resource),
             'urls' => [
                 'clone' => route("project.{$type}.resource-operations.clone", $parameters, absolute: false),
                 'migrate' => route("project.{$type}.resource-operations.migrate", $parameters, absolute: false),

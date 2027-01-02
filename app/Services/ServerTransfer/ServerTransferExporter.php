@@ -1604,6 +1604,8 @@ class ServerTransferExporter
             'provider' => $token->provider,
             'name' => $token->name,
             'token' => $token->token,
+            'restrict_to_environments' => $token->restrict_to_environments,
+            'environment_uuids' => $token->environments()->pluck('uuid')->all(),
             'capabilities' => $token->capabilities,
             'metadata' => $token->metadata,
         ];

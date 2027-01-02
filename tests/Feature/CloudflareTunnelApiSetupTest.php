@@ -468,3 +468,19 @@ describe('cloudflare token template url', function () {
             ->toContain(['key' => 'argotunnel', 'type' => 'edit']);
     });
 });
+
+test('the token dialog of the Svelte tunnel page does not create secret manager tokens', function (string $provider, int $created) {
+    config()->set('ui.stack', 'svelte');
+    config()->set('app.maintenance.store', 'array');
+    Http::fake(['api.doppler.com/*' => Http::response(['success' => true]), 'dns.hetzner.com/*' => Http::response(['zones' => []]), '*' => Http::response(['zones' => []])]);
+
+    $this->post("/server/{$this->server->uuid}/cloudflare-tunnel/tokens", [
+        'teamId' => $this->team->id,
+        'provider' => $provider,
+        'name' => 'From tunnel page',
+        'token' => 'dp.st.prd.secret',
+        'capabilities' => [$provider === 'doppler' ? 'secrets' : 'dns'],
+    ]);
+
+    expect(IntegrationToken::query()->where('name', 'From tunnel page')->count())->toBe($created);
+})->with([['doppler', 0], ['hetzner', 1]]);

@@ -26,6 +26,7 @@ use Throwable;
     properties: [
         new OA\Property(property: 'name', type: 'string', description: 'Name of the source that the other fields describe.'),
         new OA\Property(property: 'linked', type: 'boolean'),
+        new OA\Property(property: 'available', type: 'boolean', description: 'False when no source is linked, or when its token does not allow the environment of the resource. The token, provider, and settings are then null, and deployments that use the source fail.'),
         new OA\Property(property: 'integration_token_uuid', type: 'string', nullable: true),
         new OA\Property(property: 'provider', type: 'string', nullable: true, enum: ['doppler', 'infisical', 'vault', null]),
         new OA\Property(property: 'settings', type: 'object', nullable: true, description: 'Doppler: project, config. Infisical: project_id, environment, secret_path. Vault: mount, path.'),
@@ -36,8 +37,9 @@ use Throwable;
         ])),
         new OA\Property(property: 'sources', type: 'array', description: 'All sources of the resource, sorted by name.', items: new OA\Items(type: 'object', properties: [
             new OA\Property(property: 'name', type: 'string'),
+            new OA\Property(property: 'available', type: 'boolean', description: 'False when the token does not allow the environment of the resource.'),
             new OA\Property(property: 'integration_token_uuid', type: 'string', nullable: true),
-            new OA\Property(property: 'provider', type: 'string'),
+            new OA\Property(property: 'provider', type: 'string', nullable: true),
             new OA\Property(property: 'settings', type: 'object', nullable: true),
         ])),
     ],
@@ -419,9 +421,7 @@ class SecretManagerController extends Controller
         return [
             'name' => $name,
             'linked' => $link !== null,
-            'integration_token_uuid' => $canUpdate ? $link?->integrationToken?->uuid : null,
-            'provider' => $link?->integrationToken?->provider,
-            'settings' => $canUpdate ? $link?->settings : null,
+            ...$this->linkData($link, $canUpdate),
             'available_tokens' => $canUpdate
                 ? $this->secretManager->availableTokens($resource)
                     ->map(fn (IntegrationToken $token): array => ['uuid' => $token->uuid, 'name' => $token->name, 'provider' => $token->provider])
@@ -429,10 +429,25 @@ class SecretManagerController extends Controller
                 : [],
             'sources' => $links->map(fn (SecretManagerLink $link): array => [
                 'name' => $link->sourceName(),
-                'integration_token_uuid' => $canUpdate ? $link->integrationToken?->uuid : null,
-                'provider' => $link->integrationToken?->provider,
-                'settings' => $canUpdate ? $link->settings : null,
+                ...$this->linkData($link, $canUpdate),
             ])->all(),
+        ];
+    }
+
+    /**
+     * The details of a source whose token does not allow the environment stay hidden, as on the resource page.
+     *
+     * @return array{available: bool, integration_token_uuid: ?string, provider: ?string, settings: ?array<string, mixed>}
+     */
+    private function linkData(?SecretManagerLink $link, bool $canUpdate): array
+    {
+        $available = (bool) $link?->isAvailable();
+
+        return [
+            'available' => $available,
+            'integration_token_uuid' => $available && $canUpdate ? $link->integrationToken->uuid : null,
+            'provider' => $available ? $link->integrationToken->provider : null,
+            'settings' => $available && $canUpdate ? $link->settings : null,
         ];
     }
 

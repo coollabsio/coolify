@@ -6,14 +6,17 @@
     import Button from '@/components/ui/Button.svelte';
     import Checkbox from '@/components/ui/Checkbox.svelte';
     import DnsProviderTokenHelp, { DNS_PROVIDER_NAMES, isDnsProvider } from './DnsProviderTokenHelp.svelte';
+    import EnvironmentAccessPicker, { accessOf, selectionOf, type EnvironmentProject } from './EnvironmentAccessPicker.svelte';
     import ExternalLink from '@/components/ui/ExternalLink.svelte';
     import Input from '@/components/ui/Input.svelte';
     import Listbox from '@/components/ui/Listbox.svelte';
 
-    let { url, teamId, cloudflareTemplateUrls, onadded, capabilities: initialCapabilities = ['dns'] }: {
+    let { url, teamId, cloudflareTemplateUrls, environmentProjects, onadded, capabilities: initialCapabilities = ['dns'] }: {
         url: string;
         teamId: number | null;
         cloudflareTemplateUrls: { dns: string; tunnel: string };
+        /** The environments of the team. Without them, the form offers no secret manager providers (Cloudflare Tunnel page). */
+        environmentProjects?: EnvironmentProject[];
         onadded?: () => void;
         /** The capabilities checked first (Livewire :capabilities, e.g. ['dns', 'tunnel'] on the Cloudflare Tunnel page). */
         capabilities?: string[];
@@ -30,11 +33,13 @@
         metadata: {} as Metadata,
         automaticDns: true,
         proxiedDns: false,
+        environmentAccess: selectionOf(null),
     });
     const errors = $derived(form.errors as Record<string, string | undefined>);
 
     // Livewire updatedProvider().
     function providerChanged(): void {
+        form.environmentAccess = selectionOf(null);
         if (isDnsProvider(form.provider)) {
             form.capabilities = ['dns'];
             form.metadata = {};
@@ -61,15 +66,16 @@
 
     function submit(event: SubmitEvent): void {
         event.preventDefault();
-        form.transform((data) => ({ ...data, teamId })).post(url, {
+        form.transform((data) => ({ ...data, environmentAccess: accessOf(data.environmentAccess), teamId })).post(url, {
             preserveScroll: true,
             preserveState: true,
-            only: ['tokens', 'errors'],
+            only: ['tokens', 'environmentProjects', 'errors'],
             onSuccess: (page) => {
                 if ((page as { flash?: Record<string, unknown> }).flash?.integrationTokenAdded) {
-                    // Livewire reset(['name', 'token']) and close-modal.
+                    // Livewire reset() of the name, the token, and the environment access, and close-modal.
                     form.name = '';
                     form.token = '';
+                    form.environmentAccess = selectionOf(null);
                     form.clearErrors();
                     onadded?.();
                 }
@@ -84,9 +90,11 @@
             { value: 'cloudflare', label: 'Cloudflare' },
             { value: 'hetzner', label: 'Hetzner DNS' },
             { value: 'digitalocean', label: 'DigitalOcean DNS' },
-            { value: 'doppler', label: 'Doppler' },
-            { value: 'infisical', label: 'Infisical' },
-            { value: 'vault', label: 'HashiCorp Vault' },
+            ...(environmentProjects ? [
+                { value: 'doppler', label: 'Doppler' },
+                { value: 'infisical', label: 'Infisical' },
+                { value: 'vault', label: 'HashiCorp Vault' },
+            ] : []),
         ]} error={errors.provider} />
 
         {#if form.provider === 'infisical'}
@@ -171,6 +179,10 @@
                 <p>Coolify reads secrets from this provider at deployment time and writes them into the generated
                     <code>.env</code> file. Secret values are never stored in the Coolify database.</p>
             </div>
+        {/if}
+
+        {#if environmentProjects && !isDnsProvider(form.provider)}
+            <EnvironmentAccessPicker id="environment-access" projects={environmentProjects} bind:selection={form.environmentAccess} error={errors.environmentAccess} />
         {/if}
 
         {#if form.provider === 'cloudflare' && form.capabilities.includes('dns')}
