@@ -316,7 +316,7 @@ const projectMounts = `{"name":{{json .Name}},"service":{{json (index .Config.La
 // container the volume that the user deleted in Coolify.
 func (d *deployment) removeContainersWithRemovedVolumes() {
 	const key = "compose_project_mounts"
-	d.run(command{text: "docker ps -aq --filter " + remote.Quote("label=com.docker.compose.project="+d.composeProjectName()) + " | xargs -r docker inspect --format " +
+	d.run(command{text: "docker ps -aq --filter " + remote.Quote("label=com.docker.compose.project="+d.application.UUID()) + " | xargs -r docker inspect --format " +
 		remote.Quote(projectMounts) + " 2>/dev/null || true", hidden: true, ignoreErrors: true, save: key, replace: true})
 	parsed, err := compose.ParseDocument(d.generatedCompose)
 	d.checkCompose(err)
