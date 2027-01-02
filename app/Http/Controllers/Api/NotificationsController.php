@@ -15,10 +15,12 @@ use App\Models\WebhookNotificationSettings;
 use App\Rules\SafeSmtpHost;
 use App\Rules\SafeWebhookUrl;
 use App\Rules\ValidHostname;
+use App\Support\SmtpPresets;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use OpenApi\Attributes as OA;
 
 class NotificationsController extends Controller
@@ -306,6 +308,9 @@ class NotificationsController extends Controller
 
         /** @var Model $settings */
         $settings = $modelClass::query()->firstOrCreate(['team_id' => $teamId]);
+        if ($settings->wasRecentlyCreated) {
+            $settings->refresh();
+        }
         $settings->setRelation('team', Team::query()->findOrFail($teamId));
 
         return $settings;
@@ -322,6 +327,89 @@ class NotificationsController extends Controller
         $this->authorize('view', $settings);
 
         return response()->json($this->serializeSettings($settings));
+    }
+
+    private function channelErrors(string $channel, Model $settings): array
+    {
+        if ($settings instanceof EmailNotificationSettings) {
+            return $this->emailErrors($settings);
+        }
+
+        $enabled = $channel.'_enabled';
+        if (! $settings->{$enabled}) {
+            return [];
+        }
+
+        // Old incomplete channels can still change their event switches.
+        $errors = [];
+        foreach ([
+            'discord_webhook_url' => 'Discord Webhook URL is required.',
+            'telegram_token' => 'Telegram Token is required.',
+            'telegram_chat_id' => 'Telegram Chat ID is required.',
+            'slack_webhook_url' => 'Slack Webhook URL is required.',
+            'pushover_user_key' => 'Pushover User Key is required.',
+            'pushover_api_token' => 'Pushover API Token is required.',
+            'ntfy_url' => 'Ntfy Server URL is required.',
+            'ntfy_topic' => 'Ntfy Topic is required.',
+            'gotify_url' => 'Gotify Server URL is required.',
+            'gotify_token' => 'Gotify Application Token is required.',
+            'webhook_url' => 'Webhook URL is required.',
+        ] as $field => $message) {
+            if ($settings->isFillable($field) && $settings->isDirty([$enabled, $field]) && blank($settings->{$field})) {
+                $errors[$field][] = $message;
+            }
+        }
+
+        return $errors;
+    }
+
+    private function emailErrors(EmailNotificationSettings $settings): array
+    {
+        $connection = array_filter($settings->getFillable(), fn ($field) => str_starts_with($field, 'smtp_')
+            || str_starts_with($field, 'resend_') || $field === 'use_instance_email_settings');
+        if ($settings->use_instance_email_settings || ! $settings->isDirty($connection)) {
+            return [];
+        }
+
+        $rules = [];
+        if ($settings->smtp_enabled) {
+            $login = Rule::requiredIf(SmtpPresets::requiresLogin($settings->smtp_host));
+            $rules = [
+                'smtp_from_address' => 'required|email',
+                'smtp_from_name' => 'required|string',
+                'smtp_host' => 'required|string',
+                'smtp_port' => 'required|numeric',
+                'smtp_encryption' => 'required|string|in:starttls,tls,none',
+                'smtp_username' => [$login, 'nullable', 'string'],
+                'smtp_password' => [$login, 'nullable', 'required_with:smtp_username', 'string'],
+                'smtp_timeout' => 'nullable|numeric',
+                'smtp_ehlo_domain' => ['nullable', 'string', new ValidHostname],
+            ];
+        }
+        if ($settings->resend_enabled) {
+            $rules += [
+                'resend_api_key' => 'required|string',
+                'resend_from_address' => 'required|email',
+                'resend_from_name' => 'required|string',
+            ];
+        }
+
+        return Validator::make($settings->only(array_keys($rules)), $rules, [
+            'smtp_from_address.required' => 'From Address is required.',
+            'smtp_from_address.email' => 'Please enter a valid email address.',
+            'smtp_from_name.required' => 'From Name is required.',
+            'smtp_host.required' => 'SMTP Host is required.',
+            'smtp_port.required' => 'SMTP Port is required.',
+            'smtp_port.numeric' => 'SMTP Port must be a number.',
+            'smtp_username.required' => 'This provider needs a username.',
+            'smtp_password.required' => 'This provider needs a password.',
+            'smtp_password.required_with' => 'Enter the password for this username.',
+            'smtp_encryption.required' => 'Encryption type is required.',
+            'resend_api_key.required' => 'Resend API Key is required.',
+            'resend_from_address.required' => 'From Address is required.',
+            'resend_from_address.email' => 'Please enter a valid email address.',
+            'resend_from_name.required' => 'From Name is required.',
+        ])->errors()->toArray();
     }
 
     private function updateChannel(Request $request, string $channel): JsonResponse
@@ -368,6 +456,13 @@ class NotificationsController extends Controller
             foreach (array_diff($credentialFields, array_keys($body)) as $credentialField) {
                 $settings->{$credentialField} = null;
             }
+        }
+        if ($settings instanceof NtfyNotificationSettings) {
+            $settings->clearUnusedCredentials();
+        }
+        $errors = $this->channelErrors($channel, $settings);
+        if ($errors !== []) {
+            return response()->json(['message' => 'Validation failed.', 'errors' => $errors], 422);
         }
         $settings->save();
 
