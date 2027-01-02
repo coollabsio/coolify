@@ -140,20 +140,33 @@ it('deploys managed apps of the repository after the apply when the push is sign
     $this->link->update(['source_type' => null, 'source_id' => null, 'repository' => 'https://github.com/acme/api.git']);
     $app = webhookApp(['config_key' => 'api', 'source_type' => null, 'source_id' => null, 'git_repository' => 'https://github.com/acme/api', 'manual_webhook_secret_github' => 'app-secret-x']);
 
-    webhookGithubManualPush(webhookPushPayload(modified: ['src/index.js']), 'link-secret');
+    $payload = webhookPushPayload(modified: ['src/index.js']);
+    webhookGithubManualPush($payload, 'link-secret');
+
+    expect($this->link->fresh()->pending_commit_sha)->toBe($payload['after']);
 
     expect(ApplicationDeploymentQueue::where('application_id', $app->id)->count())->toBe(0);
-    Queue::assertPushed(PlanEnvironmentConfigJob::class, fn ($job) => $job->heldApplicationUuids === [$app->uuid]);
+    Queue::assertPushed(PlanEnvironmentConfigJob::class, fn ($job) => $job->commit === $payload['after'] && $job->heldApplicationUuids === [$app->uuid]);
 });
 
-it('plans the link and holds the app when the push is signed with the app secret', function () {
+it('plans the branch head and holds the app when the push is signed with the app secret', function () {
     $this->link->update(['source_type' => null, 'source_id' => null, 'repository' => 'https://github.com/acme/api.git']);
     $app = webhookApp(['config_key' => 'api', 'source_type' => null, 'source_id' => null, 'git_repository' => 'https://github.com/acme/api', 'manual_webhook_secret_github' => 'app-secret-x']);
 
-    webhookGithubManualPush(webhookPushPayload(modified: ['src/index.js']), 'app-secret-x');
+    $this->link->update(['pending_commit_sha' => str_repeat('1', 40)]);
+    $payload = webhookPushPayload(modified: ['src/index.js']);
+
+    webhookGithubManualPush($payload, 'wrong-secret');
+    Queue::assertNotPushed(PlanEnvironmentConfigJob::class);
+    expect($this->link->fresh()->pending_commit_sha)->toBe($payload['before']);
+
+    webhookGithubManualPush($payload, 'app-secret-x');
+
+    expect($this->link->fresh()->pending_commit_sha)->toBeNull()
+        ->and($this->link->fresh()->pending_held_deployments)->toBe([$app->uuid]);
 
     expect(ApplicationDeploymentQueue::where('application_id', $app->id)->count())->toBe(0);
-    Queue::assertPushed(PlanEnvironmentConfigJob::class, fn ($job) => $job->link->is($this->link) && $job->heldApplicationUuids === [$app->uuid]);
+    Queue::assertPushed(PlanEnvironmentConfigJob::class, fn ($job) => $job->link->is($this->link) && $job->commit === null && $job->heldApplicationUuids === [$app->uuid]);
 });
 
 it('does not plan a link for an unmanaged app signed with its own secret', function () {

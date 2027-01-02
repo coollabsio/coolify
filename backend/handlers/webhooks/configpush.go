@@ -54,7 +54,7 @@ func (d *delivery) beginConfigPush(source *gitSource, names []any, branch, commi
 		if link.Repository == nil || !matches(*link.Repository) {
 			continue
 		}
-		e := &configEntry{link: link, commit: phpvalue.OrNil(commit)}
+		e := &configEntry{link: link}
 		if source != nil {
 			if link.SourceType == nil || *link.SourceType != source.class || link.SourceID == nil || *link.SourceID != source.id {
 				continue
@@ -64,6 +64,7 @@ func (d *delivery) beginConfigPush(source *gitSource, names []any, branch, commi
 			d.push.candidates = append(d.push.candidates, e)
 			continue
 		}
+		e.commit = phpvalue.OrNil(commit)
 		if err := d.addPending(e); err != nil {
 			return err
 		}
@@ -113,8 +114,8 @@ func (d *delivery) saveHeld(e *configEntry) error {
 	return models.Update(d.Ctx, e.link, apiwrite.M("pending_held_deployments", e.uniqueHeld()))
 }
 
-// wait is ConfigPushRouter::hold(). The webhook verified the signature of this
-// managed application, so the push is authentic for its environment too.
+// wait is ConfigPushRouter::hold(). An application secret can request a plan
+// of the linked branch head only.
 func (d *delivery) wait(_ *apiwrite.Unit, app *models.Application) (bool, error) {
 	if app.ConfigKey == nil {
 		return false, nil
