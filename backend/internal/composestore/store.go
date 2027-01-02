@@ -66,6 +66,16 @@ func ParseApplication(u *apiwrite.Unit, application *apiwrite.Record, options co
 
 // Parse runs serviceParser() and saves the rows.
 func (s *Service) Parse() (*php.Array, error) {
+	document, err := s.ParseRows()
+	if err != nil {
+		return nil, err
+	}
+	return document, s.SaveLegacyFiles()
+}
+
+// ParseRows saves parsed rows without writing server files. Call SaveLegacyFiles
+// after checks that can still reject the parsed service.
+func (s *Service) ParseRows() (*php.Array, error) {
 	document, err := compose.ParseService(s.State)
 	if err != nil {
 		return nil, err
@@ -73,12 +83,19 @@ func (s *Service) Parse() (*php.Array, error) {
 	if err := s.Save(); err != nil {
 		return nil, err
 	}
-	if s.State.IsLegacy() {
-		if s.Written, err = WriteLegacyFiles(s.unit, s.Record); err != nil {
-			return document, &FilesError{err}
-		}
-	}
 	return document, nil
+}
+
+// SaveLegacyFiles writes the accepted configuration for parsing versions below 3.
+func (s *Service) SaveLegacyFiles() error {
+	if !s.State.IsLegacy() {
+		return nil
+	}
+	var err error
+	if s.Written, err = WriteLegacyFiles(s.unit, s.Record); err != nil {
+		return &FilesError{err}
+	}
+	return nil
 }
 
 // FilesError tells that the legacy parser saved the rows, but not the files on the server.
