@@ -291,6 +291,31 @@ test('a service database stays private when its public port is already in use', 
     expect((bool) $serviceDatabase->fresh()->is_public)->toBeFalse();
 });
 
+test('a start of the proxy on a used port removes the container that Compose created', function (string $user) {
+    $this->server->update(['user' => $user]);
+    $scripts = [];
+    $record = function (int $exitCode, string $error = '') use (&$scripts): Closure {
+        return function ($process) use (&$scripts, $exitCode, $error) {
+            $scripts[] = remoteProcessScript($process);
+
+            return Process::result(errorOutput: $error, exitCode: $exitCode);
+        };
+    };
+    fakeRemoteProcesses([
+        '*up -d*' => $record(1, 'Bind for 0.0.0.0:15432 failed: port is already allocated'),
+        // A failed removal changes nothing for the user.
+        '*docker rm -f*' => $record(1, 'device busy'),
+    ]);
+    $database = create_standalone_postgresql($this->environment->id, $this->destination);
+    $database->update(['status' => 'running:healthy', 'is_public' => true, 'public_port' => 15432]);
+
+    StartDatabaseProxy::run($database->fresh());
+
+    expect($scripts)->toHaveCount(2)
+        ->and($scripts[1])->toContain('docker rm -f', "{$database->uuid}-proxy")->not->toContain('up -d')
+        ->and((bool) $database->fresh()->is_public)->toBeFalse();
+})->with(['root', 'ubuntu']);
+
 test('a database becomes public when its public port is free', function () {
     fakeRemoteProcesses([]);
     $database = create_standalone_postgresql($this->environment->id, $this->destination);
