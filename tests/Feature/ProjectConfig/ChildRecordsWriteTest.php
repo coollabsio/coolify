@@ -234,12 +234,81 @@ it('keeps an adopted preview value when the file adds the variable, and shows it
         ->and($this->adapter->read($app, $this->ctx)['env']['API_URL'])->toEqual(['value' => 'https://api.acme.com', 'preview' => ['required' => true]]);
 });
 
+it('keeps an empty preview value of an exported variable through repeated applies', function () {
+    $app = $this->application->fresh();
+    childAdoptedVariable($app, 'BENCH_THEME', 'production-theme', '');
+    $exported = $this->adapter->read($app, $this->ctx)['env'];
+
+    childWrite(['env' => $exported]);
+    $app = childWrite(['env' => $exported, 'description' => 'Changed']);
+
+    expect($app->description)->toBe('Changed')
+        ->and(childWriteValue($app, 'BENCH_THEME'))->toBe('production-theme')
+        ->and(childWriteValue($app, 'BENCH_THEME', true))->toBe('')
+        ->and(childPreviewRow($app, 'BENCH_THEME')->is_production_value_copy)->toBeFalse()
+        ->and($this->adapter->read($app, $this->ctx)['env'])->toBe($exported);
+});
+
+it('keeps the own preview value when the file starts to set the production value, and shows it in the plan', function (string $preview, bool $appliedBefore, array $entry) {
+    $this->ctx->resolvedRefs['resource.db.internal_url'] = 'postgres://prod-2';
+    $app = $this->application->fresh();
+    childAdoptedVariable($app, 'DB_URL', 'postgres://prod', $preview);
+    if ($appliedBefore) {
+        childWrite(['env' => ['DB_URL' => ['required' => true]]]);
+    }
+
+    childWrite(['env' => ['DB_URL' => $entry]]);
+    $app = childWrite(['env' => ['DB_URL' => $entry]]);
+
+    expect(childWriteValue($app, 'DB_URL'))->toBe('postgres://prod-2')
+        ->and(childWriteValue($app, 'DB_URL', true))->toBe($preview)
+        ->and($this->adapter->read($app, $this->ctx)['env']['DB_URL'])->toEqual($entry + ['preview' => ['required' => true]]);
+})->with([
+    'empty' => [''],
+    'different' => ['postgres://pr'],
+])->with([
+    'first apply' => [false],
+    'after an apply' => [true],
+])->with([
+    'value' => [['value' => 'postgres://prod-2']],
+    'reference' => [['ref' => 'resource.db.internal_url']],
+]);
+
+it('keeps empty previews when the file turns on production values in previews, and shows them in the plan', function () {
+    $env = ['TOKEN' => ['value' => 'secret']];
+    childWrite(['settings' => ['use_production_values_in_previews' => false], 'env' => $env]);
+    $app = childWrite(['env' => $env]);
+
+    expect(childWriteValue($app, 'TOKEN', true))->toBe('')
+        ->and($this->adapter->read($app, $this->ctx)['env']['TOKEN'])->toEqual(['value' => 'secret', 'preview' => ['required' => true]]);
+});
+
+it('fills the preview when an empty production variable gets its first value from the file', function () {
+    childWrite(['env' => ['TOKEN' => ['required' => true]]]);
+    $app = childWrite(['env' => ['TOKEN' => ['value' => 'secret']]]);
+
+    expect(childWriteValue($app, 'TOKEN', true))->toBe('secret')
+        ->and($this->adapter->read($app, $this->ctx)['env'])->toBe(['TOKEN' => ['value' => 'secret']]);
+});
+
 it('follows production again when the file removes the preview value', function () {
     childWrite(['env' => ['API_URL' => ['value' => 'https://api.acme.com', 'preview' => ['value' => 'https://pr.acme.com']]]]);
     $app = childWrite(['env' => ['API_URL' => ['value' => 'https://api.acme.com']]]);
 
     expect(childWriteValue($app, 'API_URL', true))->toBe('https://api.acme.com')
         ->and($this->adapter->read($app, $this->ctx)['env'])->toBe(['API_URL' => ['value' => 'https://api.acme.com']]);
+});
+
+it('copies required production when the file removes an explicit empty preview', function () {
+    childWrite(['env' => ['TOKEN' => ['value' => 'production-token']]]);
+    $app = childWrite(['env' => ['TOKEN' => ['required' => true, 'preview' => ['value' => '']]]]);
+    expect(childWriteValue($app, 'TOKEN', true))->toBe('');
+
+    $app = childWrite(['env' => ['TOKEN' => ['required' => true]]]);
+
+    expect(childWriteValue($app, 'TOKEN', true))->toBe('production-token')
+        ->and(childPreviewRow($app, 'TOKEN')->is_production_value_copy)->toBeTrue()
+        ->and($this->adapter->read($app, $this->ctx)['env'])->toBe(['TOKEN' => ['required' => true]]);
 });
 
 it('leaves a new preview copy empty when previews do not use production values', function () {
