@@ -46,6 +46,7 @@ func SSLModeRule(modes [][2]string) string {
 // can have other credentials: the forms keep them, and Go quotes them where it uses them.
 func StoredRules(kind string) []apiwrite.FieldRules {
 	e, rules := EngineNamed(strings.TrimPrefix(kind, "standalone_")), SharedRules("")
+	rules = append(rules, apiwrite.F("custom_docker_run_options", apiwrite.RulesOf("shellSafeCommandRules(2000)")...))
 	for i, f := range e.fields {
 		if f.rules == fileNames {
 			rules = append(rules, e.Rules()[i])
