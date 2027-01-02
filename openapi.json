@@ -7089,6 +7089,9 @@
                     },
                     "422": {
                         "$ref": "#\/components\/responses\/422"
+                    },
+                    "403": {
+                        "description": "The caller cannot update this resource or create a tag for this team."
                     }
                 },
                 "security": [
@@ -12351,6 +12354,9 @@
                     },
                     "422": {
                         "$ref": "#\/components\/responses\/422"
+                    },
+                    "403": {
+                        "description": "The caller cannot update this resource or create a tag for this team."
                     }
                 },
                 "security": [
@@ -27997,6 +28003,9 @@
                     },
                     "422": {
                         "$ref": "#\/components\/responses\/422"
+                    },
+                    "403": {
+                        "description": "The caller cannot update this resource or create a tag for this team."
                     }
                 },
                 "security": [

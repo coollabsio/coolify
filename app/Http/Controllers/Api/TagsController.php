@@ -22,6 +22,16 @@ class TagsController extends Controller
         ];
     }
 
+    public static function invalidTagName(string $name): ?string
+    {
+        return match (true) {
+            mb_strlen($name) < 2 => 'Each tag name must be at least 2 characters after sanitization.',
+            mb_strlen($name) > 255 => 'A tag name cannot exceed 255 characters.',
+            preg_match('/\s/u', $name) === 1 => 'A tag name cannot contain spaces.',
+            default => null,
+        };
+    }
+
     private function normalizeTagName(string $name): string
     {
         return strtolower(trim(strip_tags($name)));
@@ -54,10 +64,13 @@ class TagsController extends Controller
         }
 
         $name = $this->normalizeTagName((string) $request->input('name'));
-        if (mb_strlen($name) < 2) {
+        $error = mb_strlen($name) < 2
+            ? 'The tag name must be at least 2 characters after sanitization.'
+            : self::invalidTagName($name);
+        if ($error !== null) {
             return response()->json([
                 'message' => 'Validation failed.',
-                'errors' => ['name' => ['The tag name must be at least 2 characters after sanitization.']],
+                'errors' => ['name' => [$error]],
             ], 422);
         }
 

@@ -4693,6 +4693,8 @@ paths:
           $ref: '#/components/responses/404'
         '422':
           $ref: '#/components/responses/422'
+        '403':
+          description: 'The caller cannot update this resource or create a tag for this team.'
       security:
         -
           bearerAuth: []
@@ -8140,6 +8142,8 @@ paths:
           $ref: '#/components/responses/404'
         '422':
           $ref: '#/components/responses/422'
+        '403':
+          description: 'The caller cannot update this resource or create a tag for this team.'
       security:
         -
           bearerAuth: []
@@ -17603,6 +17607,8 @@ paths:
           $ref: '#/components/responses/404'
         '422':
           $ref: '#/components/responses/422'
+        '403':
+          description: 'The caller cannot update this resource or create a tag for this team.'
       security:
         -
           bearerAuth: []

@@ -547,9 +547,9 @@ class ServicesController extends Controller
             ], 422);
         }
 
-        $return = $this->validateTagsParameter($request);
-        if ($return instanceof JsonResponse) {
-            return $return;
+        $tags = $this->resolveTags($request->input('tags') ?? [], $teamId, 'tags');
+        if ($tags instanceof JsonResponse) {
+            return $tags;
         }
 
         if (filled($request->type) && filled($request->docker_compose_raw)) {
@@ -656,8 +656,8 @@ class ServicesController extends Controller
                     return $service;
                 });
 
-                if ($request->has('tags')) {
-                    $this->attachTagsToResource($service, $request->tags, $teamId);
+                if ($tags !== []) {
+                    $this->attachTagsToResource($service, $tags, $teamId);
                 }
 
                 app(ResourceDnsRecords::class)->queueAutomaticRecords($service, []);
@@ -838,8 +838,8 @@ class ServicesController extends Controller
                 ], 422);
             }
 
-            if ($request->has('tags')) {
-                $this->attachTagsToResource($service, $request->tags, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($service, $tags, $teamId);
             }
 
             app(ResourceDnsRecords::class)->queueAutomaticRecords($service, []);
@@ -3422,6 +3422,7 @@ class ServicesController extends Controller
             new OA\Response(response: 400, ref: '#/components/responses/400'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
             new OA\Response(response: 422, ref: '#/components/responses/422'),
+            new OA\Response(response: 403, description: 'The caller cannot update this resource or create a tag for this team.'),
         ]
     )]
     public function create_tag(Request $request): JsonResponse

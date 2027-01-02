@@ -2428,12 +2428,10 @@ class DatabasesController extends Controller
                 'errors' => $validator->errors(),
             ], 422);
         }
-        $return = $this->validateTagsParameter($request);
-        if ($return instanceof JsonResponse) {
-            return $return;
+        $tags = $this->resolveTags($request->input('tags') ?? [], $teamId, 'tags');
+        if ($tags instanceof JsonResponse) {
+            return $tags;
         }
-
-        $tagNames = $request->input('tags') ?? [];
 
         if ($request->public_port) {
             if ($request->public_port < 1024 || $request->public_port > 65535) {
@@ -2494,8 +2492,8 @@ class DatabasesController extends Controller
             if ($instantDeploy) {
                 StartDatabase::dispatch($database);
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($database, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($database, $tags, $teamId);
             }
             $database->refresh();
             $payload = $this->createdDatabasePayload($request, $database);
@@ -2559,8 +2557,8 @@ class DatabasesController extends Controller
             if ($instantDeploy) {
                 StartDatabase::dispatch($database);
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($database, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($database, $tags, $teamId);
             }
 
             $database->refresh();
@@ -2625,8 +2623,8 @@ class DatabasesController extends Controller
             if ($instantDeploy) {
                 StartDatabase::dispatch($database);
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($database, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($database, $tags, $teamId);
             }
 
             $database->refresh();
@@ -2688,8 +2686,8 @@ class DatabasesController extends Controller
             if ($instantDeploy) {
                 StartDatabase::dispatch($database);
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($database, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($database, $tags, $teamId);
             }
 
             $database->refresh();
@@ -2732,8 +2730,8 @@ class DatabasesController extends Controller
             if ($instantDeploy) {
                 StartDatabase::dispatch($database);
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($database, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($database, $tags, $teamId);
             }
 
             return response()->json(serializeApiResponse([
@@ -2784,8 +2782,8 @@ class DatabasesController extends Controller
             if ($instantDeploy) {
                 StartDatabase::dispatch($database);
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($database, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($database, $tags, $teamId);
             }
 
             $database->refresh();
@@ -2827,8 +2825,8 @@ class DatabasesController extends Controller
             if ($instantDeploy) {
                 StartDatabase::dispatch($database);
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($database, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($database, $tags, $teamId);
             }
 
             $database->refresh();
@@ -2873,8 +2871,8 @@ class DatabasesController extends Controller
             if ($instantDeploy) {
                 StartDatabase::dispatch($database);
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($database, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($database, $tags, $teamId);
             }
 
             $database->refresh();
@@ -2938,8 +2936,8 @@ class DatabasesController extends Controller
             if ($instantDeploy) {
                 StartDatabase::dispatch($database);
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($database, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($database, $tags, $teamId);
             }
 
             $database->refresh();
@@ -2980,8 +2978,8 @@ class DatabasesController extends Controller
             if ($instantDeploy) {
                 StartDatabase::dispatch($database);
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($database, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($database, $tags, $teamId);
             }
 
             auditLog('api.database.created', [
@@ -5398,6 +5396,7 @@ class DatabasesController extends Controller
             new OA\Response(response: 400, ref: '#/components/responses/400'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
             new OA\Response(response: 422, ref: '#/components/responses/422'),
+            new OA\Response(response: 403, description: 'The caller cannot update this resource or create a tag for this team.'),
         ]
     )]
     public function create_tag(Request $request): JsonResponse

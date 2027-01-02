@@ -215,8 +215,6 @@ go run ./cmd/coolify api --port 8081
 - A deployment that waited in the queue checks the Docker image name again at its start, with the message of the queue. PHP finds a missing name for a build server later.
 - A clone with volume data is refused when Coolify could not start the source again without a Docker image name. PHP stops the source and leaves it stopped.
 - A partial reload of a page uses the team of its record for this request only. PHP changes the team of the session, also for the other tabs.
-- A user without access to the whole team can only attach tags of resources that the user can see. PHP attaches each tag of the team by its name.
-- The name of a new tag cannot have spaces or more than 255 characters, also in the API. An older tag with a space can still be attached.
 - The API refuses to turn on a notification channel, or to change its connection, when a required field is empty. It also clears the ntfy login that the selected method does not use. PHP checks this only on the pages.
 - The API refuses to delete a variable that the Compose file uses, and to empty a required variable. The text editor for all variables also refuses an empty required variable. PHP checks the delete only on the pages.
 - The import of a server refuses Docker run options of a database that the rules for an application refuse.

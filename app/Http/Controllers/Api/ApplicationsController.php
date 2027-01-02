@@ -1934,12 +1934,10 @@ class ApplicationsController extends Controller
             }
         }
 
-        $return = $this->validateTagsParameter($request);
-        if ($return instanceof JsonResponse) {
-            return $return;
+        $tags = $this->resolveTags($request->input('tags') ?? [], $teamId, 'tags');
+        if ($tags instanceof JsonResponse) {
+            return $tags;
         }
-
-        $tagNames = $request->input('tags') ?? [];
 
         $environmentUuid = $request->environment_uuid;
         $environmentName = $request->environment_name;
@@ -2288,8 +2286,8 @@ class ApplicationsController extends Controller
                 $application->custom_labels = str(implode('|coolify|', generateLabelsApplication($application)))->replace('|coolify|', "\n");
                 $application->save();
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($application, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($application, $tags, $teamId);
             }
             app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
             $application->isConfigurationChanged(true);
@@ -2528,8 +2526,8 @@ class ApplicationsController extends Controller
                 $application->custom_labels = str(implode('|coolify|', generateLabelsApplication($application)))->replace('|coolify|', "\n");
                 $application->save();
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($application, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($application, $tags, $teamId);
             }
             app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
             $application->isConfigurationChanged(true);
@@ -2763,8 +2761,8 @@ class ApplicationsController extends Controller
                 $application->custom_labels = str(implode('|coolify|', generateLabelsApplication($application)))->replace('|coolify|', "\n");
                 $application->save();
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($application, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($application, $tags, $teamId);
             }
             app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
             $application->isConfigurationChanged(true);
@@ -2899,8 +2897,8 @@ class ApplicationsController extends Controller
                 $application->custom_labels = str(implode('|coolify|', generateLabelsApplication($application)))->replace('|coolify|', "\n");
                 $application->save();
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($application, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($application, $tags, $teamId);
             }
             app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
             $application->isConfigurationChanged(true);
@@ -3037,8 +3035,8 @@ class ApplicationsController extends Controller
                 $application->custom_labels = str(implode('|coolify|', generateLabelsApplication($application)))->replace('|coolify|', "\n");
                 $application->save();
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($application, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($application, $tags, $teamId);
             }
             app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
             $application->isConfigurationChanged(true);
@@ -6817,6 +6815,7 @@ class ApplicationsController extends Controller
             new OA\Response(response: 400, ref: '#/components/responses/400'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
             new OA\Response(response: 422, ref: '#/components/responses/422'),
+            new OA\Response(response: 403, description: 'The caller cannot update this resource or create a tag for this team.'),
         ]
     )]
     public function create_tag(Request $request): JsonResponse
