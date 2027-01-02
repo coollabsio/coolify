@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/signal"
 	"slices"
@@ -40,6 +41,12 @@ func loaded(run func(ctx context.Context, args []string) error) func(ctx context
 }
 
 func main() {
+	// Cache settings before the writer reads them. Parsing the environment can itself log warnings.
+	config.Use()
+	// The default slog handler also writes through log. Commands can reload settings from .env.
+	log.SetOutput(logWriter{os.Stderr})
+	output = logWriter{os.Stdout}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -54,7 +61,7 @@ func main() {
 		return
 	case "--version", "-V":
 		if err := config.Load(); err != nil {
-			fmt.Fprintln(os.Stderr, "coolify:", err)
+			fmt.Fprintln(log.Writer(), "coolify:", err)
 			os.Exit(1)
 		}
 		fmt.Println("Coolify", config.Get().Version)
@@ -62,7 +69,7 @@ func main() {
 	}
 	found, ok := commands[name]
 	if !ok {
-		fmt.Fprintf(os.Stderr, "coolify: unknown command %q\n", name)
+		fmt.Fprintf(log.Writer(), "coolify: unknown command %q\n", name)
 		usage()
 		os.Exit(2)
 	}
@@ -72,7 +79,7 @@ func main() {
 		os.Exit(int(code))
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "coolify:", err)
+		fmt.Fprintln(log.Writer(), "coolify:", err)
 		os.Exit(1)
 	}
 }

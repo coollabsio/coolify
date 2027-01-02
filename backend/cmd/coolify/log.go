@@ -8,7 +8,25 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"app/internal/config"
+	"app/internal/remote"
 )
+
+// log and slog write one record per call. Keep multi-line keys together and
+// write immediately, including the last message before a panic or exit.
+type logWriter struct{ file *os.File }
+
+func (w logWriter) Write(p []byte) (int, error) {
+	if !config.Get().Audit.Redact {
+		return w.file.Write(p)
+	}
+	_, err := w.file.WriteString(remote.Redact(string(p), nil, nil))
+	if err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
 
 // output is the log of the container. Each line has the time, the name of the step or service, and the message.
 var output io.Writer = os.Stdout

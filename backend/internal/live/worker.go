@@ -573,7 +573,7 @@ func (w *Worker) fail(ctx context.Context, d *delivery, cause error) {
 	_, payload, err := w.Queue.Payload(e, recordTags(d.args)...)
 	if err == nil {
 		_, err = w.DB.ExecContext(ctx, `INSERT INTO failed_jobs (uuid, connection, queue, payload, exception, failed_at) VALUES ($1, 'redis', 'high', $2, $3, $4) ON CONFLICT (uuid) DO NOTHING`,
-			d.ID, string(payload), cause.Error(), w.Now().UTC().Format(time.DateTime))
+			d.ID, string(payload), remote.Redact(cause.Error(), nil, nil), w.Now().UTC().Format(time.DateTime))
 	}
 	if err != nil {
 		// Keep the lease. The job comes back when it ends and is recorded then.

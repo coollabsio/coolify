@@ -11,6 +11,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/internal/remote"
 )
 
 // FailedLimit is App\Services\FailedJobs::LIMIT.
@@ -82,7 +83,7 @@ func FindFailed(ctx context.Context, db *sql.DB, uuid string) (FailedJobDetails,
 }
 
 func (job *FailedJob) summarize(at time.Time, payload, cause string) {
-	cause, _, _ = strings.Cut(cause, "\n")
+	cause, _, _ = strings.Cut(remote.Redact(cause, nil, nil), "\n")
 	if letters := []rune(cause); len(letters) > 500 {
 		cause = string(letters[:500])
 	}

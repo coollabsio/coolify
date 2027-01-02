@@ -3,9 +3,9 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
 	"log/slog"
 	"net"
-	"os"
 	"strings"
 
 	"app/internal/config"
@@ -21,11 +21,11 @@ func serveTerminal(ctx context.Context, args []string) error {
 	if len(args) > 0 {
 		address = args[0]
 	}
-	var log *slog.Logger
+	var logger *slog.Logger
 	s := config.Get()
 	env := strings.ToLower(string(s.App.Env))
 	if env == "local" || env == "development" || s.Terminal.Debug {
-		log = slog.New(slog.NewTextHandler(os.Stderr, nil))
+		logger = slog.New(slog.NewTextHandler(log.Writer(), nil))
 	}
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
@@ -33,5 +33,5 @@ func serveTerminal(ctx context.Context, args []string) error {
 	}
 	fmt.Println("   INFO  Terminal server listens on", listener.Addr())
 	coolify := net.JoinHostPort(s.Terminal.AuthHost, "8080")
-	return terminalserver.New("http://"+coolify, log).Serve(ctx, listener)
+	return terminalserver.New("http://"+coolify, logger).Serve(ctx, listener)
 }

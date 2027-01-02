@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -603,5 +604,27 @@ func TestTimeoutEndsTheJob(t *testing.T) {
 	f.drain()
 	if got := f.failures(); len(got) != 1 || !strings.HasPrefix(got[0], `App\Jobs\ExampleJob has timed out`) {
 		t.Fatal(got)
+	}
+}
+
+func TestFailedJobStoresRedactedException(t *testing.T) {
+	db, err := database.Open("sqlite:"+filepath.Join(t.TempDir(), "jobs.sqlite"), database.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("CREATE TABLE failed_jobs (uuid text UNIQUE, connection text, queue text, payload text, exception text, failed_at timestamp)"); err != nil {
+		t.Fatal(err)
+	}
+	q := &handoff.Queue{Config: handoff.Config{Now: time.Now}}
+	w := Worker{Deps: &Deps{DB: db, Queue: q, Now: time.Now}}
+	d := delivery{Envelope: handoff.Envelope{ID: "test-job"}, Reserved: undeletable{}}
+	w.fail(t.Context(), &d, errors.New("request failed\nAuthorization: Bearer synthetic\nretry later"))
+	var got string
+	if err := db.QueryRow("SELECT exception FROM failed_jobs").Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got != "request failed\nAuthorization: <REDACTED>\nretry later" {
+		t.Errorf("exception = %q", got)
 	}
 }
