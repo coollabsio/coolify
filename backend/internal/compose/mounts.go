@@ -59,6 +59,9 @@ func (p *parser) mountVolume(owner mountOwner, top *topLevel, volume any) any {
 		failAs("Error", "Call to a member function value() on null")
 	}
 	if p.parsing() >= 6 && isAnonymousVolume(volume, m.target) {
+		if m.target == "/var/run/docker.sock" {
+			p.warn("The volume /var/run/docker.sock has no host path, so the container does not get the Docker socket of the server. To mount it, use /var/run/docker.sock:/var/run/docker.sock.")
+		}
 		// Docker makes the volume, so it gets no row.
 		if m.long != nil {
 			return m.long
