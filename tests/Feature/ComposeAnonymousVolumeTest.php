@@ -79,7 +79,28 @@ it('keeps a volume with only a container path anonymous', function (string $kind
         ->and($owner()->fileStorages()->count())->toBe(0)
         ->and($owner()->persistentStorages()->count())->toBe(0)
         ->and(test()->warnings)->toBe([]);
-})->with(['application', 'service'])->with(['/data', '/srv/m/', '/tmp', '/var/run/docker.sock']);
+})->with(['application', 'service'])->with(['/data', '/srv/m/', '/tmp']);
+
+it('warns when an anonymous volume hides the Docker socket', function (string $kind, string $volume, string|array $expected) {
+    ['parse' => $parse, 'owner' => $owner] = anonymousVolumeResource($kind, $volume, '6');
+
+    expect($parse())->toBe([$expected])
+        ->and($parse())->toBe([$expected])
+        ->and($owner()->fileStorages()->count())->toBe(0)
+        ->and($owner()->persistentStorages()->count())->toBe(0)
+        ->and(test()->warnings)->toBe(['The volume /var/run/docker.sock has no host path, so the container does not get the Docker socket of the server. To mount it, use /var/run/docker.sock:/var/run/docker.sock.']);
+})->with(['application', 'service'])->with([
+    'short syntax' => ["      - /var/run/docker.sock\n", '/var/run/docker.sock'],
+    'long syntax' => ["      - type: volume\n        target: /var/run/docker.sock\n", ['type' => 'volume', 'target' => '/var/run/docker.sock']],
+]);
+
+it('keeps an explicit Docker socket bind without a warning', function (string $kind) {
+    $bind = '/var/run/docker.sock:/var/run/docker.sock';
+    ['parse' => $parse] = anonymousVolumeResource($kind, "      - {$bind}\n", '6');
+
+    expect($parse())->toBe([$bind])
+        ->and(test()->warnings)->toBe([]);
+})->with(['application', 'service']);
 
 it('keeps a container path with a variable anonymous, at the value of the variable', function (string $kind, string $volume, string $path) {
     ['parse' => $parse, 'owner' => $owner] = anonymousVolumeResource($kind, $volume);

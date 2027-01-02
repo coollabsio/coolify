@@ -670,6 +670,13 @@ function isComposeAnonymousVolume(string|array $volume, string $target): bool
     return ! str_contains($separators.$target, ':') && str_starts_with($target, '/');
 }
 
+function warnAboutAnonymousDockerSocket(Application|Service $resource, string $target): void
+{
+    if ($target === '/var/run/docker.sock') {
+        $resource->addComposeVolumeWarning('The volume /var/run/docker.sock has no host path, so the container does not get the Docker socket of the server. To mount it, use /var/run/docker.sock:/var/run/docker.sock.');
+    }
+}
+
 /**
  * The environment variables that Coolify writes to the `.env` file, where Docker Compose reads the variables of the Compose file.
  */
@@ -2031,6 +2038,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                     }
                 }
                 if ((int) $resource->compose_parsing_version >= 6 && isComposeAnonymousVolume($volume, (string) $target)) {
+                    warnAboutAnonymousDockerSocket($resource, (string) $target);
                     // Docker makes the volume, so it gets no row.
                     $volumesParsed->put($index, is_string($volume) ? $target->value() : $volume);
 
@@ -3536,6 +3544,7 @@ function serviceParser(Service $resource): Collection
                     }
                 }
                 if ((int) $resource->compose_parsing_version >= 6 && isComposeAnonymousVolume($volume, (string) $target)) {
+                    warnAboutAnonymousDockerSocket($resource, (string) $target);
                     // Docker makes the volume, so it gets no row.
                     $volumesParsed->put($index, is_string($volume) ? $target->value() : $volume);
 
