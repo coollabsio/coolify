@@ -131,7 +131,7 @@ func (d Deps) queueRestart(ctx context.Context, db *Database, token string) (str
 	}
 	// Check the remote secrets before the stop: when the secret manager fails, the database keeps running.
 	err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		_, err := db.variables(u)
+		_, err := (&start{Database: db}).variables(u)
 		return err
 	})
 	var secret *secretmanager.Error

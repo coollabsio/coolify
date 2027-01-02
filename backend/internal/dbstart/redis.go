@@ -78,7 +78,10 @@ func (s *start) changeValue(u *apiwrite.Unit, record *models.EnvironmentVariable
 	if err := owner.Update(record, apiwrite.M("value", value)); err != nil {
 		return variable{}, err
 	}
-	return resolve(u, owner, secretmanager.For(u, owner, ""), record)
+	secrets := secretmanager.For(u, owner, "")
+	v, err := resolve(u, owner, secrets, record)
+	s.addSecrets(secrets)
+	return v, err
 }
 
 func (s *start) keydb(variables []variable) {

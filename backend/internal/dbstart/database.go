@@ -6,6 +6,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 
 	"app/internal/apiwrite"
@@ -120,8 +122,8 @@ type variable struct {
 }
 
 // variables gives the variables with their secrets. It commits before it asks a secret manager.
-func (db *Database) variables(u *apiwrite.Unit) ([]variable, error) {
-	owner, err := envvars.OwnerOf(u, db.Record)
+func (s *start) variables(u *apiwrite.Unit) ([]variable, error) {
+	owner, err := envvars.OwnerOf(u, s.Record)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +138,13 @@ func (db *Database) variables(u *apiwrite.Unit) ([]variable, error) {
 			return nil, err
 		}
 	}
+	s.addSecrets(secrets)
 	return list, nil
+}
+
+func (s *start) addSecrets(resolver *secretmanager.Resolver) {
+	values := slices.Collect(maps.Values(resolver.Secrets()))
+	s.remoteValues = append(s.remoteValues, secretmanager.LogValues(values...)...)
 }
 
 func resolve(u *apiwrite.Unit, owner *envvars.Owner, secrets *secretmanager.Resolver, record *models.EnvironmentVariable) (variable, error) {

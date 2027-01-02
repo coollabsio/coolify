@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -27,8 +26,9 @@ import (
 type start struct {
 	Deps
 	*Database
-	tls      bool
-	commands []string
+	tls          bool
+	commands     []string
+	remoteValues []string
 
 	env       environment
 	command   any // A string, a *php.Array, or nil for the command of the image.
@@ -270,25 +270,27 @@ func (s *start) execute(ctx context.Context, run *activity.StartRun) error {
 	limited, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
 	defer cancel()
 
-	pending := map[string]string{}
+	pending := map[string]*string{}
 	var streams []string // In the order of their first output.
 	var failed error
 	save := func(stream, text string) {
-		if text = redact(text); text != "" {
+		if text == "" {
+			return
+		}
+		if text = s.redact(text); text != "" {
 			failed = errors.Join(failed, run.Append(ctx, stream, text))
 		}
 	}
 	result, err := s.Remote.Stream(limited, s.server.Server.Server, strings.Join(commands, "\n"), remote.StreamOpts{RawStderr: true, OnOutput: func(stream, chunk string) {
-		if !slices.Contains(streams, stream) {
+		if pending[stream] == nil {
+			pending[stream] = new(string)
 			streams = append(streams, stream)
 		}
-		text := pending[stream] + chunk
-		end := strings.LastIndexAny(text, "\r\n") + 1
-		save(stream, text[:end])
-		pending[stream] = text[end:]
+		*pending[stream] += chunk
+		save(stream, remote.TakeCompleteOutput(pending[stream], false))
 	}})
 	for _, stream := range streams {
-		save(stream, pending[stream])
+		save(stream, remote.TakeCompleteOutput(pending[stream], true))
 	}
 	if limited.Err() != nil && ctx.Err() == nil {
 		return fmt.Errorf("The command on the server timed out after %d seconds.", timeout)
@@ -304,12 +306,12 @@ func (s *start) execute(ctx context.Context, run *activity.StartRun) error {
 		return err
 	}
 	if result.Code != 0 {
-		return errors.New(redact(result.Stderr))
+		return errors.New(s.redact(result.Stderr))
 	}
 	return nil
 }
 
-func redact(text string) string { return remote.Redact(text, nil, nil) }
+func (s *start) redact(text string) string { return remote.Redact(text, nil, s.remoteValues) }
 
 // scanImage queues a scan when the server scans images. A failure does not fail the start.
 func (s *start) scanImage(ctx context.Context) {
