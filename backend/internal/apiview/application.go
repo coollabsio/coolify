@@ -18,11 +18,12 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/redaction"
 	"app/internal/resourcestatus"
+	"app/internal/sqltext"
 )
 
 type ApplicationReader struct {
 	Limit, Offset int64
-	DB            *sql.DB
+	DB            *sqltext.DB
 	Principal     access.Principal
 	Servers       map[int64]map[string]any
 }
@@ -34,7 +35,7 @@ type applicationRecord struct {
 }
 
 func (q *ApplicationReader) records(ctx context.Context, kind, uuid string, f url.Values) ([]applicationRecord, error) {
-	cols := applicationPublicColumns
+	cols := sqltext.SQL(applicationPublicColumns)
 	if q.Principal.HasAbility("read:sensitive") {
 		cols += ", docker_compose, " + applicationSensitiveColumns
 		if kind == "environment" {

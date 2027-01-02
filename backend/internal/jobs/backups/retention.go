@@ -14,6 +14,7 @@ import (
 	"app/internal/live"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 // limits are the retention settings of one place, the server or the storages. Zero means no limit.
@@ -106,7 +107,7 @@ func filenames(list []kept) (files []string, ids []int64) {
 }
 
 // keptExecutions reads executions of the schedule, the newest first.
-func (b *databaseSchedule) keptExecutions(ctx context.Context, where string, args ...any) ([]kept, error) {
+func (b *databaseSchedule) keptExecutions(ctx context.Context, where sqltext.SQL, args ...any) ([]kept, error) {
 	rows, err := b.DB.QueryContext(ctx, `SELECT x.id, COALESCE(x.database_name, ''), COALESCE(NULLIF(x.filename, '0'), ''), COALESCE(x.size::text, ''), x.created_at
 		FROM scheduled_database_backup_executions x WHERE x.scheduled_database_backup_id = $1 AND `+where+` ORDER BY x.created_at DESC, x.id DESC`, append([]any{b.id}, args...)...)
 	if err != nil {
@@ -199,7 +200,7 @@ func (b *databaseSchedule) removeOld(ctx context.Context) error {
 }
 
 func (b *databaseSchedule) removeOldLocal(ctx context.Context) error {
-	where := "x.status = 'success' AND NOT x.local_storage_deleted"
+	where := sqltext.SQL("x.status = 'success' AND NOT x.local_storage_deleted")
 	if b.disableLocal {
 		// The local file stays until a storage has a copy.
 		where += " AND EXISTS (SELECT 1 FROM database_backup_s3_replicas r WHERE r.execution_id = x.id AND " + backupstorage.LiveCopy + ")"

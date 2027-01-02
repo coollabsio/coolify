@@ -23,6 +23,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/places"
 	"app/internal/projectconfig"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/internal/webshell"
 	"app/models"
@@ -533,8 +534,9 @@ func PreviewResume(c *webauth.Context) (*webauth.Response, error) {
 func configSources(call *apiwrite.Call) (inertia.Props, error) {
 	out := inertia.Props{}
 	for _, source := range []struct {
-		kind, where string
-		more        *inertia.Prop
+		kind  string
+		where sqltext.SQL
+		more  *inertia.Prop
 	}{
 		{"github_app", "NOT is_public AND (team_id=$1 OR is_system_wide)", &inertia.Prop{Name: "type", Value: "github"}},
 		{"gitlab_app", "NOT is_public AND access_token IS NOT NULL AND (team_id=$1 OR is_system_wide)", nil},

@@ -2,7 +2,6 @@ package sitearchive
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -10,12 +9,13 @@ import (
 	"strings"
 
 	"app/internal/outbound"
+	"app/internal/sqltext"
 	"go.laravel.com/crypt"
 )
 
 // Disk deletes archives together with their copies in the upload storage.
 type Disk struct {
-	DB   *sql.DB
+	DB   *sqltext.DB
 	Key  *crypt.Encrypter
 	HTTP *outbound.Client
 }

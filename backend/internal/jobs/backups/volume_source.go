@@ -16,6 +16,7 @@ import (
 	"app/internal/live"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 	"app/internal/storages"
 	"app/models"
@@ -82,7 +83,7 @@ func (b *volumeSchedule) target(ctx context.Context) (*volumeTarget, error) {
 	}
 	t.model, t.resourceID = strings.TrimPrefix(t.Text("resource_type"), `App\Models\`), apiwrite.Int(t.Raw("resource_id"))
 	class, table, id := t.model, stopping.Tables[t.model], t.resourceID
-	if part := map[string]string{"ServiceApplication": "service_applications", "ServiceDatabase": "service_databases"}[t.model]; part != "" {
+	if part := map[string]sqltext.SQL{"ServiceApplication": "service_applications", "ServiceDatabase": "service_databases"}[t.model]; part != "" {
 		var service sql.NullInt64
 		if err := b.DB.QueryRowContext(ctx, `SELECT service_id FROM `+part+` WHERE id = $1 AND deleted_at IS NULL`, id).Scan(&service); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
@@ -92,7 +93,7 @@ func (b *volumeSchedule) target(ctx context.Context) (*volumeTarget, error) {
 		table = "applications"
 	}
 	if table != "" {
-		t.place, err = loadPlace(ctx, b.DB, class, table, id)
+		t.place, err = loadPlace(ctx, b.DB, class, sqltext.Name(table), id)
 	}
 	return t, err
 }

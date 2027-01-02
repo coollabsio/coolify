@@ -10,6 +10,7 @@ import (
 
 	"app/internal/access"
 	"app/internal/api"
+	"app/internal/sqltext"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"go.laravel.com/crypt"
 )
@@ -55,10 +56,11 @@ func TestUnreadableAuditDetailsFailClosed(t *testing.T) {
 	if dsn == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}
-	db, err := sql.Open("pgx", dsn)
+	pool, err := sql.Open("pgx", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
+	db := sqltext.New(pool)
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	t.Setenv("APP_KEY", crypt.GenerateKey(crypt.AES256CBC))

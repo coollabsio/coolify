@@ -16,6 +16,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/previews"
 	"app/internal/secretmanager"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -29,7 +30,7 @@ const (
 )
 
 // variables reads the production or the preview variables of the application.
-func (d *deployment) variables(preview bool, order, where string) (rows []*models.EnvironmentVariable) {
+func (d *deployment) variables(preview bool, order, where sqltext.SQL) (rows []*models.EnvironmentVariable) {
 	d.tx(func(u *apiwrite.Unit) (err error) {
 		rows, err = models.List[models.EnvironmentVariable](u.Ctx, order, "resourceable_type=$1 AND resourceable_id=$2 AND is_preview=$3"+where, d.application.Model.Class, d.application.ID(), preview)
 		return err
@@ -38,18 +39,18 @@ func (d *deployment) variables(preview bool, order, where string) (rows []*model
 }
 
 // ownVariables reads the production variables, or the preview variables in a preview.
-func (d *deployment) ownVariables(order, where string) []*models.EnvironmentVariable {
+func (d *deployment) ownVariables(order, where sqltext.SQL) []*models.EnvironmentVariable {
 	return d.variables(d.pullRequest != 0, order, where)
 }
 
 // deployedVariables is ownVariables without the preview variables that this preview must not get.
-func (d *deployment) deployedVariables(order, where string) []*models.EnvironmentVariable {
+func (d *deployment) deployedVariables(order, where sqltext.SQL) []*models.EnvironmentVariable {
 	withheld := d.previewIDsWithProductionValues()
 	return slices.DeleteFunc(d.ownVariables(order, where), func(variable *models.EnvironmentVariable) bool { return withheld[variable.ID] })
 }
 
 // variableOrder is orderEnvironmentVariables(): a variable can use the variables above it in the .env file.
-func (d *deployment) variableOrder() string {
+func (d *deployment) variableOrder() sqltext.SQL {
 	if d.setting.IsEnvSortingEnabled {
 		return "key"
 	}

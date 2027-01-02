@@ -7,6 +7,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/envvars"
+	"app/internal/sqltext"
 )
 
 func init() {
@@ -154,7 +155,7 @@ func partDeleting(u *apiwrite.Unit, part *apiwrite.Record) error {
 			return err
 		}
 	}
-	for _, from := range []string{
+	for _, from := range []sqltext.SQL{
 		"image_scans WHERE resource_type=$1 AND resource_id=$2",
 		"image_scan_policies WHERE scope_type=$1 AND scope_id=$2",
 		"image_scan_ignores WHERE resource_type=$1 AND resource_id=$2",
@@ -169,7 +170,7 @@ func partDeleting(u *apiwrite.Unit, part *apiwrite.Record) error {
 			return err
 		}
 	}
-	for _, table := range []string{"local_persistent_volumes", "local_file_volumes"} {
+	for _, table := range []sqltext.SQL{"local_persistent_volumes", "local_file_volumes"} {
 		if _, err := u.Tx.ExecContext(u.Ctx, "DELETE FROM "+table+" WHERE resource_type=$1 AND resource_id=$2", part.Model.Class, part.ID()); err != nil {
 			return err
 		}

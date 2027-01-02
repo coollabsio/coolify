@@ -14,6 +14,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/outbound"
 	"app/internal/remote"
+	"app/internal/sqltext"
 
 	// The model events of shared variables.
 	_ "app/internal/envvars"
@@ -31,7 +32,7 @@ type step func(u *apiwrite.Unit) error
 // steps is Team::deleteOwnedRecords(), one step for each record.
 func steps(u *apiwrite.Unit, team int64) ([]step, error) {
 	list := []step{func(u *apiwrite.Unit) error { return revokeTokens(u, team) }}
-	remove := func(kind, where string) error {
+	remove := func(kind string, where sqltext.SQL) error {
 		records, err := u.List(kind, "id", "team_id=$1"+where, team)
 		for _, record := range records {
 			list = append(list, func(u *apiwrite.Unit) error {
@@ -65,7 +66,7 @@ func steps(u *apiwrite.Unit, team int64) ([]step, error) {
 	}
 	for _, kind := range sources {
 		// After its move, a source of the instance belongs to the root team, also when that is the deleted team.
-		where := " AND NOT COALESCE(is_system_wide, false)"
+		where := sqltext.SQL(" AND NOT COALESCE(is_system_wide, false)")
 		if team == 0 {
 			where = ""
 		}
@@ -80,7 +81,10 @@ func steps(u *apiwrite.Unit, team int64) ([]step, error) {
 	for _, tag := range tags {
 		list = append(list, func(u *apiwrite.Unit) error { return models.Delete(u.Ctx, tag) })
 	}
-	for _, records := range []struct{ kind, where string }{{"shared_environment_variable", " AND type='team'"}, {"s3_storage", ""}} {
+	for _, records := range []struct {
+		kind  string
+		where sqltext.SQL
+	}{{"shared_environment_variable", " AND type='team'"}, {"s3_storage", ""}} {
 		if err := remove(records.kind, records.where); err != nil {
 			return nil, err
 		}

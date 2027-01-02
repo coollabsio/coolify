@@ -13,12 +13,13 @@ import (
 	"app/internal/apipage"
 	"app/internal/apiwrite"
 	"app/internal/database"
+	"app/internal/sqltext"
 )
 
 // mutation is one change of a project or environment. The routes are enabled only on the opt-in development API.
 type mutation struct {
 	*api.Context
-	tx      *sql.Tx
+	tx      *sqltext.Tx
 	project summary
 	icon    *string
 	storage *string

@@ -7,6 +7,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -37,7 +38,7 @@ func ReleaseStuck(ctx context.Context, write *apiwrite.Service, now time.Time) e
 }
 
 // releaseEach runs a function for each row that matches, in a transaction of its own.
-func releaseEach[T models.Model](ctx context.Context, write *apiwrite.Service, where string, before time.Time, run func(*apiwrite.Unit, *T) error) error {
+func releaseEach[T models.Model](ctx context.Context, write *apiwrite.Service, where sqltext.SQL, before time.Time, run func(*apiwrite.Unit, *T) error) error {
 	limit := before.Format(time.DateTime)
 	var ids []int64
 	if err := write.InTx(ctx, func(u *apiwrite.Unit) (err error) {

@@ -12,6 +12,7 @@ import (
 	"app/internal/dockerconf"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -203,7 +204,7 @@ func (f *File) resolveBind(ctx context.Context, runner *remote.Runner, server *r
 	return path, err
 }
 
-func (f *File) lastDeployment(column string, server int64, where string) (value string, found bool, err error) {
+func (f *File) lastDeployment(column sqltext.SQL, server int64, where sqltext.SQL) (value string, found bool, err error) {
 	err = f.unit.Tx.QueryRowContext(f.unit.Ctx, "SELECT "+column+" FROM application_deployment_queues WHERE application_id=$1 AND server_id=$2"+where+" ORDER BY id DESC LIMIT 1",
 		strconv.FormatInt(f.Owner.ID(), 10), server).Scan(&value)
 	if errors.Is(err, sql.ErrNoRows) {

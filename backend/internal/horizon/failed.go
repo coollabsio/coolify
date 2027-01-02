@@ -12,6 +12,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/remote"
+	"app/internal/sqltext"
 )
 
 // FailedLimit is App\Services\FailedJobs::LIMIT.
@@ -26,7 +27,7 @@ type FailedJob struct {
 }
 
 // FailedJobs returns the newest failed jobs. A limit of 0 returns all.
-func FailedJobs(ctx context.Context, db *sql.DB, limit int) ([]FailedJob, error) {
+func FailedJobs(ctx context.Context, db *sqltext.DB, limit int) ([]FailedJob, error) {
 	rows, err := db.QueryContext(ctx, `SELECT uuid,failed_at,payload,exception FROM failed_jobs ORDER BY id DESC LIMIT NULLIF($1,0)`, limit)
 	if err != nil {
 		return nil, err
@@ -55,7 +56,7 @@ type FailedJobDetails struct {
 }
 
 // FindFailed returns one failed job, or ErrNotFailed.
-func FindFailed(ctx context.Context, db *sql.DB, uuid string) (FailedJobDetails, error) {
+func FindFailed(ctx context.Context, db *sqltext.DB, uuid string) (FailedJobDetails, error) {
 	job := FailedJobDetails{Tags: []string{}}
 	var at time.Time
 	var payload, queue, cause string
@@ -113,7 +114,7 @@ func Forget(ctx context.Context, tx apiwrite.Querier, uuid string) (string, erro
 
 // Retry queues a failed job again, also one that failed in PHP, and returns its class. Of two retries at the same time,
 // one finds no job.
-func Retry(ctx context.Context, tx apiwrite.Querier, db *sql.DB, jobs apiwrite.Dispatcher, uuid string) (string, error) {
+func Retry(ctx context.Context, tx apiwrite.Querier, db *sqltext.DB, jobs apiwrite.Dispatcher, uuid string) (string, error) {
 	q, ok := jobs.(*handoff.Queue)
 	if !ok {
 		return "", errors.New("a retry needs the job queue")

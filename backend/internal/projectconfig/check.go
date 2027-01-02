@@ -17,6 +17,7 @@ import (
 	"app/internal/export"
 	"app/internal/phpvalue"
 	"app/internal/secretmanager"
+	"app/internal/sqltext"
 	"app/internal/storages"
 	"app/models"
 )
@@ -273,7 +274,7 @@ var credentialLabels = map[string]string{
 
 // credential is NamedCredentials: the one credential with a name, or the reason why there is none.
 func (c *Context) credential(kind, name string) (*apiwrite.Record, string, error) {
-	model, where := kind, "name=$1 AND team_id=$2"
+	model, where := kind, sqltext.SQL("name=$1 AND team_id=$2")
 	switch kind {
 	case "deploy_key":
 		model = "private_key"
@@ -862,7 +863,7 @@ func (v *checker) volumeKeys(raw string) ([]string, error) {
 
 // storedVolumes are the keys of the volumes of a resource, for a service those of its parts.
 func (c *Context) storedVolumes(s *export.Stored) ([]string, error) {
-	where, args := "resource_type=$1 AND resource_id=$2", []any{s.Class(), s.ID()}
+	where, args := sqltext.SQL("resource_type=$1 AND resource_id=$2"), []any{s.Class(), s.ID()}
 	if s.Type() == "service" {
 		where = `resource_type='App\Models\ServiceApplication' AND resource_id IN (SELECT id FROM service_applications WHERE service_id=$1 AND deleted_at IS NULL)
  OR resource_type='App\Models\ServiceDatabase' AND resource_id IN (SELECT id FROM service_databases WHERE service_id=$1 AND deleted_at IS NULL)`

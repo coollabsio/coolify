@@ -10,6 +10,7 @@ import (
 
 	"app/internal/outbound"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 // Addresses is ServerDnsAddresses::addresses(): the addresses that DNS records
@@ -21,9 +22,9 @@ type Addresses struct {
 	Target string
 }
 
-// Querier is a *sql.DB or *sql.Tx.
+// Querier is a *sqltext.DB or *sqltext.Tx.
 type Querier interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryRowContext(ctx context.Context, query sqltext.SQL, args ...any) *sql.Row
 }
 
 // ServerAddresses reads the addresses of a server. The Coolify host has its

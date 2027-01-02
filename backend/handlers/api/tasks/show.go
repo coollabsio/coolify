@@ -9,6 +9,7 @@ import (
 
 	"app/internal/api"
 	"app/internal/apipage"
+	"app/internal/sqltext"
 )
 
 func ApplicationTasks(c *api.Context)      { show(c, application, taskRows) }
@@ -17,7 +18,11 @@ func ServiceTasks(c *api.Context)          { show(c, service, taskRows) }
 func ServiceExecutions(c *api.Context)     { show(c, service, executionRows) }
 
 // parent is a kind of resource that has tasks.
-type parent struct{ table, condition, missing string }
+type parent struct {
+	table     sqltext.SQL
+	condition sqltext.SQL
+	missing   string
+}
 
 var (
 	application = parent{"applications", "application_id=$2 AND service_id IS NULL", "Application not found."}
@@ -27,9 +32,9 @@ var (
 // request is a request for the tasks of a resource that the caller can read.
 type request struct {
 	*api.Context
-	tx        *sql.Tx
-	id        int64  // The id of the resource.
-	filter    string // The tasks of the resource, with the team as $1 and the id as $2.
+	tx        *sqltext.Tx
+	id        int64       // The id of the resource.
+	filter    sqltext.SQL // The tasks of the resource, with the team as $1 and the id as $2.
 	sensitive bool
 }
 
@@ -95,7 +100,7 @@ func show(c *api.Context, kind parent, query func(*request) (*sql.Rows, *refusal
 }
 
 func taskRows(r *request) (*sql.Rows, *refusal, error) {
-	fields := taskFields
+	fields := sqltext.SQL(taskFields)
 	if r.sensitive {
 		fields += ", command"
 	}
@@ -117,7 +122,7 @@ func executionRows(r *request) (*sql.Rows, *refusal, error) {
 	if invalid != nil {
 		return nil, &refusal{422, invalid}, nil
 	}
-	fields := executionFields
+	fields := sqltext.SQL(executionFields)
 	if r.sensitive {
 		fields += ", message"
 	}

@@ -20,6 +20,7 @@ import (
 	"app/internal/places"
 	"app/internal/remote"
 	"app/internal/sitearchive"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/internal/webshell"
 	"app/models"
@@ -203,8 +204,8 @@ var sourceKinds = map[string]string{"github": "github_app", "gitlab": "gitlab_ap
 
 const ownSources = "(team_id=$1 OR is_system_wide) AND NOT is_public"
 
-func appSources(c *webauth.Context, u *apiwrite.Unit, provider, where string, args ...any) ([]*apiwrite.Record, error) {
-	usable := " AND access_token IS NOT NULL"
+func appSources(c *webauth.Context, u *apiwrite.Unit, provider string, where sqltext.SQL, args ...any) ([]*apiwrite.Record, error) {
+	usable := sqltext.SQL(" AND access_token IS NOT NULL")
 	if provider == "github" {
 		usable = " AND app_id IS NOT NULL"
 	}
@@ -450,7 +451,7 @@ func deployKeyOptions(c *webauth.Context, u *apiwrite.Unit) ([]inertia.Props, er
 	} else if err != nil {
 		return nil, err
 	}
-	where := "team_id=$1"
+	where := sqltext.SQL("team_id=$1")
 	if c.App.Env != "local" {
 		where += " AND id<>0"
 	}

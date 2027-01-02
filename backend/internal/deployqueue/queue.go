@@ -23,6 +23,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -455,7 +456,7 @@ func Advance(u *apiwrite.Unit, app *models.Application, server *int64) error {
 // AdvanceAll starts the queued deployments of all servers that can run now.
 func AdvanceAll(u *apiwrite.Unit) error { return advance(u, "true") }
 
-func advance(u *apiwrite.Unit, where string, args ...any) error {
+func advance(u *apiwrite.Unit, where sqltext.SQL, args ...any) error {
 	ids, err := models.Pluck[models.ApplicationDeploymentQueue, int64](u.Ctx, "id", "created_at,id", "status='queued' AND ("+where+")", args...)
 	if err != nil {
 		return err

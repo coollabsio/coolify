@@ -10,6 +10,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/privatekeys"
+	"app/internal/sqltext"
 	"app/internal/sshkeys"
 	"app/internal/webaction"
 	"app/internal/webauth"
@@ -262,8 +263,9 @@ func usedBy(c *webauth.Context, tx apiwrite.Querier, key int64, search string) (
 	}
 	counts, rows, matches := inertia.Props{}, []inertia.Props{}, 0
 	for _, kind := range []struct {
-		name, from, places string
-		url                func(uuid, project, environment string) string
+		name         string
+		from, places sqltext.SQL
+		url          func(uuid, project, environment string) string
 	}{
 		{"Server", "servers r WHERE r.team_id=$1 AND r.private_key_id=$2 AND r.deleted_at IS NULL", "'',''",
 			func(uuid, _, _ string) string { return c.RouteURL("server.show", "server_uuid", uuid) }},
@@ -291,7 +293,7 @@ func usedBy(c *webauth.Context, tx apiwrite.Querier, key int64, search string) (
 			continue
 		}
 		err := func() error {
-			list, err := tx.QueryContext(c, "SELECT r.name,r.uuid,"+kind.places+" FROM "+kind.from+" AND ($3='' OR LOWER(r.name) LIKE $4 ESCAPE '\\') ORDER BY r.name LIMIT "+strconv.Itoa(missing),
+			list, err := tx.QueryContext(c, "SELECT r.name,r.uuid,"+kind.places+" FROM "+kind.from+" AND ($3='' OR LOWER(r.name) LIKE $4 ESCAPE '\\') ORDER BY r.name LIMIT "+sqltext.Int(missing),
 				c.Team.ID, key, search, pattern)
 			if err != nil {
 				return err

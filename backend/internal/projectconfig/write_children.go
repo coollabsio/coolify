@@ -14,6 +14,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	storagespkg "app/internal/storages"
 	"app/models"
 
@@ -70,7 +71,7 @@ func or(value, standard any) any {
 
 const volumeClass = `App\Models\LocalPersistentVolume`
 
-func owned[T models.Model](w *writer, prefix string, owner *apiwrite.Record) ([]*T, error) {
+func owned[T models.Model](w *writer, prefix sqltext.SQL, owner *apiwrite.Record) ([]*T, error) {
 	return models.List[T](w.Ctx, "id", prefix+"_type=$1 AND "+prefix+"_id=$2", owner.Model.Class, owner.ID())
 }
 
@@ -198,14 +199,14 @@ func (w *writer) files(owner *apiwrite.Record, desired any) error {
 }
 
 func (w *writer) tasks(owner *apiwrite.Record, desired any) error {
-	column := owner.Model.Type + "_id"
+	column := sqltext.Name(owner.Model.Type) + "_id"
 	rows, err := models.List[models.ScheduledTask](w.Ctx, "id", column+"=$1", owner.ID())
 	if err != nil {
 		return err
 	}
 	existing := byName(rows, func(row *models.ScheduledTask) string { return row.Name })
 	for _, e := range entries(desired) {
-		if _, err := upsert(w, existing.take(e.key), apiwrite.M("name", e.key), apiwrite.M(column, owner.ID(), "team_id", w.Link.Team, "command", get(e.value, "command"), "frequency", get(e.value, "frequency"),
+		if _, err := upsert(w, existing.take(e.key), apiwrite.M("name", e.key), apiwrite.M(string(column), owner.ID(), "team_id", w.Link.Team, "command", get(e.value, "command"), "frequency", get(e.value, "frequency"),
 			"container", get(e.value, "container"), "timeout", or(get(e.value, "timeout"), int64(300)), "enabled", or(get(e.value, "enabled"), true),
 			"use_shell", or(get(e.value, "use_shell"), true))); err != nil {
 			return err
@@ -332,7 +333,7 @@ func (w *writer) additionalServers(app, main int64, desired any) error {
 		if len(servers) == 0 {
 			return fmt.Errorf(`Server "%s" not found.`, apiwrite.String(name))
 		}
-		where, args := "server_id=$1", []any{servers[0].ID}
+		where, args := sqltext.SQL("server_id=$1"), []any{servers[0].ID}
 		if named := get(e.value, "destination"); named != nil {
 			where, args = where+" AND network=$2", append(args, apiwrite.String(named))
 		}
@@ -372,7 +373,7 @@ func (w *writer) additionalServers(app, main int64, desired any) error {
 		if slices.Contains(ids[:i], n.id) {
 			continue
 		}
-		statement := "INSERT INTO additional_destinations(application_id, standalone_docker_id, server_id) VALUES($1,$2,$3)"
+		statement := sqltext.SQL("INSERT INTO additional_destinations(application_id, standalone_docker_id, server_id) VALUES($1,$2,$3)")
 		if slices.ContainsFunc(before, func(old network) bool { return old.id == n.id }) {
 			statement = "UPDATE additional_destinations SET server_id=$3 WHERE application_id=$1 AND standalone_docker_id=$2"
 		}

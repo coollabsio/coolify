@@ -8,6 +8,7 @@ import (
 	"app/internal/backupstorage"
 	"app/internal/phptime"
 	"app/internal/remote"
+	"app/internal/sqltext"
 )
 
 func (l limits) none() bool { return l.amount <= 0 && l.days <= 0 && l.gigabytes <= 0 }
@@ -29,7 +30,7 @@ func (b *volumeSchedule) outside(l limits, list []kept) []kept {
 	return out
 }
 
-func (b *volumeSchedule) keptExecutions(ctx context.Context, where string) ([]kept, error) {
+func (b *volumeSchedule) keptExecutions(ctx context.Context, where sqltext.SQL) ([]kept, error) {
 	rows, err := b.DB.QueryContext(ctx, `SELECT x.id, COALESCE(NULLIF(x.filename, '0'), ''), COALESCE(x.size, 0), x.created_at FROM scheduled_volume_backup_executions x
 		WHERE x.scheduled_volume_backup_id = $1 AND x.status = 'success' AND `+where+` ORDER BY x.created_at DESC, x.id DESC`, b.id)
 	if err != nil {

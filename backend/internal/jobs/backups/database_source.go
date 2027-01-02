@@ -17,6 +17,7 @@ import (
 	notices "app/internal/notify"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 )
 
@@ -75,9 +76,9 @@ type place struct {
 	project, environment sql.NullString
 }
 
-func loadPlace(ctx context.Context, db *sql.DB, class, table string, id int64) (*place, error) {
+func loadPlace(ctx context.Context, db *sqltext.DB, class string, table sqltext.SQL, id int64) (*place, error) {
 	p := &place{class: class}
-	own := "NULL::bigint"
+	own := sqltext.SQL("NULL::bigint")
 	if class == "Service" {
 		own = "r.server_id"
 	}
@@ -135,7 +136,7 @@ func (b *databaseSchedule) source(ctx context.Context) (*source, error) {
 	var err error
 	if !service {
 		s.kind = strings.ReplaceAll(kind, "_", "-")
-		if s.parent, err = loadPlace(ctx, b.DB, b.model, table, b.databaseID); err == nil && s.parent != nil {
+		if s.parent, err = loadPlace(ctx, b.DB, b.model, sqltext.Name(table), b.databaseID); err == nil && s.parent != nil {
 			s.server = s.parent.server
 		}
 		return s, err

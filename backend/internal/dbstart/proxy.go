@@ -17,6 +17,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 )
 
@@ -96,11 +97,11 @@ const proxyImage = "nginx:stable-alpine"
 
 // wantsProxy tells if the database is still public with the port and the timeout of p.
 func (d Deps) wantsProxy(ctx context.Context, p *Public) (wanted bool, err error) {
-	where := "id=$1 AND is_public AND public_port=$2 AND public_port_timeout IS NOT DISTINCT FROM $3"
+	where := sqltext.SQL("id=$1 AND is_public AND public_port=$2 AND public_port_timeout IS NOT DISTINCT FROM $3")
 	if p.Model.SoftDeletes {
 		where += " AND deleted_at IS NULL"
 	}
-	err = d.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM "+p.Model.Table+" WHERE "+where+")", p.ID(), p.Raw("public_port"), p.Raw("public_port_timeout")).Scan(&wanted)
+	err = d.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM "+sqltext.Name(p.Model.Table)+" WHERE "+where+")", p.ID(), p.Raw("public_port"), p.Raw("public_port_timeout")).Scan(&wanted)
 	return wanted, err
 }
 

@@ -6,7 +6,6 @@ package apiwrite
 import (
 	"context"
 	"crypto/rand"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +23,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/outbound"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"go.laravel.com/crypt"
 )
 
@@ -34,7 +34,7 @@ type Dispatcher interface {
 
 // Service holds what all write routes share.
 type Service struct {
-	DB      *sql.DB // The read-only pool of the API. Handlers use the transaction.
+	DB      *sqltext.DB // The read-only pool of the API. Handlers use the transaction.
 	Effects *access.Effects
 	Crypt   *crypt.Encrypter
 	Queue   Dispatcher
@@ -336,7 +336,7 @@ func (u *Unit) Savepoint(fn func() error) error {
 		return err
 	}
 	err := fn()
-	end := "RELEASE SAVEPOINT apiwrite"
+	end := sqltext.SQL("RELEASE SAVEPOINT apiwrite")
 	if err != nil {
 		end = "ROLLBACK TO SAVEPOINT apiwrite"
 	}
@@ -352,7 +352,7 @@ func IsUniqueViolation(err error) bool {
 }
 
 // Exists is $query->exists(): c.Exists("tags WHERE team_id=$1 AND name=$2", ...).
-func (u *Unit) Exists(from string, args ...any) (found bool, err error) {
+func (u *Unit) Exists(from sqltext.SQL, args ...any) (found bool, err error) {
 	err = u.Tx.QueryRowContext(u.Ctx, "SELECT EXISTS(SELECT 1 FROM "+from+")", args...).Scan(&found)
 	return found, err
 }

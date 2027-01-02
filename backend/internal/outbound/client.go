@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/tls"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,6 +28,7 @@ import (
 
 	"app/internal/config"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 const (
@@ -41,7 +41,7 @@ const (
 
 // Client is safe for concurrent use.
 type Client struct {
-	DB    *sql.DB
+	DB    *sqltext.DB
 	Cloud bool
 	// LookupHost replaces DNS in tests.
 	LookupHost func(host string) []netip.Addr
@@ -54,7 +54,7 @@ type Client struct {
 // New makes a client. db gives the allowlist and the DNS servers of the instance settings.
 // With APP_ENV=testing and COOLIFY_OUTBOUND_FIXTURE=http://127.0.0.1:<port>, every request goes to that
 // server instead, with the original URL in X-Fixture-Url, and no DNS query is sent.
-func New(db *sql.DB, cloud bool) *Client {
+func New(db *sqltext.DB, cloud bool) *Client {
 	c := &Client{DB: db, Cloud: cloud, Sleep: phpvalue.Sleep}
 	if settings := config.Get(); settings.Testing.OutboundFixture != "" && settings.App.Env == "testing" {
 		if fixture, err := url.Parse(settings.Testing.OutboundFixture); err == nil && fixture.Scheme == "http" && fixture.Hostname() == "127.0.0.1" {

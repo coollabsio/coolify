@@ -20,6 +20,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
 	"app/internal/schema"
+	"app/internal/sqltext"
 )
 
 func main() {
@@ -39,8 +40,9 @@ func run(ctx context.Context) error {
 		return err
 	}
 	pool := db.Pool()
+	handle := sqltext.New(pool)
 	migrator := &schema.Migrator{DB: db, Services: migrations.Services{
-		Write: &apiwrite.Service{DB: pool, Crypt: key, Clock: time.Now, Effects: &access.Effects{Writer: pool}},
+		Write: &apiwrite.Service{DB: handle, Crypt: key, Clock: time.Now, Effects: &access.Effects{Writer: handle}},
 		Log:   func(string, ...any) {},
 	}}
 	if err := migrator.Run(ctx); err != nil {

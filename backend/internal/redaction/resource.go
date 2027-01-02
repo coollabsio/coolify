@@ -21,6 +21,7 @@ import (
 	"app/internal/envvars"
 	"app/internal/remote"
 	"app/internal/secretmanager"
+	"app/internal/sqltext"
 
 	"go.laravel.com/crypt"
 )
@@ -30,11 +31,11 @@ import (
 var ErrRemoteSecrets = errors.New("the resource uses a secret manager")
 
 type Queryer interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-	QueryRowContext(context.Context, string, ...any) *sql.Row
+	QueryContext(context.Context, sqltext.SQL, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, sqltext.SQL, ...any) *sql.Row
 }
 
-var tables = map[string]string{
+var tables = map[string]sqltext.SQL{
 	"Application":          "applications",
 	"Service":              "services",
 	"StandalonePostgresql": "standalone_postgresqls",
@@ -95,7 +96,7 @@ func Load(ctx context.Context, db Queryer, model string, id int64) (*Resource, e
 	if r.crypt, err = cryptreader.New(); err != nil {
 		return nil, err
 	}
-	server := "NULL::bigint"
+	server := sqltext.SQL("NULL::bigint")
 	if name == "Service" {
 		server = "r.server_id"
 	}

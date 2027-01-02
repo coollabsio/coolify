@@ -25,6 +25,7 @@ import (
 	"app/internal/outbound"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/internal/webdownload"
 )
@@ -54,7 +55,7 @@ type backupFile struct {
 	onServer  bool
 	server    int64 // 0 without a server
 	kind      string
-	storages  string // The table of its copies.
+	storages  sqltext.SQL // The table of its copies.
 	execution int64
 	primary   any // The main storage of the schedule.
 	missing   string
@@ -63,11 +64,11 @@ type backupFile struct {
 // ownerOf gives the application, service or standalone database of a resource with storages or backups. A part of a stack
 // belongs to its service or to its Compose application.
 func ownerOf(u *apiwrite.Unit, class string, id any) (ownerClass string, ownerID int64, err error) {
-	table := map[string]string{serviceDatabase: "service_databases", serviceApplication: "service_applications"}[class]
+	table := map[string]sqltext.SQL{serviceDatabase: "service_databases", serviceApplication: "service_applications"}[class]
 	if table == "" {
 		return class, apiwrite.Int(id), nil
 	}
-	column := "NULL::bigint"
+	column := sqltext.SQL("NULL::bigint")
 	if class == serviceDatabase {
 		column = "application_id"
 	}
@@ -185,7 +186,7 @@ func VolumeBackup(c *webauth.Context, u *apiwrite.Unit, id int64) (*backupFile, 
 		return nil, err
 	}
 	denied := refused{http.StatusForbidden, "You need write access on this resource to download its backups."}
-	table := map[string]string{`App\Models\LocalPersistentVolume`: "local_persistent_volumes", `App\Models\LocalFileVolume`: "local_file_volumes"}[kind.String]
+	table := map[string]sqltext.SQL{`App\Models\LocalPersistentVolume`: "local_persistent_volumes", `App\Models\LocalFileVolume`: "local_file_volumes"}[kind.String]
 	if table == "" {
 		return nil, denied
 	}

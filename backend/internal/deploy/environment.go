@@ -15,6 +15,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/secretmanager"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -387,7 +388,7 @@ func (d *deployment) addNixpacksPlan(values *php.Array) {
 }
 
 // userBuildVariables are the build-time variables of the user, without those that a build cannot use.
-func (d *deployment) userBuildVariables(order string) []*models.EnvironmentVariable {
+func (d *deployment) userBuildVariables(order sqltext.SQL) []*models.EnvironmentVariable {
 	return slices.DeleteFunc(d.withoutLegacyKeys(d.deployedVariables(order, notBuildpackControl+onlyBuildtime)), func(variable *models.EnvironmentVariable) bool {
 		return d.generatedByCompose(variable) || d.omitted(variable)
 	})

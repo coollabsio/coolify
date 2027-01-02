@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"app/internal/access"
+	"app/internal/sqltext"
 )
 
 var errAppNotFound = errors.New("application not found")
@@ -23,7 +24,7 @@ func domainHost(raw string) string {
 	return host
 }
 
-func domains(r *http.Request, db *sql.DB, p access.Principal, uuid string) (any, error) {
+func domains(r *http.Request, db *sqltext.DB, p access.Principal, uuid string) (any, error) {
 	ctx := r.Context()
 	var id int64
 	var ip, v4, v6 string

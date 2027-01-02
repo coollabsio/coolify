@@ -9,6 +9,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/remote"
+	"app/internal/sqltext"
 )
 
 var directoryName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
@@ -30,7 +31,7 @@ func init() {
 		if err := DeleteTasks(u, "application_id=$1", app.ID()); err != nil {
 			return err
 		}
-		for _, query := range []string{
+		for _, query := range []sqltext.SQL{
 			"DELETE FROM application_settings WHERE application_id=$1",
 			"DELETE FROM application_deployment_queues WHERE application_id=$1::bigint::text",
 		} {
@@ -39,7 +40,7 @@ func init() {
 			}
 		}
 		for table, relation := range map[string]string{"local_persistent_volumes": "resource", "environment_variables": "resourceable", "secret_manager_links": "resourceable", "taggables": "taggable"} {
-			if _, err := u.Tx.ExecContext(u.Ctx, "DELETE FROM "+table+" WHERE "+relation+"_type=$1 AND "+relation+"_id=$2", app.Model.Class, app.ID()); err != nil {
+			if _, err := u.Tx.ExecContext(u.Ctx, "DELETE FROM "+sqltext.Name(table)+" WHERE "+sqltext.Name(relation)+"_type=$1 AND "+sqltext.Name(relation)+"_id=$2", app.Model.Class, app.ID()); err != nil {
 				return err
 			}
 		}

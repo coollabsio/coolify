@@ -5,7 +5,6 @@ package horizon
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/phpserialize"
+	"app/internal/sqltext"
 )
 
 // payload is what Queue::createPayload() of Laravel writes.
@@ -28,7 +28,7 @@ type payload struct {
 }
 
 // Read returns the job of a payload for the Go worker. An error means that Go cannot run the job.
-func Read(ctx context.Context, db *sql.DB, q *handoff.Queue, raw []byte) (handoff.Envelope, error) {
+func Read(ctx context.Context, db *sqltext.DB, q *handoff.Queue, raw []byte) (handoff.Envelope, error) {
 	var p payload
 	if err := json.Unmarshal(raw, &p); err != nil || p.UUID == "" {
 		return handoff.Envelope{}, errors.New("the payload is not a job of Laravel")
@@ -78,7 +78,7 @@ func Read(ctx context.Context, db *sql.DB, q *handoff.Queue, raw []byte) (handof
 
 type reader struct {
 	ctx context.Context
-	db  *sql.DB
+	db  *sqltext.DB
 }
 
 // command translates the object that the queue stores.

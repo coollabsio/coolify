@@ -23,12 +23,13 @@ import (
 	"app/internal/outbound"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/models"
 )
 
 // Deps are the parts of live.Deps that the load needs.
 type Deps struct {
-	DB     *sql.DB
+	DB     *sqltext.DB
 	Remote *remote.Runner
 	HTTP   *outbound.Client
 	Write  *apiwrite.Service

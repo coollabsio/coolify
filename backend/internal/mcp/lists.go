@@ -2,12 +2,12 @@ package mcp
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 func init() {
@@ -237,9 +237,9 @@ func searchResources(c *call) (*response, error) {
 	}
 	like := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(strings.ToLower(needle)) + "%"
 	// Projects and inventory apply access grants after the query. Servers apply them in SQL.
-	limit := ""
+	limit := sqltext.SQL("")
 	if c.wholeTeam() {
-		limit = " LIMIT " + strconv.Itoa(size)
+		limit = " LIMIT " + sqltext.Int(size)
 	}
 	results := []any{}
 	add := func(rows []any) { results = append(results, rows[:min(size, len(rows))]...) }
@@ -259,7 +259,7 @@ func searchResources(c *call) (*response, error) {
 		}
 		add(rows)
 	}
-	matching := func(models []string, more, order string, item func(row) fields) error {
+	matching := func(models []string, more, order sqltext.SQL, item func(row) fields) error {
 		rows, err := c.inventory(models, "lower(r.name) LIKE $3 ESCAPE '!' OR r.uuid=$4"+more, order+limit, like, needle)
 		if err == nil {
 			add(mapRows(rows, item))

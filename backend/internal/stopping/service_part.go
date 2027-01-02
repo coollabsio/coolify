@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"app/internal/remote"
+	"app/internal/sqltext"
 )
 
 // ServicePart is a ServiceApplication or a ServiceDatabase.
@@ -21,7 +22,7 @@ type ServicePart struct {
 var ErrNoPart = errors.New("the part of the service no longer exists")
 
 // LoadServicePart reads a part by the class name of a job argument. It also finds a part in the trash.
-func LoadServicePart(ctx context.Context, db *sql.DB, model string, id int64) (*ServicePart, error) {
+func LoadServicePart(ctx context.Context, db *sqltext.DB, model string, id int64) (*ServicePart, error) {
 	p := &ServicePart{ID: id}
 	switch model {
 	case "ServiceApplication":
@@ -31,7 +32,7 @@ func LoadServicePart(ctx context.Context, db *sql.DB, model string, id int64) (*
 	default:
 		return nil, fmt.Errorf("%q is not a part of a service", model)
 	}
-	err := db.QueryRowContext(ctx, "SELECT p.name, s.id FROM "+p.Table+" p LEFT JOIN services s ON s.id=p.service_id AND s.deleted_at IS NULL WHERE p.id=$1", id).Scan(&p.Name, &p.ServiceID)
+	err := db.QueryRowContext(ctx, "SELECT p.name, s.id FROM "+sqltext.Name(p.Table)+" p LEFT JOIN services s ON s.id=p.service_id AND s.deleted_at IS NULL WHERE p.id=$1", id).Scan(&p.Name, &p.ServiceID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNoPart
 	}
@@ -59,11 +60,11 @@ func (d Deps) ServicePart(ctx context.Context, service *Resource, p *ServicePart
 	if _, err := d.Remote.Run(ctx, service.Server.Server.Server, []string{command + container}, remote.Opts{IgnoreErrors: removeContainer}); err != nil {
 		return err
 	}
-	if err := d.markExited(ctx, p.Table, "id=$2", p.ID); err != nil {
+	if err := d.markExited(ctx, sqltext.Name(p.Table), "id=$2", p.ID); err != nil {
 		return err
 	}
 	if resetRestartCount && p.Table == "service_applications" {
-		if err := d.resetRestarts(ctx, p.Table, "id=$2", true, p.ID); err != nil {
+		if err := d.resetRestarts(ctx, sqltext.Name(p.Table), "id=$2", true, p.ID); err != nil {
 			return err
 		}
 	}

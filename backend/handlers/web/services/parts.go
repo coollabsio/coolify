@@ -23,6 +23,7 @@ import (
 	"app/internal/redaction"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 	"app/internal/webauth"
 	"app/internal/webshell"
@@ -654,7 +655,7 @@ func ConvertPart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, e
 	if err := authorizePart(p, "update"); err != nil {
 		return nil, err
 	}
-	target, table, message := "service_database", "service_databases", "A database with this name already exists."
+	target, table, message := "service_database", sqltext.SQL("service_databases"), "A database with this name already exists."
 	if isDatabase(part) {
 		target, table, message = "service_application", "service_applications", "An application with this name already exists."
 	}

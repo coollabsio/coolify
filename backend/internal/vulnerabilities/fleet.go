@@ -2,7 +2,6 @@ package vulnerabilities
 
 import (
 	"cmp"
-	"database/sql"
 	"net/http"
 	"slices"
 	"strconv"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 // MaxDecodedScans is how many scans one search reads.
@@ -58,7 +58,7 @@ type FleetAction struct {
 }
 
 // LoadFleet reads the resources of the team that visible allows. Close the result.
-func LoadFleet(r *http.Request, db *sql.DB, team int64, visible func(project, environment, uuid string) bool) (*Fleet, error) {
+func LoadFleet(r *http.Request, db *sqltext.DB, team int64, visible func(project, environment, uuid string) bool) (*Fleet, error) {
 	l, err := begin(r, db, team)
 	if err != nil {
 		return nil, err

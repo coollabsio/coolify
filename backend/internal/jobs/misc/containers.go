@@ -15,6 +15,7 @@ import (
 	"app/internal/live"
 	"app/internal/notify"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 	"app/models"
 )
@@ -139,8 +140,8 @@ var transferContainer = regexp.MustCompile(`^(?:backup-of|volume-backup|volume-u
 // cleanupOrphanedPreviewContainersJob removes the containers of previews that Coolify does not know anymore, for example
 // after a webhook got lost.
 func cleanupOrphanedPreviewContainersJob(ctx context.Context, d *live.Deps, _ json.RawMessage) error {
-	query := `SELECT s.id FROM servers s WHERE s.deleted_at IS NULL AND coalesce(s.ip, '')<>''
- AND EXISTS(SELECT 1 FROM server_settings t WHERE t.server_id=s.id AND t.is_usable AND t.is_reachable)`
+	query := sqltext.SQL(`SELECT s.id FROM servers s WHERE s.deleted_at IS NULL AND coalesce(s.ip, '')<>''
+ AND EXISTS(SELECT 1 FROM server_settings t WHERE t.server_id=s.id AND t.is_usable AND t.is_reachable)`)
 	if d.Instance.Cloud {
 		query += ` AND EXISTS(SELECT 1 FROM subscriptions b WHERE b.team_id=s.team_id AND b.stripe_invoice_paid)`
 	}

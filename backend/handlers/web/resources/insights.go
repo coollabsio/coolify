@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/inertia"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -16,7 +17,7 @@ var (
 )
 
 // hostFlag reads a switch of a server and its uuid.
-func (p *Page) hostFlag(id int64, column string) (enabled bool, uuid string, err error) {
+func (p *Page) hostFlag(id int64, column sqltext.SQL) (enabled bool, uuid string, err error) {
 	if column != "is_metrics_enabled" && column != "is_traffic_analytics_enabled" {
 		return false, "", errors.New("unknown server setting")
 	}

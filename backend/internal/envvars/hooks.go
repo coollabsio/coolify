@@ -12,6 +12,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/config"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -294,14 +295,14 @@ func forgetLocked(u *apiwrite.Unit, rec *apiwrite.Record) error {
 	return nil
 }
 
-func forgetApplications(u *apiwrite.Unit, where string, args ...any) error {
+func forgetApplications(u *apiwrite.Unit, where sqltext.SQL, args ...any) error {
 	_, err := u.Tx.ExecContext(u.Ctx, "UPDATE applications SET docker_compose=NULL,updated_at=$1 WHERE ("+where+") AND docker_compose IS NOT NULL AND deleted_at IS NULL",
 		append([]any{u.Now().Format("2006-01-02 15:04:05")}, args...)...)
 	return err
 }
 
 // ForgetGeneratedCompose is Service::forgetGeneratedCompose() for the services that match.
-func ForgetGeneratedCompose(u *apiwrite.Unit, where string, args ...any) error {
+func ForgetGeneratedCompose(u *apiwrite.Unit, where sqltext.SQL, args ...any) error {
 	services, err := u.List("service", "id", "("+where+") AND docker_compose IS NOT NULL", args...)
 	if err != nil {
 		return err
@@ -350,7 +351,7 @@ func forgetScope(u *apiwrite.Unit, rec *apiwrite.Record) error {
 	return nil
 }
 
-func forgetIn(u *apiwrite.Unit, where string, id any) error {
+func forgetIn(u *apiwrite.Unit, where sqltext.SQL, id any) error {
 	if err := forgetApplications(u, where+"$2)", id); err != nil {
 		return err
 	}

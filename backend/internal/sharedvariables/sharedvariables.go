@@ -9,6 +9,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/places"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/models"
 )
@@ -105,7 +106,7 @@ func (o *Owner) Canvas(c *webauth.Context) string {
 }
 
 func (o *Owner) Variables(u *apiwrite.Unit) ([]*models.SharedEnvironmentVariable, error) {
-	return models.List[models.SharedEnvironmentVariable](u.Ctx, "ctid", "type=$1 AND "+o.Scope+"_id=$2", o.Scope, o.ID)
+	return models.List[models.SharedEnvironmentVariable](u.Ctx, "ctid", "type=$1 AND "+sqltext.Name(o.Scope)+"_id=$2", o.Scope, o.ID)
 }
 
 // Breadcrumbs are the switchers of a project or an environment, or nil.

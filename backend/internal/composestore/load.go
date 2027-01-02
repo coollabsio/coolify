@@ -6,6 +6,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/envvars"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -150,7 +151,7 @@ func (s *store) resource() (*compose.Resource, error) {
 	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT p.name,e.name FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", s.owner.Environment).Scan(&r.Project, &r.Environment); err != nil {
 		return nil, err
 	}
-	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT network FROM "+apiwrite.Destination(rec.Text("destination_type")).Table+" WHERE id=$1", rec.Raw("destination_id")).Scan(&r.Network); err != nil {
+	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT network FROM "+sqltext.Name(apiwrite.Destination(rec.Text("destination_type")).Table)+" WHERE id=$1", rec.Raw("destination_id")).Scan(&r.Network); err != nil {
 		return nil, err
 	}
 	if s.owner.Server == nil {
@@ -183,7 +184,7 @@ func (s *store) resource() (*compose.Resource, error) {
 		kind string
 		id   int64
 	}{{"team", s.owner.Team}, {"project", s.owner.Project}, {"environment", s.owner.Environment}, {"server", *s.owner.Server}} {
-		shared, err := models.ListOwned[models.SharedEnvironmentVariable](u.Ctx, s.owner.Team, "id", "type=$2 AND "+scope.kind+"_id=$3", scope.kind, scope.id)
+		shared, err := models.ListOwned[models.SharedEnvironmentVariable](u.Ctx, s.owner.Team, "id", "type=$2 AND "+sqltext.Name(scope.kind)+"_id=$3", scope.kind, scope.id)
 		if err != nil {
 			return nil, err
 		}

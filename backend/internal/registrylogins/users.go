@@ -1,13 +1,13 @@
 package registrylogins
 
 import (
-	"fmt"
 	"regexp"
 	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/servers"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -32,26 +32,25 @@ func newUser(by *By, image, label, name, path, project, environment, uuid string
 
 // users is DockerRegistryLogins::usersOf() without the builds.
 func users(u *apiwrite.Unit, by *By, server int64) ([]User, error) {
-	var parts []string
-	add := func(label, path, image, item, from, where string) {
-		parts = append(parts, fmt.Sprintf(`SELECT %d AS position,'%s','%s',r.id AS id,%s,r.name,r.uuid,COALESCE(p.uuid,''),COALESCE(e.uuid,''),%s FROM %s
- LEFT JOIN environments e ON e.id=r.environment_id LEFT JOIN projects p ON p.id=e.project_id WHERE r.deleted_at IS NULL AND %s`,
-			len(parts), label, path, image, item, from, where))
+	var parts []sqltext.SQL
+	add := func(label, path, image, item, from, where sqltext.SQL) {
+		parts = append(parts, "SELECT "+sqltext.Int(len(parts))+" AS position,'"+label+"','"+path+"',r.id AS id,"+image+",r.name,r.uuid,COALESCE(p.uuid,''),COALESCE(e.uuid,''),"+item+" FROM "+from+`
+ LEFT JOIN environments e ON e.id=r.environment_id LEFT JOIN projects p ON p.id=e.project_id WHERE r.deleted_at IS NULL AND `+where)
 	}
 	const none = "0 AS part,0 AS item"
 	add("Application", "application", "r.docker_registry_image_name", none, "applications r", apiwrite.OnServer)
 	add("Application", "application", "r.docker_registry_image_name", none, "applications r", "r.id IN (SELECT application_id FROM additional_destinations WHERE server_id=$1)")
 	for _, kind := range apiwrite.Databases {
-		where := apiwrite.OnServer
+		where := sqltext.SQL(apiwrite.OnServer)
 		if kind == "standalone_postgresql" {
 			where += " AND r.id<>0" // The database of the instance.
 		}
-		add("Database", "database", "r.image", none, apiwrite.ModelOf(kind).Table+" r", where)
+		add("Database", "database", "r.image", none, sqltext.Name(apiwrite.ModelOf(kind).Table)+" r", where)
 	}
 	add("Service", "service", "i.image", "i.part,i.id", `services r JOIN (SELECT 0 AS part,id,service_id,image FROM service_applications WHERE deleted_at IS NULL
  UNION ALL SELECT 1,id,service_id,image FROM service_databases WHERE deleted_at IS NULL) i ON i.service_id=r.id`, "r.server_id=$1")
 
-	rows, err := u.Tx.QueryContext(u.Ctx, strings.Join(parts, " UNION ALL ")+" ORDER BY position,id,part,item", server)
+	rows, err := u.Tx.QueryContext(u.Ctx, sqltext.Join(parts, " UNION ALL ")+" ORDER BY position,id,part,item", server)
 	if err != nil {
 		return nil, err
 	}

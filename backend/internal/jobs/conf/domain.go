@@ -10,6 +10,7 @@ import (
 	"app/internal/dns"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/sqltext"
 )
 
 func init() {
@@ -38,7 +39,7 @@ func checkDomain(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
 		if kind := checkedModels[args.Resource.Model]; kind != "" {
 			var err error
 			// SerializesModels also restores a deleted model.
-			if found, err = u.Exists(apiwrite.ModelOf(kind).Table+" WHERE id=$1", args.Resource.ID); err != nil {
+			if found, err = u.Exists(sqltext.Name(apiwrite.ModelOf(kind).Table)+" WHERE id=$1", args.Resource.ID); err != nil {
 				return err
 			}
 		}

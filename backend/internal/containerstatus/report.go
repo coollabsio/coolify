@@ -3,7 +3,6 @@ package containerstatus
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/sentinelreport"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 )
 
 // Report is the list of containers that Sentinel sent.
@@ -342,7 +342,7 @@ func (s *serverResources) parts() (applications, databases []*Resource) {
 // missing marks the resources without a container as exited.
 func (s *serverResources) missing(ctx context.Context, env *serverstate.Env, own []*Resource, found map[*Resource]bool) error {
 	now := env.Now().UTC().Format(time.DateTime)
-	bulk := func(list []*Resource, set, where string) error {
+	bulk := func(list []*Resource, set, where sqltext.SQL) error {
 		var ids []int64
 		for _, r := range list {
 			if !found[r] {
@@ -352,7 +352,7 @@ func (s *serverResources) missing(ctx context.Context, env *serverstate.Env, own
 		if len(ids) == 0 {
 			return nil
 		}
-		_, err := env.DB.ExecContext(ctx, fmt.Sprintf("UPDATE %s SET %s, updated_at = $2 WHERE id = ANY($1) AND deleted_at IS NULL %s", list[0].Table, set, where), ids, now)
+		_, err := env.DB.ExecContext(ctx, "UPDATE "+sqltext.Name(list[0].Table)+" SET "+set+", updated_at = $2 WHERE id = ANY($1) AND deleted_at IS NULL "+where, ids, now)
 		return err
 	}
 	var present []int64

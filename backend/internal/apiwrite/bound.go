@@ -4,6 +4,8 @@ import (
 	"errors"
 	"slices"
 	"sync"
+
+	"app/internal/sqltext"
 )
 
 var errRowChanged = errors.New("the row changed during the request")
@@ -34,7 +36,7 @@ var tableColumns sync.Map // table name to []string
 func (u *Unit) inColumnOrder(table string, raw *Map) (*Map, error) {
 	columns, known := tableColumns.Load(table)
 	if !known {
-		rows, err := u.Tx.QueryContext(u.Ctx, "SELECT * FROM "+quote(table)+" LIMIT 0")
+		rows, err := u.Tx.QueryContext(u.Ctx, "SELECT * FROM "+sqltext.Ident(table)+" LIMIT 0")
 		if err != nil {
 			return nil, err
 		}

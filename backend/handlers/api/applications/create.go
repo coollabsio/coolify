@@ -12,6 +12,7 @@ import (
 	"app/internal/deployqueue"
 	"app/internal/dns"
 	"app/internal/handoff"
+	"app/internal/sqltext"
 	"app/internal/tags"
 	"app/models"
 )
@@ -213,8 +214,8 @@ func findEnvironment(c *apiwrite.Call, in apiwrite.Input) (*apiwrite.Resource, e
 	if err != nil {
 		return nil, err
 	}
-	for _, by := range []string{"name", "uuid"} {
-		value := in.Get("environment_" + by)
+	for _, by := range []sqltext.SQL{"name", "uuid"} {
+		value := in.Get(string("environment_" + by))
 		if value == nil {
 			continue
 		}

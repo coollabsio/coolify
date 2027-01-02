@@ -8,6 +8,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/places"
+	"app/internal/sqltext"
 	"app/internal/teamresources"
 	"app/internal/webauth"
 	"app/models"
@@ -228,7 +229,7 @@ func canvasEnvironment(c *apiwrite.Call) (*apiwrite.Resource, error) {
 		return nil, err
 	}
 	name := c.Param("environment_name_or_uuid")
-	for _, column := range []string{"uuid", "name"} {
+	for _, column := range []sqltext.SQL{"uuid", "name"} {
 		found, err := models.List[models.Environment](c.Ctx, "id", "project_id=$1 AND "+column+"=$2", project.ID(), name)
 		if err != nil {
 			return nil, err
@@ -264,7 +265,7 @@ type linkEnd struct {
 func members(c *apiwrite.Call, environment *apiwrite.Resource) (map[string]linkEnd, error) {
 	out := map[string]linkEnd{}
 	for _, table := range teamresources.Tables {
-		rows, err := c.Tx.QueryContext(c.Ctx, `SELECT id,uuid FROM `+table+` WHERE environment_id=$1 AND deleted_at IS NULL ORDER BY id`, environment.ID())
+		rows, err := c.Tx.QueryContext(c.Ctx, `SELECT id,uuid FROM `+sqltext.Name(table)+` WHERE environment_id=$1 AND deleted_at IS NULL ORDER BY id`, environment.ID())
 		if err != nil {
 			return nil, err
 		}

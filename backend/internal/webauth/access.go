@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"app/internal/scopes"
+	"app/internal/sqltext"
 )
 
 // Access levels of a member grant and the levels that each one includes.
@@ -47,7 +48,7 @@ func (c *Context) MenuAccess() (*Access, error) {
 	return resolveAccess(c, c.App.DB, c.User.Membership(c.Team.ID))
 }
 
-func resolveAccess(ctx context.Context, db *sql.DB, team *Team) (*Access, error) {
+func resolveAccess(ctx context.Context, db *sqltext.DB, team *Team) (*Access, error) {
 	a := &Access{}
 	if team == nil {
 		return a, nil
@@ -144,7 +145,7 @@ func (a *Access) Scope() (projects, environments, resources []string) {
 
 // ReadsAny tells whether the user can read the shared variables of any project, and of any environment. A grant on an
 // environment opens its project only for navigation.
-func (a *Access) ReadsAny(ctx context.Context, db *sql.DB) (project, environment bool, err error) {
+func (a *Access) ReadsAny(ctx context.Context, db *sqltext.DB) (project, environment bool, err error) {
 	projects := []string{}
 	for _, g := range a.grants {
 		if g.Resource != "" || !slices.Contains(g.levels, "read") {

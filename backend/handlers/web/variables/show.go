@@ -15,6 +15,7 @@ import (
 	"app/internal/compose"
 	"app/internal/envvars"
 	"app/internal/inertia"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -258,7 +259,7 @@ func envAutocomplete(p *resources.Page) (inertia.Props, error) {
 		if !visible {
 			return out, nil
 		}
-		list, err := models.List[models.SharedEnvironmentVariable](p.Unit.Ctx, "id", kind+"_id=$1 AND type=$2", id, kind)
+		list, err := models.List[models.SharedEnvironmentVariable](p.Unit.Ctx, "id", sqltext.Name(kind)+"_id=$1 AND type=$2", id, kind)
 		for _, variable := range list {
 			out = append(out, variable.Key)
 		}

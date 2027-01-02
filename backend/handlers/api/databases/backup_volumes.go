@@ -2,10 +2,10 @@ package databases
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 
 	"app/internal/remote"
+	"app/internal/sqltext"
 )
 
 // Storage can belong directly to a resource, or to one component of the
@@ -42,7 +42,7 @@ const volumeSchedule = `
      b.retention_max_storage_s3::float8,b.timeout,COALESCE(b.missing_backup_notification_days,0) AS missing_backup_notification_days
  ) details`
 
-func volumeExecutions(ctx context.Context, db *sql.Tx, id int64, storage string, page pagination, sensitive bool) (any, error) {
+func volumeExecutions(ctx context.Context, db *sqltext.Tx, id int64, storage string, page pagination, sensitive bool) (any, error) {
 	var uuid string
 	var total int
 	var records []byte

@@ -16,11 +16,12 @@ import (
 
 	"app/internal/config"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 // Querier is a database or a transaction.
 type Querier interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryRowContext(ctx context.Context, query sqltext.SQL, args ...any) *sql.Row
 }
 
 var volumeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)

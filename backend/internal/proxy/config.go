@@ -12,6 +12,7 @@ import (
 	"app/internal/config"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -212,7 +213,7 @@ func (p *Proxy) record(configuration, hash, source, previous string) error {
 }
 
 func (p *Proxy) destinationNetworks() ([]string, error) {
-	table := "standalone_dockers"
+	table := sqltext.SQL("standalone_dockers")
 	if p.State.IsSwarm() {
 		table = "swarm_dockers"
 	}
@@ -220,7 +221,7 @@ func (p *Proxy) destinationNetworks() ([]string, error) {
 }
 
 // strings reads one text column of a query about the server.
-func (p *Proxy) strings(query string) (list []string, err error) {
+func (p *Proxy) strings(query sqltext.SQL) (list []string, err error) {
 	rows, err := p.U.Tx.QueryContext(p.U.Ctx, query, p.State.ID)
 	if err != nil {
 		return nil, err

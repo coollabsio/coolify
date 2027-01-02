@@ -4,11 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"strings"
 	"time"
 
 	"app/internal/handoff"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -52,18 +51,18 @@ func (e *Env) Throttled(ctx context.Context, server int64, notification string) 
 }
 
 // channelEnabled holds isEnabled() of each notification settings model.
-var channelEnabled = map[string]string{
+var channelEnabled = map[string]sqltext.SQL{
 	"email": "COALESCE(resend_enabled OR smtp_enabled OR use_instance_email_settings, false)", "discord": "discord_enabled", "telegram": "telegram_enabled",
 	"slack": "slack_enabled", "pushover": "pushover_enabled", "webhook": "webhook_enabled", "ntfy": "ntfy_enabled", "gotify": "gotify_enabled",
 }
 
 // HasChannel tells whether getEnabledChannels() of the team gives a channel for an event such as server_unreachable.
 func (e *Env) HasChannel(ctx context.Context, team int64, event string) (found bool, err error) {
-	var parts []string
+	var parts []sqltext.SQL
 	for channel, enabled := range channelEnabled {
-		parts = append(parts, fmt.Sprintf(`EXISTS (SELECT 1 FROM %s_notification_settings WHERE team_id = $1 AND %s AND %s_%[1]s_notifications)`, channel, enabled, event))
+		parts = append(parts, `EXISTS (SELECT 1 FROM `+sqltext.Name(channel)+`_notification_settings WHERE team_id = $1 AND `+enabled+` AND `+sqltext.Name(event)+`_`+sqltext.Name(channel)+`_notifications)`)
 	}
-	err = e.DB.QueryRowContext(ctx, "SELECT "+strings.Join(parts, " OR "), team).Scan(&found)
+	err = e.DB.QueryRowContext(ctx, "SELECT "+sqltext.Join(parts, " OR "), team).Scan(&found)
 	return found, err
 }
 

@@ -16,6 +16,7 @@ import (
 	"app/internal/live"
 	"app/internal/phptime"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -30,7 +31,7 @@ const (
 )
 
 // The models that a NotificationThrottle can belong to.
-var throttled = map[string]string{
+var throttled = map[string]sqltext.SQL{
 	`App\Models\Server`: "servers", `App\Models\Team`: "teams", `App\Models\ScheduledTask`: "scheduled_tasks",
 	`App\Models\ScheduledDatabaseBackup`: "scheduled_database_backups", `App\Models\ScheduledVolumeBackup`: "scheduled_volume_backups",
 }
@@ -172,7 +173,7 @@ func deleteOrphanedThrottles(ctx context.Context, d *live.Deps) error {
 			return err
 		}
 		for _, class := range types {
-			orphans := `DELETE FROM notification_throttles t WHERE notifiable_type = $1`
+			orphans := sqltext.SQL(`DELETE FROM notification_throttles t WHERE notifiable_type = $1`)
 			if table := throttled[class]; table != "" {
 				orphans += ` AND NOT EXISTS (SELECT 1 FROM ` + table + ` x WHERE x.id = t.notifiable_id)`
 			}

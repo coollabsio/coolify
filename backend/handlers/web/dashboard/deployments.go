@@ -11,6 +11,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/internal/webshell"
 )
@@ -68,7 +69,7 @@ func Deployments(c *webauth.Context) (*webauth.Response, error) {
 	search, project, server, source, status := filter("search"), filter("project"), filter("server"), filter("source"), filter("status")
 	perPage := max(10, min(100, apiwrite.Int(c.Input.String("perPage"))))
 
-	choices := func(all, query string) (any, error) {
+	choices := func(all string, query sqltext.SQL) (any, error) {
 		var options []inertia.Props
 		err := webshell.Rows(c, query, func(rows *sql.Rows) error {
 			var value, label string
@@ -109,10 +110,10 @@ func Deployments(c *webauth.Context) (*webauth.Response, error) {
 		statuses = append(statuses, option(value, apiwrite.Headline(value)))
 	}
 
-	where, args := teamDeployments, []any{c.Team.ID}
-	add := func(condition string, value any) {
+	where, args := sqltext.SQL(teamDeployments), []any{c.Team.ID}
+	add := func(condition sqltext.SQL, value any) {
 		args = append(args, value)
-		where += " AND " + strings.ReplaceAll(condition, "$?", "$"+strconv.Itoa(len(args)))
+		where += " AND " + sqltext.Replace(condition, "$?", sqltext.Param(len(args)))
 	}
 	if text := phpvalue.Trim(search); text != "" {
 		add(`(q.application_name ILIKE $? OR q.server_name ILIKE $? OR q.commit ILIKE $? OR q.commit_message ILIKE $?)`, "%"+text+"%")
@@ -141,7 +142,7 @@ func Deployments(c *webauth.Context) (*webauth.Response, error) {
 	err = webshell.Rows(c, `SELECT q.deployment_uuid,q.deployment_url,q.application_name,q.pull_request_id,q.server_name,q.status,q.scan_gate_result,q.created_at,
  COALESCE(p.name,''),COALESCE(e.name,'') FROM application_deployment_queues q
  LEFT JOIN applications a ON a.id::text=q.application_id AND a.deleted_at IS NULL LEFT JOIN environments e ON e.id=a.environment_id LEFT JOIN projects p ON p.id=e.project_id
- WHERE `+where+` ORDER BY q.id DESC LIMIT `+strconv.FormatInt(perPage, 10)+` OFFSET `+strconv.FormatInt((page-1)*perPage, 10), func(rows *sql.Rows) error {
+ WHERE `+where+` ORDER BY q.id DESC LIMIT `+sqltext.Int(perPage)+` OFFSET `+sqltext.Int((page-1)*perPage), func(rows *sql.Rows) error {
 		var uuid, status, projectName, environment string
 		var link, application, host *string
 		var request int64

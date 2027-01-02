@@ -4,7 +4,6 @@ package stopping
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +15,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -29,7 +29,7 @@ type Server struct {
 }
 
 // LoadServer reads a server. It returns nil when the server is gone, or in the trash unless trashed is set.
-func LoadServer(ctx context.Context, db *sql.DB, id int64, trashed bool) (*Server, error) {
+func LoadServer(ctx context.Context, db *sqltext.DB, id int64, trashed bool) (*Server, error) {
 	s := &Server{}
 	var err error
 	if s.Server, err = serverstate.Load(ctx, db, id); err == nil {
@@ -131,9 +131,9 @@ func (d Deps) now() string { return d.Now().UTC().Format(time.DateTime) }
 
 // markExited is update(['status' => 'exited']) with the saving hook of the models. The status setter of a standalone
 // database adds the health.
-func (d Deps) markExited(ctx context.Context, table, where string, args ...any) error {
-	status := "exited"
-	if strings.HasPrefix(table, "standalone_") {
+func (d Deps) markExited(ctx context.Context, table, where sqltext.SQL, args ...any) error {
+	status := sqltext.SQL("exited")
+	if strings.HasPrefix(string(table), "standalone_") {
 		status = "exited:unhealthy"
 	}
 	_, err := d.DB.ExecContext(ctx, `UPDATE `+table+` SET status='`+status+`', last_online_at=$1::timestamp, updated_at=$1::timestamp WHERE status IS DISTINCT FROM '`+status+`' AND `+where, append([]any{d.now()}, args...)...)
@@ -141,8 +141,8 @@ func (d Deps) markExited(ctx context.Context, table, where string, args ...any) 
 }
 
 // resetRestarts clears the restart tracking. withLimit also clears restart_limit_reached, which databases do not have here.
-func (d Deps) resetRestarts(ctx context.Context, table, where string, withLimit bool, args ...any) error {
-	set, dirty := "", ""
+func (d Deps) resetRestarts(ctx context.Context, table, where sqltext.SQL, withLimit bool, args ...any) error {
+	set, dirty := sqltext.SQL(""), sqltext.SQL("")
 	if withLimit {
 		set, dirty = ", restart_limit_reached=false", " OR restart_limit_reached IS DISTINCT FROM false"
 	}
@@ -193,11 +193,11 @@ func (d Deps) stopDatabase(ctx context.Context, r *Resource, o DatabaseOptions) 
 	if err := d.run(ctx, r.Server, stop); err != nil {
 		return err
 	}
-	if err := d.markExited(ctx, r.Table, "id=$2", r.ID); err != nil {
+	if err := d.markExited(ctx, sqltext.Name(r.Table), "id=$2", r.ID); err != nil {
 		return err
 	}
 	if !o.KeepRestartCount {
-		if err := d.resetRestarts(ctx, r.Table, "id=$2", false, r.ID); err != nil {
+		if err := d.resetRestarts(ctx, sqltext.Name(r.Table), "id=$2", false, r.ID); err != nil {
 			return err
 		}
 	}
@@ -268,7 +268,10 @@ func (d Deps) cancelStarts(ctx context.Context, uuid string) error {
 
 func (d Deps) stopService(ctx context.Context, r *Resource, networks, dockerCleanup bool) error {
 	var containers []string
-	for _, part := range []struct{ class, table string }{{`App\Models\ServiceApplication`, "service_applications"}, {`App\Models\ServiceDatabase`, "service_databases"}} {
+	for _, part := range []struct {
+		class string
+		table sqltext.SQL
+	}{{`App\Models\ServiceApplication`, "service_applications"}, {`App\Models\ServiceDatabase`, "service_databases"}} {
 		parts, err := d.parts(ctx, part.table, r.ID)
 		if err != nil {
 			return err
@@ -290,7 +293,7 @@ func (d Deps) stopService(ctx context.Context, r *Resource, networks, dockerClea
 			return err
 		}
 	}
-	for _, table := range []string{"service_applications", "service_databases"} {
+	for _, table := range []sqltext.SQL{"service_applications", "service_databases"} {
 		if err := d.markExited(ctx, table, "service_id=$2 AND deleted_at IS NULL", r.ID); err != nil {
 			return err
 		}
@@ -320,7 +323,7 @@ type part struct {
 }
 
 // parts reads in the order of the primary key. PHP has no order here, so it gets the storage order.
-func (d Deps) parts(ctx context.Context, table string, service int64) ([]part, error) {
+func (d Deps) parts(ctx context.Context, table sqltext.SQL, service int64) ([]part, error) {
 	rows, err := d.DB.QueryContext(ctx, "SELECT id, name FROM "+table+" WHERE service_id=$1 AND deleted_at IS NULL ORDER BY id", service)
 	if err != nil {
 		return nil, err

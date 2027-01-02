@@ -11,6 +11,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 // pageStates are the fix states of the findings list.
@@ -106,7 +107,7 @@ func LoadResourcePage(u *apiwrite.Unit, team int64, kind, uuid string) (*Resourc
 
 const moved = `COALESCE(s.server_metadata::jsonb #>> '{transfer,status}','')='transferred'`
 
-func (p *ResourcePage) server(where string, arg any) (*PageServer, error) {
+func (p *ResourcePage) server(where sqltext.SQL, arg any) (*PageServer, error) {
 	rows, err := p.l.tx.QueryContext(p.l.ctx, "SELECT s.team_id,s.uuid,s.name,"+moved+" FROM servers s WHERE s.deleted_at IS NULL AND "+where, arg)
 	if err != nil {
 		return nil, err

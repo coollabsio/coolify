@@ -4,7 +4,6 @@ package mcp
 
 import (
 	"context"
-	"database/sql"
 	"math"
 	"net/http"
 	"runtime/debug"
@@ -14,13 +13,14 @@ import (
 	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/models"
 )
 
 // Server holds what the tools need.
 type Server struct {
 	API     http.Handler // The routes of /api/v1.
-	DB      *sql.DB      // The read-only pool.
+	DB      *sqltext.DB  // The read-only pool.
 	Write   *apiwrite.Service
 	Version string // Of Coolify.
 	Root    string // The directory with the service templates.

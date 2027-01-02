@@ -2,7 +2,6 @@ package serverops
 
 import (
 	"database/sql"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/schedule"
+	"app/internal/sqltext"
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webshell"
@@ -114,7 +114,7 @@ func cleanupStatus(c *webauth.Context, s *servers.Server) (inertia.Props, error)
 func cleanupExecutions(c *webauth.Context, s *servers.Server) ([]inertia.Props, error) {
 	out := []inertia.Props{}
 	labels := map[string]string{"success": "Success", "running": "In progress", "failed": "Failed"}
-	err := webshell.Rows(c, cleanupRowsQuery+fmt.Sprintf(" LIMIT %d", shownExecutions), func(rows *sql.Rows) error {
+	err := webshell.Rows(c, cleanupRowsQuery+" LIMIT "+sqltext.Int(shownExecutions), func(rows *sql.Rows) error {
 		var id int64
 		var uuid, status string
 		var created, finished sql.NullTime

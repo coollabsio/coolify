@@ -70,7 +70,6 @@ var modelSinks = map[string]string{
 	"app/models.ExistsOwned": "SELECT 1 FROM {table} WHERE ({team} AND ({2})){live} LIMIT 1",
 
 	"app/models.DeleteWhereOwned": "DELETE FROM {table} WHERE {team} AND ({2})",
-	"app/models.CountOwned":       "SELECT count(*) FROM {table} WHERE ({team} AND ({2})){live} LIMIT 1",
 	"app/models.ValueOwned":       "SELECT {2} FROM {table} WHERE ({team} AND ({3})){live} LIMIT 1",
 	"app/models.PluckOwned":       "SELECT {2} FROM {table} WHERE ({team} AND ({4})){live}{order 3}",
 
@@ -92,6 +91,7 @@ type param struct {
 
 type source struct {
 	*types.Info
+	path   string
 	files  []*ast.File
 	params map[*types.Var]param
 	// values has the only value of each variable that is never changed.
@@ -107,7 +107,7 @@ type collector struct {
 	teamConditions map[string]string
 	sinks          map[any][]sink // By full name, or by variable for a local function.
 	found          []statement
-	skipped        []dynamicCall   // Calls with SQL that is built at run time.
+	skipped        int             // Calls with SQL that is built at run time.
 	unused         map[string]bool // The functions of modelSinks without a call.
 }
 
@@ -138,7 +138,7 @@ var collect = sync.OnceValues(func() (*collector, error) {
 		}
 	}
 	for _, p := range c.packages {
-		p.calls(func(fn string, call *ast.CallExpr) { c.addStatement(p, fn, call) })
+		p.calls(func(_ string, call *ast.CallExpr) { c.addStatement(p, call) })
 	}
 	return c, nil
 })
@@ -174,6 +174,7 @@ func (c *collector) load(root string) error {
 	imports := importer.ForCompiler(c.files, "gc", func(path string) (io.ReadCloser, error) { return os.Open(exports[path]) })
 	for _, listed := range own {
 		p := &source{
+			path: listed.ImportPath,
 			Info: &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{},
 				Uses: map[*ast.Ident]types.Object{}, Instances: map[*ast.Ident]types.Instance{}},
 			params: map[*types.Var]param{}, values: map[*types.Var]ast.Expr{},
@@ -339,6 +340,13 @@ func (p *source) sql(e ast.Expr) ([]part, bool) {
 		left, okLeft := p.sql(e.X)
 		right, okRight := p.sql(e.Y)
 		return slices.Concat(left, right), okLeft && okRight
+	case *ast.CallExpr: // string(query) of a query with the type sqltext.SQL.
+		if p.Types[e.Fun].IsType() && isSQL(p.TypeOf(e.Args[0])) {
+			return p.sql(e.Args[0])
+		}
+		if key, _ := p.callee(e); key == "app/internal/sqltext.Name" {
+			return p.sql(e.Args[0])
+		}
 	case *ast.Ident:
 		v := p.variable(e)
 		if known, ok := p.params[v]; ok {
@@ -350,6 +358,8 @@ func (p *source) sql(e ast.Expr) ([]part, bool) {
 	}
 	return nil, false
 }
+
+func isSQL(t types.Type) bool { return types.TypeString(t, nil) == "app/internal/sqltext.SQL" }
 
 func text(parts []part) string {
 	var out strings.Builder
@@ -402,11 +412,13 @@ func (c *collector) sinksOf(p *source, call *ast.CallExpr) []sink {
 	return c.sinks[key]
 }
 
-// isDriver tells if a function sends its SQL to the database: a string and then the arguments.
+// isDriver tells if a function sends its SQL to the database: the text and then the arguments.
 func isDriver(function *types.Func) bool {
 	params := function.Signature().Params()
-	if function.Pkg() == nil || !function.Signature().Variadic() || params.Len() < 2 ||
-		!types.Identical(params.At(params.Len()-2).Type(), types.Typ[types.String]) {
+	if function.Pkg() == nil || !function.Signature().Variadic() || params.Len() < 2 {
+		return false
+	}
+	if query := params.At(params.Len() - 2).Type(); !types.Identical(query, types.Typ[types.String]) && !isSQL(query) {
 		return false
 	}
 	switch path := function.Pkg().Path(); path {
@@ -558,12 +570,12 @@ func (c *collector) addSink(p *source, call *ast.CallExpr) (added bool) {
 	return added
 }
 
-func (c *collector) addStatement(p *source, fn string, call *ast.CallExpr) {
+func (c *collector) addStatement(p *source, call *ast.CallExpr) {
 	for _, s := range c.sinksOf(p, call) {
 		built, ok := p.resolve(call, s)
 		switch {
 		case !ok:
-			c.skipped = append(c.skipped, dynamicCall{c.files.Position(call.Pos()), fn, s.sqlCall(call)})
+			c.skipped++
 		case built.caller() == nil:
 			if built.rest != unknown {
 				built.args = unknown

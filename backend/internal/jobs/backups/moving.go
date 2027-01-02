@@ -11,6 +11,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 )
 
@@ -23,7 +24,7 @@ type Run struct {
 	Server               *remote.Server // Nil when it is gone.
 	containers           []string
 	schedule, execution  int64
-	executions           string // The table.
+	executions           sqltext.SQL // The table.
 	lock                 string
 	job                  handoff.Job
 }
@@ -40,7 +41,7 @@ func Running(ctx context.Context, d *live.Deps, host string) (runs []*Run, err e
 	return runs, nil
 }
 
-func runningOf(ctx context.Context, d *live.Deps, query, host string, make func(r *Run, class string, resource int64) (server *int64, err error)) ([]*Run, error) {
+func runningOf(ctx context.Context, d *live.Deps, query sqltext.SQL, host string, make func(r *Run, class string, resource int64) (server *int64, err error)) ([]*Run, error) {
 	type row struct {
 		*Run
 		class    string
@@ -101,7 +102,7 @@ func runningDatabaseBackups(ctx context.Context, d *live.Deps, host string) ([]*
 				table = "service_databases"
 			}
 			if table != "" {
-				err := d.DB.QueryRowContext(ctx, `SELECT name FROM `+table+` WHERE id = $1 AND deleted_at IS NULL`, resource).Scan(&r.Resource)
+				err := d.DB.QueryRowContext(ctx, `SELECT name FROM `+sqltext.Name(table)+` WHERE id = $1 AND deleted_at IS NULL`, resource).Scan(&r.Resource)
 				if err != nil && !errors.Is(err, sql.ErrNoRows) {
 					return nil, err
 				}

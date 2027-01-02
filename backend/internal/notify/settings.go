@@ -7,11 +7,12 @@ import (
 	"app/internal/config"
 	"app/internal/live"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/models"
 )
 
 // load reads one record with its casts, outside of a longer transaction. It is nil when there is no row.
-func load(ctx context.Context, d *live.Deps, kind, where string, args ...any) (rec *apiwrite.Record, err error) {
+func load(ctx context.Context, d *live.Deps, kind string, where sqltext.SQL, args ...any) (rec *apiwrite.Record, err error) {
 	err = d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		rec, err = u.Load(kind, where, args...)
 		return err

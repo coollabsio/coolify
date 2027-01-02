@@ -13,6 +13,7 @@ import (
 	"app/internal/live"
 	"app/internal/runtimestore"
 	"app/internal/schema"
+	"app/internal/sqltext"
 	"go.laravel.com/crypt"
 )
 
@@ -41,7 +42,7 @@ func TestTokenWarningWaitsForAnEnabledChannel(t *testing.T) {
 		t.Fatal(err)
 	}
 	deps := &live.Deps{DB: db, Write: &apiwrite.Service{DB: db, Effects: &access.Effects{Writer: db}, Crypt: key}, Queue: queue, Now: func() time.Time { return time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC) }}
-	exec := func(query string) {
+	exec := func(query sqltext.SQL) {
 		t.Helper()
 		if _, err := db.Exec(query); err != nil {
 			t.Fatal(err)

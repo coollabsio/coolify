@@ -19,6 +19,7 @@ import (
 	"app/internal/notify"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -51,17 +52,17 @@ func plural(word string, count int) string {
 
 // The resources that keep an unverified user are the ones of Project.
 func cleanupUnverified(c *Console) error {
-	tables := []string{"services"}
+	tables := []sqltext.SQL{"services"}
 	for _, kind := range append([]string{"application"}, apiwrite.Databases...) {
-		tables = append(tables, apiwrite.ModelOf(kind).Table)
+		tables = append(tables, sqltext.Name(apiwrite.ModelOf(kind).Table))
 	}
-	resources := make([]string, len(tables))
+	resources := make([]sqltext.SQL, len(tables))
 	for i, table := range tables {
 		resources[i] = `EXISTS(SELECT 1 FROM ` + table + ` r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id WHERE p.team_id=t.id AND r.deleted_at IS NULL)`
 	}
 	users, err := apiwrite.Column[int64](c, c.DB, `SELECT u.id FROM users u WHERE u.id<>0 AND u.email_verified_at IS NULL AND NOT EXISTS(SELECT 1 FROM team_user m JOIN teams t ON t.id=m.team_id
  WHERE m.user_id=u.id AND (t.id=0 OR EXISTS(SELECT 1 FROM subscriptions s WHERE s.team_id=t.id) OR EXISTS(SELECT 1 FROM servers s WHERE s.team_id=t.id AND s.deleted_at IS NULL) OR `+
-		strings.Join(resources, " OR ")+`)) ORDER BY u.id`)
+		sqltext.Join(resources, " OR ")+`)) ORDER BY u.id`)
 	if err != nil {
 		return err
 	}

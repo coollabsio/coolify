@@ -5,6 +5,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -70,7 +71,7 @@ var LoginName = `regex:/^[^\x00-\x1f\x7f"]+$/`
 
 // PrivateKeyRule is Rule::exists('private_keys', $column) for the keys of the team that are no Git deploy keys. PHP
 // skips it for a value that failed an earlier rule.
-func PrivateKeyRule(u *apiwrite.Unit, column, attribute string, team int64) apiwrite.RuleFunc {
+func PrivateKeyRule(u *apiwrite.Unit, column sqltext.SQL, attribute string, team int64) apiwrite.RuleFunc {
 	return func(v *apiwrite.Validation, field string, value any) []string {
 		if v.Failed(field) {
 			return nil

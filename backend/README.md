@@ -25,6 +25,8 @@ The layout follows [Laravel for Go](https://laravel.com/go/docs/structure.md).
 
 `internal/` does not import `handlers/`, `routes/` or `bootstrap/`, and `handlers/` does not import `routes/` or `bootstrap/`. `TestLayers` checks this. A handler package has no `init()`.
 
+The database handles are `*sqltext.DB` and `*sqltext.Tx`, and their SQL has the type `sqltext.SQL`. Constants become SQL automatically, and the compiler refuses a string variable. Give a value as an argument with `sqltext.Param`, and use `sqltext.Name` for a table or a column that comes from data, for example from a model. `internal/sqlcheck` refuses the ways around the compiler.
+
 ## Settings
 
 `internal/config` reads all settings. `settings.go` has the type `Settings`: the [configuration of Laravel Go](https://laravel.com/go/docs/configuration) with the defaults of Coolify, and the settings of Coolify itself. Other code calls `config.Get()`, for example `config.Get().Images.Registry`, and does not read environment variables. Do not call it in `init()` or for a package variable, because `main` loads the settings later.

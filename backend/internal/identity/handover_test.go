@@ -11,6 +11,7 @@ import (
 	"app/internal/database"
 	"app/internal/identity"
 	"app/internal/schema"
+	"app/internal/sqltext"
 )
 
 func TestRemoveAccessChangesOnlyThePersonalTeamOfTheAccount(t *testing.T) {
@@ -24,7 +25,7 @@ func TestRemoveAccessChangesOnlyThePersonalTeamOfTheAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	const alice, bob, second = 1, 2, 3
-	for _, query := range []string{
+	for _, query := range []sqltext.SQL{
 		`INSERT INTO users(id,name,email) VALUES (1,'Alice','alice@example.com'),(2,'Bob','bob@example.com'),(3,'Second','second@example.com')`,
 		`INSERT INTO teams(id,name,personal_team) VALUES (10,'Alice Team',true),(20,'Bob Team',true)`,
 		// The membership of user 99 is left from a deleted account.

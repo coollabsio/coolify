@@ -9,6 +9,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/deployqueue"
 	"app/internal/envvars"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -86,7 +87,7 @@ func (d *deployment) warnAboutMixedProxiesOnMultipleServers() {
 		if attached, err = models.List[models.Server](u.Ctx, "ctid", attachedServers, d.application.ID()); err != nil || len(attached) == 0 {
 			return err
 		}
-		primary, err = models.List[models.Server](u.Ctx, "id", "id=(SELECT server_id FROM "+apiwrite.Destination(d.application.Text("destination_type")).Table+" WHERE id=$1)", d.application.Raw("destination_id"))
+		primary, err = models.List[models.Server](u.Ctx, "id", "id=(SELECT server_id FROM "+sqltext.Name(apiwrite.Destination(d.application.Text("destination_type")).Table)+" WHERE id=$1)", d.application.Raw("destination_id"))
 		return err
 	})
 	if len(primary) == 0 {

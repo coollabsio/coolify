@@ -4,13 +4,13 @@ package servers
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"slices"
 	"strings"
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/sqltext"
 
 	"app/internal/serverstate"
 	"app/internal/sshkeys"
@@ -69,7 +69,7 @@ func find(c *webauth.Context, teams []int64, uuid string) (*Server, error) {
 }
 
 // Load reads a server without a check of its team.
-func Load(ctx context.Context, db *sql.DB, id int64) (*Server, error) {
+func Load(ctx context.Context, db *sqltext.DB, id int64) (*Server, error) {
 	state, err := serverstate.Load(ctx, db, id)
 	if err != nil {
 		return nil, err

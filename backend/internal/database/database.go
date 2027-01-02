@@ -5,7 +5,6 @@ package database
 
 import (
 	"context"
-	"database/sql"
 	"database/sql/driver"
 	"errors"
 	"maps"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"app/internal/latetx"
+	"app/internal/sqltext"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -34,9 +34,13 @@ type Options struct {
 func IsSQLite(address string) bool { return strings.HasPrefix(address, "sqlite:") }
 
 // Open returns a pool of connections to the database of the address.
-func Open(address string, o Options) (*sql.DB, error) {
+func Open(address string, o Options) (*sqltext.DB, error) {
 	if IsSQLite(address) {
-		return openSQLite(address, o.ReadOnly)
+		db, err := openSQLite(address, o.ReadOnly)
+		if err != nil {
+			return nil, err
+		}
+		return sqltext.New(db), nil
 	}
 	cfg, err := pgx.ParseConfig(address)
 	if err != nil || address == "" {
@@ -55,7 +59,7 @@ func Open(address string, o Options) (*sql.DB, error) {
 	// The default of two idle connections opens a new one for almost each query of parallel requests.
 	db.SetMaxIdleConns(o.Connections)
 	db.SetConnMaxIdleTime(time.Minute)
-	return db, nil
+	return sqltext.New(db), nil
 }
 
 // plans replaces the connections of a pool after a migration changed the columns of a table. Each connection keeps its prepared
@@ -95,11 +99,11 @@ func (p *plans) current(_ context.Context, conn *pgx.Conn) error {
 
 // Late joins two pools of the same address into one whose transactions take a connection at their first statement. See latetx.
 // Transactions of SQLite are late already.
-func Late(address string, transactions, queries *sql.DB) *sql.DB {
+func Late(address string, transactions, queries *sqltext.DB) *sqltext.DB {
 	if IsSQLite(address) {
 		return transactions
 	}
-	return latetx.Open(transactions, queries)
+	return sqltext.New(latetx.Open(transactions.Raw(), queries.Raw()))
 }
 
 // WithUnit marks ctx as the context of one unit of work. In SQLite, only one transaction can write. A write with this context that

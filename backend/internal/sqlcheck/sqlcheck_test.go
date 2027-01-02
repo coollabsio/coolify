@@ -21,6 +21,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
 	"app/internal/schema"
+	"app/internal/sqltext"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -70,7 +71,7 @@ func TestFixedSQLMatchesTheSchema(t *testing.T) {
 		t.Errorf("no call of %s found: update modelSinks", name)
 	}
 	t.Logf("%d statements checked, %d of them without the number of arguments. %d calls skipped: they build the SQL at run time.",
-		len(found), uncounted, len(c.skipped))
+		len(found), uncounted, c.skipped)
 }
 
 // *Server has the methods of Server, so models.Update(ctx, &list[0], …) also builds for a list of pointers, and then panics.
@@ -129,7 +130,7 @@ func migrated(t *testing.T) *pgx.Conn {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pool := db.Pool()
+	pool := sqltext.New(db.Pool())
 	migrator := &schema.Migrator{DB: db, Services: migrations.Services{
 		Write: &apiwrite.Service{DB: pool, Crypt: key, Clock: time.Now, Effects: &access.Effects{Writer: pool}},
 		Log:   func(string, ...any) {},

@@ -10,6 +10,7 @@ import (
 	"app/internal/composestore"
 	"app/internal/phpvalue"
 	"app/internal/redaction"
+	"app/internal/sqltext"
 )
 
 // visibleKeys are the attributes that a token with read:sensitive of a team admin also gets.
@@ -159,7 +160,7 @@ func listEnvKeys(c *call) (*response, error) {
 	}
 	keys, err := c.query(`SELECT uuid,key,COALESCE(is_preview,false) AS is_preview,COALESCE(is_literal,false) AS is_literal,COALESCE(is_multiline,false) AS is_multiline,
  COALESCE(is_runtime,true) AS is_runtime,COALESCE(is_buildtime,true) AS is_buildtime,COALESCE(is_shown_once,false) AS is_shown_once,comment,compose_services
- FROM environment_variables WHERE resourceable_type=$1 AND resourceable_id=$2 ORDER BY `+map[bool]string{true: "is_preview,", false: ""}[r.kind == "application"]+"id", morph(r.model), r.id)
+ FROM environment_variables WHERE resourceable_type=$1 AND resourceable_id=$2 ORDER BY `+map[bool]sqltext.SQL{true: "is_preview,", false: ""}[r.kind == "application"]+"id", morph(r.model), r.id)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +208,7 @@ func listSharedEnvKeys(c *call) (*response, error) {
 		owner, uuid = environment.Get("id"), environment.Get("uuid").(string)
 	}
 	keys, err := c.query(`SELECT key,COALESCE(is_literal,false) AS is_literal,COALESCE(is_multiline,false) AS is_multiline,COALESCE(is_shown_once,false) AS is_shown_once,comment,type
- FROM shared_environment_variables WHERE team_id=$1 AND type=$2 AND `+scope+"_id=$3 ORDER BY key", c.p.TeamID, scope, owner)
+ FROM shared_environment_variables WHERE team_id=$1 AND type=$2 AND `+sqltext.Name(scope)+"_id=$3 ORDER BY key", c.p.TeamID, scope, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -244,11 +245,11 @@ func listTasks(c *call) (*response, error) {
 		return refused, err
 	}
 	sensitive := c.can("read:sensitive")
-	columns := "uuid,name,enabled,frequency,container,timeout,use_shell,$3::boolean AS command_included"
+	columns := sqltext.SQL("uuid,name,enabled,frequency,container,timeout,use_shell,$3::boolean AS command_included")
 	if sensitive {
 		columns += ",command"
 	}
-	tasks, err := c.query("SELECT "+columns+" FROM scheduled_tasks WHERE team_id=$1 AND "+r.kind+"_id=$2 ORDER BY created_at DESC", c.p.TeamID, r.id, sensitive)
+	tasks, err := c.query("SELECT "+columns+" FROM scheduled_tasks WHERE team_id=$1 AND "+sqltext.Name(r.kind)+"_id=$2 ORDER BY created_at DESC", c.p.TeamID, r.id, sensitive)
 	if err != nil {
 		return nil, err
 	}
@@ -271,7 +272,7 @@ func listTaskExecutions(c *call) (*response, error) {
 	if refused != nil || err != nil {
 		return refused, err
 	}
-	task, err := c.one("SELECT id FROM scheduled_tasks WHERE team_id=$1 AND "+kind+"_id=$2 AND uuid=$3", c.p.TeamID, r.id, taskUUID)
+	task, err := c.one("SELECT id FROM scheduled_tasks WHERE team_id=$1 AND "+sqltext.Name(kind)+"_id=$2 AND uuid=$3", c.p.TeamID, r.id, taskUUID)
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +285,7 @@ func listTaskExecutions(c *call) (*response, error) {
 		return nil, err
 	}
 	p := c.page()
-	columns := "uuid,status,$2::boolean AS message_included,created_at,updated_at"
+	columns := sqltext.SQL("uuid,status,$2::boolean AS message_included,created_at,updated_at")
 	if sensitive {
 		columns += ",message"
 	}
@@ -329,7 +330,7 @@ func listBackupExecutions(c *call) (*response, error) {
 		return nil, err
 	}
 	p := c.page()
-	columns := "uuid,status,$2::boolean AS message_included,size::bigint AS size,filename,created_at,updated_at"
+	columns := sqltext.SQL("uuid,status,$2::boolean AS message_included,size::bigint AS size,filename,created_at,updated_at")
 	if sensitive {
 		columns += ",message"
 	}

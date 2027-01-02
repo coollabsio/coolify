@@ -11,6 +11,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 )
 
@@ -21,20 +22,20 @@ type eraser struct {
 	err error
 }
 
-func (e *eraser) exec(query string, args ...any) {
+func (e *eraser) exec(query sqltext.SQL, args ...any) {
 	if e.err == nil {
 		_, e.err = e.Tx.ExecContext(e.Ctx, query, args...)
 	}
 }
 
 // tasks deletes the scheduled tasks that match the condition, with their executions.
-func (e *eraser) tasks(condition string, args ...any) {
+func (e *eraser) tasks(condition sqltext.SQL, args ...any) {
 	if e.err == nil {
 		e.err = application.DeleteTasks(e.Unit, condition, args...)
 	}
 }
 
-func (e *eraser) ids(query string, args ...any) []int64 {
+func (e *eraser) ids(query sqltext.SQL, args ...any) []int64 {
 	if e.err != nil {
 		return nil
 	}
@@ -44,7 +45,7 @@ func (e *eraser) ids(query string, args ...any) []int64 {
 }
 
 // morphed deletes the rows of a table that point to a model with a type and an id column.
-func (e *eraser) morphed(table, relation, class string, id int64) {
+func (e *eraser) morphed(table, relation sqltext.SQL, class string, id int64) {
 	e.exec(`DELETE FROM `+table+` WHERE `+relation+`_type=$1 AND `+relation+`_id=$2`, class, id)
 }
 
@@ -61,7 +62,7 @@ func (e *eraser) dns(class string, id int64) {
 	if e.err != nil {
 		return
 	}
-	where, args := `resource_type=$1 AND resource_id=$2`, []any{class, id}
+	where, args := sqltext.SQL(`resource_type=$1 AND resource_id=$2`), []any{class, id}
 	if class == `App\Models\Application` {
 		where += ` OR resource_type='App\Models\ApplicationPreview' AND resource_id IN (SELECT id FROM application_previews WHERE application_id=$2)`
 	}
@@ -115,7 +116,7 @@ func (e *eraser) serviceDatabase(id int64) {
 // finish deletes the row of the resource itself, with the events that all resources share.
 func (e *eraser) finish(r *stopping.Resource) {
 	e.morphed("secret_manager_links", "resourceable", r.Class, r.ID)
-	e.exec(`DELETE FROM `+r.Table+` WHERE id=$1`, r.ID)
+	e.exec(`DELETE FROM `+sqltext.Name(r.Table)+` WHERE id=$1`, r.ID)
 	e.morphed("stars", "starrable", r.Class, r.ID)
 	if r.TeamID != nil {
 		e.ClearSearchCache(*r.TeamID)

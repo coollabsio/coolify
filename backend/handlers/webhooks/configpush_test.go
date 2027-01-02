@@ -13,6 +13,7 @@ import (
 	"app/internal/database"
 	"app/internal/handoff"
 	"app/internal/schema"
+	"app/internal/sqltext"
 	"app/models"
 	"go.laravel.com/crypt"
 )
@@ -40,7 +41,7 @@ func TestConfigPushCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, query := range []string{
+	for _, query := range []sqltext.SQL{
 		"INSERT INTO teams (id,name) VALUES (1,'team')",
 		"INSERT INTO projects (id,uuid,name,team_id) VALUES (1,'project','project',1)",
 		"INSERT INTO environments (id,uuid,name,project_id) VALUES (1,'env','production',1)",

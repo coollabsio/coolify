@@ -10,6 +10,7 @@ import (
 	"app/internal/access"
 	"app/internal/redaction"
 	"app/internal/resourcestatus"
+	"app/internal/sqltext"
 )
 
 type ServiceItem = map[string]any
@@ -46,7 +47,7 @@ const servicesSQL = `SELECT c.id,p.id,c.uuid,c.server_id,p.uuid,e.uuid,row_to_js
  AND c.destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=s.id)))))
  ORDER BY c.name,c.id`
 
-func ListServices(ctx context.Context, db *sql.DB, p access.Principal, uuid string, q ServiceFilters) ([]ServiceRecord, error) {
+func ListServices(ctx context.Context, db *sqltext.DB, p access.Principal, uuid string, q ServiceFilters) ([]ServiceRecord, error) {
 	rows, err := db.QueryContext(ctx, servicesSQL, p.TeamID, uuid, q.Project, q.Environment, q.Name, q.Server)
 	if err != nil {
 		return nil, err
@@ -98,8 +99,8 @@ func combinedServiceStatus(starting bool, applications, databases []ServiceItem)
 	return resourcestatus.ServiceStatus(parts)
 }
 
-func (s ServiceRecord) destination(ctx context.Context, db *sql.DB, p access.Principal) (ServiceItem, error) {
-	table := ""
+func (s ServiceRecord) destination(ctx context.Context, db *sqltext.DB, p access.Principal) (ServiceItem, error) {
+	table := sqltext.SQL("")
 	switch s.data["destination_type"] {
 	case `App\Models\StandaloneDocker`:
 		table = "standalone_dockers"
@@ -128,7 +129,7 @@ func (s ServiceRecord) destination(ctx context.Context, db *sql.DB, p access.Pri
 	return item, err
 }
 
-func (s ServiceRecord) compose(ctx context.Context, db *sql.DB, p access.Principal) error {
+func (s ServiceRecord) compose(ctx context.Context, db *sqltext.DB, p access.Principal) error {
 	var raw, generated *string
 	err := db.QueryRowContext(ctx, `SELECT docker_compose_raw,docker_compose FROM services WHERE id=$1`, s.ID).Scan(&raw, &generated)
 	if err != nil {
@@ -148,7 +149,7 @@ func (s ServiceRecord) compose(ctx context.Context, db *sql.DB, p access.Princip
 }
 
 // EnvironmentServices includes the numeric id but does not eager-load destination settings.
-func EnvironmentServices(ctx context.Context, db *sql.DB, p access.Principal, environmentUUID string) ([]ServiceItem, error) {
+func EnvironmentServices(ctx context.Context, db *sqltext.DB, p access.Principal, environmentUUID string) ([]ServiceItem, error) {
 	if environmentUUID == "" {
 		return nil, sql.ErrNoRows
 	}
@@ -160,7 +161,7 @@ func EnvironmentServices(ctx context.Context, db *sql.DB, p access.Principal, en
 	return out, err
 }
 
-func HydrateServices(ctx context.Context, db *sql.DB, p access.Principal, services []ServiceRecord, q ServiceFilters, nested bool) ([]ServiceItem, int, error) {
+func HydrateServices(ctx context.Context, db *sqltext.DB, p access.Principal, services []ServiceRecord, q ServiceFilters, nested bool) ([]ServiceItem, int, error) {
 	out := []ServiceItem{}
 	if len(services) == 0 {
 		return out, 0, nil

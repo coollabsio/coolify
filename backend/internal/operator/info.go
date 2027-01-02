@@ -19,6 +19,7 @@ import (
 	"app/internal/database"
 	"app/internal/remote"
 	"app/internal/runtimestore"
+	"app/internal/sqltext"
 )
 
 func init() {
@@ -50,7 +51,7 @@ func init() {
 }
 
 func about(c *Console) error {
-	engine, version, query := "PostgreSQL", "", `SHOW server_version`
+	engine, version, query := "PostgreSQL", "", sqltext.SQL(`SHOW server_version`)
 	if database.IsSQLite(config.Get().Database.URL) {
 		engine, query = "SQLite", `SELECT sqlite_version()`
 	}

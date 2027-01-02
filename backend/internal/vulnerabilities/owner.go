@@ -11,6 +11,7 @@ import (
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 func newLoader(u *apiwrite.Unit) *loader {
@@ -56,7 +57,7 @@ func (l *loader) public(r *resource, o *owner) (*Owner, error) {
 // page finds the resource with a page: the service of a part, else the resource itself. It is nil when one of them is gone.
 func (l *loader) page(model string, id int64) (*resource, error) {
 	parent, parentID := strings.TrimPrefix(model, morph), id
-	if table := map[string]string{"ServiceApplication": "service_applications", "ServiceDatabase": "service_databases"}[parent]; table != "" {
+	if table := map[string]sqltext.SQL{"ServiceApplication": "service_applications", "ServiceDatabase": "service_databases"}[parent]; table != "" {
 		err := l.tx.QueryRowContext(l.ctx, "SELECT service_id FROM "+table+" WHERE id=$1 AND deleted_at IS NULL", id).Scan(&parentID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil

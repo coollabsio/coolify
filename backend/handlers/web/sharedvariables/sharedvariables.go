@@ -23,6 +23,7 @@ import (
 	"app/internal/places"
 	"app/internal/remote"
 	"app/internal/sharedvariables"
+	"app/internal/sqltext"
 	"app/internal/teamresources"
 	"app/internal/webauth"
 	"app/internal/webshell"
@@ -269,7 +270,7 @@ func createVariable(u *apiwrite.Unit, c *webauth.Context, o *sharedvariables.Own
 	if o.Scope == "server" && slices.Contains(sharedvariables.BuiltIn, in.Text("key")) {
 		return webauth.Refusal("Cannot create predefined variable.")
 	}
-	taken, err := models.Exists[models.SharedEnvironmentVariable](u.Ctx, "type=$1 AND "+o.Scope+"_id=$2 AND key=$3", o.Scope, o.ID, in.Text("key"))
+	taken, err := models.Exists[models.SharedEnvironmentVariable](u.Ctx, "type=$1 AND "+sqltext.Name(o.Scope)+"_id=$2 AND key=$3", o.Scope, o.ID, in.Text("key"))
 	if err != nil {
 		return err
 	}
@@ -466,7 +467,7 @@ func WithVariable(level string, handler func(*variablePage) (*webauth.Response, 
 			if v.owner.Access, err = c.AccessTo(c.Team.ID); err != nil {
 				return err
 			}
-			query, owner := "", variable.ProjectID
+			query, owner := sqltext.SQL(""), variable.ProjectID
 			switch v.owner.Scope {
 			case "project":
 				query = `SELECT p.team_id,p.uuid,'' FROM projects p WHERE p.id=$1`

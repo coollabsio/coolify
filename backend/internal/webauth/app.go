@@ -4,7 +4,6 @@ package webauth
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"errors"
 	"log"
 	"slices"
@@ -16,6 +15,7 @@ import (
 	"app/internal/identity"
 	"app/internal/inertia"
 	"app/internal/nophp"
+	"app/internal/sqltext"
 	"app/internal/websession"
 
 	"github.com/redis/go-redis/v9"
@@ -73,7 +73,7 @@ func LoadConfig() (Config, error) {
 // App serves the ported routes. Every other route gets the unported answer.
 type App struct {
 	Config
-	DB       *sql.DB
+	DB       *sqltext.DB
 	Redis    *redis.Client
 	Crypt    *crypt.Encrypter
 	Sessions *websession.Store
@@ -108,7 +108,7 @@ type Mailer interface {
 type Handler func(*Context) (*Response, error)
 
 // New connects the parts. Register the routes before the server starts.
-func New(config Config, db *sql.DB, client *redis.Client, table *Table) (*App, error) {
+func New(config Config, db *sqltext.DB, client *redis.Client, table *Table) (*App, error) {
 	e, err := cryptreader.New()
 	if err != nil {
 		return nil, err

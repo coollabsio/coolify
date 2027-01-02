@@ -1,12 +1,13 @@
 package vulnerabilities
 
 import (
-	"database/sql"
 	"net/http"
+
+	"app/internal/sqltext"
 )
 
 // StoredStatus is SecurityStatus::stored($resource)->status->value. kind is application, database or service.
-func StoredStatus(r *http.Request, db *sql.DB, team int64, kind, uuid string) (string, error) {
+func StoredStatus(r *http.Request, db *sqltext.DB, team int64, kind, uuid string) (string, error) {
 	l, err := begin(r, db, team)
 	if err != nil {
 		return "", err

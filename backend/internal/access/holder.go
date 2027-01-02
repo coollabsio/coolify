@@ -10,11 +10,12 @@ import (
 
 	"app/internal/apipage"
 	"app/internal/scopes"
+	"app/internal/sqltext"
 )
 
 // AllowGuest is ApiAllowed for a route without a token: the API is enabled and
 // the client is in the IP allowlist. It writes the refusal.
-func AllowGuest(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool) bool {
+func AllowGuest(w http.ResponseWriter, r *http.Request, db *sqltext.DB, cloud bool) bool {
 	if cloud {
 		return true
 	}
@@ -33,7 +34,7 @@ func AllowGuest(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool) 
 // UserHolds tells if a user has every ability on every scope in the team now, as
 // AccessResolver::userHolds(). Null scopes mean the whole team. write:sensitive
 // needs an admin of the team.
-func UserHolds(ctx context.Context, db *sql.DB, user, team int64, abilities []string, stored []byte) (bool, error) {
+func UserHolds(ctx context.Context, db *sqltext.DB, user, team int64, abilities []string, stored []byte) (bool, error) {
 	var role sql.NullString
 	var memberAccess []byte
 	err := db.QueryRowContext(ctx, "SELECT role, access FROM team_user WHERE user_id=$1 AND team_id=$2 ORDER BY id LIMIT 1", user, team).Scan(&role, &memberAccess)

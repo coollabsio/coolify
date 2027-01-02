@@ -15,6 +15,7 @@ import (
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 )
 
 // Messages of PHP.
@@ -142,11 +143,11 @@ type activity struct {
 	createdAt, updatedAt *time.Time
 }
 
-func list(u *apiwrite.Unit, where string, args ...any) ([]*activity, error) {
+func list(u *apiwrite.Unit, where sqltext.SQL, args ...any) ([]*activity, error) {
 	return activities(u, "properties->>'type_uuid'=$1 AND "+where, args...)
 }
 
-func activities(u *apiwrite.Unit, where string, args ...any) ([]*activity, error) {
+func activities(u *apiwrite.Unit, where sqltext.SQL, args ...any) ([]*activity, error) {
 	rows, err := u.Tx.QueryContext(u.Ctx, `SELECT id,COALESCE(description,''),COALESCE(properties::text,'{}'),created_at,updated_at
  FROM activity_log WHERE `+where, args...)
 	if err != nil {

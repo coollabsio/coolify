@@ -449,7 +449,7 @@ func DeleteVolume(m *mounts) (*webauth.Response, error) {
 			return m.dialogError("This volume is managed by the current Docker Compose file.")
 		}
 	}
-	backups, err := m.Unit.Exists(volumeBackups, volume.ID)
+	backups, err := m.Unit.Exists("scheduled_volume_backups WHERE "+volumeBackups, volume.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -650,7 +650,7 @@ func ConvertFile(f *fileCall) (*webauth.Response, error) {
 	if readOnly {
 		return f.dialogError("Read-only storage cannot be converted. Its files stay on the server.")
 	}
-	backups, err := f.mounts.Unit.Exists(directoryBackups, f.LocalFileVolume.ID)
+	backups, err := f.mounts.Unit.Exists("scheduled_volume_backups WHERE "+directoryBackups, f.LocalFileVolume.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -719,7 +719,7 @@ func DeleteFile(f *fileCall) (*webauth.Response, error) {
 		return nil, err
 	}
 	volume := f.LocalFileVolume
-	backups, err := f.mounts.Unit.Exists(directoryBackups, volume.ID)
+	backups, err := f.mounts.Unit.Exists("scheduled_volume_backups WHERE "+directoryBackups, volume.ID)
 	if err != nil {
 		return nil, err
 	}

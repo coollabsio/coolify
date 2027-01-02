@@ -11,6 +11,7 @@ import (
 	"app/internal/access"
 	"app/internal/api"
 	"app/internal/apipage"
+	"app/internal/sqltext"
 )
 
 type team struct {
@@ -54,7 +55,7 @@ func Current(c *api.Context) {
 
 // TokenTeam rechecks membership and returns the public fields of the token team.
 func TokenTeam(ctx context.Context, db interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryRowContext(ctx context.Context, query sqltext.SQL, args ...any) *sql.Row
 }, p access.Principal) (team, error) {
 	var t team
 	err := db.QueryRowContext(ctx, `SELECT t.id,t.name,t.description,t.personal_team,t.show_boarding,

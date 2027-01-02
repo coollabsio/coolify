@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 func init() {
@@ -41,7 +42,12 @@ func setS3Endpoint(u *Unit, rec *Record, value any) (any, error) {
 	return next, nil
 }
 
-type s3BackupModel struct{ backup, backups, pivot, pivotKey, replica, execution string }
+type s3BackupModel struct {
+	backup             string
+	backups            sqltext.SQL
+	pivot, pivotKey    sqltext.SQL
+	replica, execution string
+}
 
 var s3BackupModels = []s3BackupModel{
 	{"scheduled_database_backup", "scheduled_database_backups", "scheduled_database_backup_s3_storage", "scheduled_database_backup_id", "database_backup_s3_replica", "scheduled_database_backup_execution"},

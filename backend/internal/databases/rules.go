@@ -52,7 +52,7 @@ func StoredRules(kind string) []apiwrite.FieldRules {
 			rules = append(rules, e.Rules()[i])
 		}
 	}
-	if modes := SSLModes[e.Name]; modes != nil {
+	if modes := SSLModes[string(e.Name)]; modes != nil {
 		rules = append(rules, apiwrite.F("ssl_mode", SSLModeRule(modes)))
 	}
 	return slices.DeleteFunc(rules, func(rule apiwrite.FieldRules) bool {

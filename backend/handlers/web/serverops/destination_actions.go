@@ -9,6 +9,7 @@ import (
 	"app/internal/destinations"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webshell"
@@ -44,7 +45,7 @@ func createDestination(c *webauth.Context, serverID int64) (uuid string, err err
 			return err
 		}
 		kind, label := destinationKind(settings.IsSwarm())
-		taken, err := u.Exists(apiwrite.ModelOf(kind).Table+" WHERE server_id=$1 AND network=$2", serverID, in.Text("network"))
+		taken, err := u.Exists(sqltext.Name(apiwrite.ModelOf(kind).Table)+" WHERE server_id=$1 AND network=$2", serverID, in.Text("network"))
 		if err != nil {
 			return err
 		}

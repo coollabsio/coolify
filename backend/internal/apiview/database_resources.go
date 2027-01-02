@@ -3,14 +3,14 @@ package apiview
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"slices"
 
 	"app/internal/access"
+	"app/internal/sqltext"
 )
 
 // DatabaseResources includes all standalone engines in PHP's DATABASE_TYPES order.
-func DatabaseResources(ctx context.Context, db *sql.DB, p access.Principal) ([]map[string]any, error) {
+func DatabaseResources(ctx context.Context, db *sqltext.DB, p access.Principal) ([]map[string]any, error) {
 	rows, err := QueryDatabases(ctx, db, p, DatabaseFilters{})
 	if err != nil {
 		return nil, err

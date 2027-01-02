@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/sqltext"
 	"go.laravel.com/crypt"
 )
 
@@ -100,13 +101,14 @@ func (c *Console) reencryptColumn(current *crypt.Encrypter, column encryptedColu
 		column.table, column.column).Scan(&exists); err != nil || !exists {
 		return 0, 0, err
 	}
+	table, name := sqltext.Name(column.table), sqltext.Name(column.column)
 	type value struct {
 		id   int64
 		text string
 	}
 	last, first := int64(0), true
 	for {
-		rows, err := c.DB.QueryContext(c, `SELECT id,`+column.column+`::text FROM `+column.table+` WHERE `+column.column+` IS NOT NULL AND ($1 OR id>$2) ORDER BY id LIMIT 500`, first, last)
+		rows, err := c.DB.QueryContext(c, `SELECT id,`+name+`::text FROM `+table+` WHERE `+name+` IS NOT NULL AND ($1 OR id>$2) ORDER BY id LIMIT 500`, first, last)
 		if err != nil {
 			return changed, failed, err
 		}
@@ -133,7 +135,7 @@ func (c *Console) reencryptColumn(current *crypt.Encrypter, column encryptedColu
 			}
 			if !dryRun {
 				// The old value in the condition keeps a value that was saved during the run.
-				if _, err := c.DB.ExecContext(c, `UPDATE `+column.table+` SET `+column.column+`=$3 WHERE id=$1 AND `+column.column+`::text=$2`, v.id, v.text, c.Key.EncryptString(text)); err != nil {
+				if _, err := c.DB.ExecContext(c, `UPDATE `+table+` SET `+name+`=$3 WHERE id=$1 AND `+name+`::text=$2`, v.id, v.text, c.Key.EncryptString(text)); err != nil {
 					return changed, failed, err
 				}
 			}

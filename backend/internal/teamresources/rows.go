@@ -11,6 +11,7 @@ import (
 	"app/internal/logos"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/internal/webshell"
 )
@@ -30,11 +31,11 @@ type Row struct {
 }
 
 // Rows reads the rows of a resource table. where can use r, and d and w for the Docker and Swarm destination.
-func Rows(c *webauth.Context, table, where string, args ...any) ([]*Row, error) {
-	joined := ` LEFT JOIN servers s ON s.id=COALESCE(d.server_id,w.server_id) AND s.deleted_at IS NULL LEFT JOIN server_settings t ON t.server_id=s.id`
-	columns := `r.id,r.uuid,COALESCE(r.name,''),r.description,r.config_key,s.name,`
+func Rows(c *webauth.Context, table, where sqltext.SQL, args ...any) ([]*Row, error) {
+	joined := sqltext.SQL(` LEFT JOIN servers s ON s.id=COALESCE(d.server_id,w.server_id) AND s.deleted_at IS NULL LEFT JOIN server_settings t ON t.server_id=s.id`)
+	columns := sqltext.SQL(`r.id,r.uuid,COALESCE(r.name,''),r.description,r.config_key,s.name,`)
 	if table == "standalone_influxdbs" {
-		columns = strings.Replace(columns, "r.config_key", "NULL::text", 1)
+		columns = sqltext.Replace(columns, "r.config_key", "NULL::text")
 	}
 	switch table {
 	case "applications":
@@ -52,7 +53,7 @@ func Rows(c *webauth.Context, table, where string, args ...any) ([]*Row, error) 
 	}
 	out := []*Row{}
 	err := webshell.Rows(c, `SELECT `+columns+` FROM `+table+` r`+apiwrite.DestinationJoins+joined+` WHERE r.deleted_at IS NULL AND `+where+` ORDER BY r.id`, func(rows *sql.Rows) error {
-		r := &Row{table: table}
+		r := &Row{table: string(table)}
 		into := []any{&r.ID, &r.UUID, &r.Name, &r.Description, &r.Key, &r.Server, &r.Functional, &r.Status, &r.Restarts, &r.Maximum, &r.LimitReached}
 		switch table {
 		case "applications":

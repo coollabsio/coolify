@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"app/internal/apiwrite"
+	"app/internal/sqltext"
 	"app/models"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -16,10 +17,11 @@ func TestOwnedReadsStayInTheTeam(t *testing.T) {
 	if url == "" {
 		t.Skip("TEST_DATABASE_URL is not set")
 	}
-	db, err := sql.Open("pgx", url)
+	pool, err := sql.Open("pgx", url)
 	if err != nil {
 		t.Fatal(err)
 	}
+	db := sqltext.New(pool)
 	defer db.Close()
 	db.SetMaxOpenConns(1) // The temporary tables belong to one connection.
 	if _, err := db.ExecContext(t.Context(), `

@@ -1,7 +1,6 @@
 package servers
 
 import (
-	"database/sql"
 	"net/http"
 	"strconv"
 
@@ -10,10 +9,11 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/schedule"
+	"app/internal/sqltext"
 	"app/models"
 )
 
-func executions(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal, uuid string) (any, error) {
+func executions(w http.ResponseWriter, r *http.Request, db *sqltext.DB, p access.Principal, uuid string) (any, error) {
 	ctx := r.Context()
 	var id, total int64
 	if err := db.QueryRowContext(ctx, `SELECT s.id,count(d.id) FROM servers s LEFT JOIN docker_cleanup_executions d ON d.server_id=s.id

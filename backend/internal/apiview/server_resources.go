@@ -2,13 +2,13 @@ package apiview
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"slices"
 
 	"app/internal/access"
 	"app/internal/resourcestatus"
 	"app/internal/scopes"
+	"app/internal/sqltext"
 )
 
 type ServerResource struct {
@@ -33,7 +33,7 @@ func visibleOnServer(p access.Principal, project, environment, uuid string) bool
 	return true
 }
 
-func ServerResources(ctx context.Context, db *sql.DB, p access.Principal, uuid string) ([]ServerResource, error) {
+func ServerResources(ctx context.Context, db *sqltext.DB, p access.Principal, uuid string) ([]ServerResource, error) {
 	var id int64
 	err := db.QueryRowContext(ctx, `SELECT id FROM servers WHERE team_id=$1 AND uuid=$2 AND deleted_at IS NULL`, p.TeamID, uuid).Scan(&id)
 	if err != nil {

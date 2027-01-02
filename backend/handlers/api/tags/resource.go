@@ -6,6 +6,7 @@ import (
 
 	"app/internal/api"
 	"app/internal/apipage"
+	"app/internal/sqltext"
 )
 
 // The taggable ID is unique only within its model. Match the database
@@ -35,7 +36,7 @@ func Service(c *api.Context) {
 	ofResource(c, `SELECT 1 AS pos, 'Service' AS model, id, uuid, environment_id FROM services WHERE deleted_at IS NULL`, "Service not found.")
 }
 
-func ofResource(c *api.Context, source, missing string) {
+func ofResource(c *api.Context, source sqltext.SQL, missing string) {
 	// Only the static SELECT above varies. Verify the owner of the resource
 	// and the tag independently, even if an old pivot links unrelated teams.
 	query := `

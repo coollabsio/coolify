@@ -16,6 +16,7 @@ import (
 	"app/internal/database"
 	"app/internal/handoff"
 	"app/internal/nophp"
+	"app/internal/sqltext"
 	"github.com/redis/go-redis/v9"
 	"go.laravel.com/crypt"
 	"go.laravel.com/queue"
@@ -44,11 +45,11 @@ func start(t *testing.T, jobs ...string) fixture {
 	}
 	client := redis.NewClient(options)
 	t.Cleanup(func() {
-		db.Exec(`DROP SCHEMA ` + name + ` CASCADE`)
+		db.Exec(`DROP SCHEMA ` + sqltext.Name(name) + ` CASCADE`)
 		db.Close()
 		client.Close()
 	})
-	if _, err := db.Exec(`CREATE SCHEMA ` + name + `; CREATE TABLE failed_jobs (id bigserial, uuid text UNIQUE, connection text, queue text, payload text, exception text, failed_at timestamp(0))`); err != nil {
+	if _, err := db.Exec(`CREATE SCHEMA ` + sqltext.Name(name) + `; CREATE TABLE failed_jobs (id bigserial, uuid text UNIQUE, connection text, queue text, payload text, exception text, failed_at timestamp(0))`); err != nil {
 		t.Fatal(err)
 	}
 	key, err := crypt.New(crypt.GenerateKey(crypt.AES256CBC), crypt.AES256CBC)
@@ -84,7 +85,7 @@ func (f fixture) drain() {
 
 func (f fixture) failures() (exceptions []string) {
 	f.t.Helper()
-	rows, err := f.DB.Query(`SELECT exception FROM failed_jobs ORDER BY id`)
+	rows, err := f.DB.QueryContext(f.t.Context(), `SELECT exception FROM failed_jobs ORDER BY id`)
 	if err != nil {
 		f.t.Fatal(err)
 	}

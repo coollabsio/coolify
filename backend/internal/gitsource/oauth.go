@@ -12,6 +12,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/outbound"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 // OAuth is a gitlab_apps or gitea_apps row.
@@ -79,12 +80,12 @@ func (c *Client) Gitea(ctx context.Context, id int64) (*OAuth, error) {
 func (c *Client) oauth(ctx context.Context, kind string, id int64) (*OAuth, error) {
 	s := &OAuth{Kind: kind, ID: id}
 	var organization sql.NullString
-	cloneColumns := "NULL,NULL,NULL"
+	cloneColumns := sqltext.SQL("NULL,NULL,NULL")
 	if kind == "gitlab" {
 		cloneColumns = "clone_access_token,clone_refresh_token,clone_expires_at"
 	}
 	err := c.DB.QueryRowContext(ctx, `SELECT team_id,uuid,name,api_url,html_url,organization,private_key_id,is_public,is_system_wide,
-	 access_token,refresh_token,client_id,client_secret,redirect_uri,expires_at,`+cloneColumns+` FROM `+kind+`_apps WHERE id=$1`, id).
+	 access_token,refresh_token,client_id,client_secret,redirect_uri,expires_at,`+cloneColumns+` FROM `+sqltext.Name(kind)+`_apps WHERE id=$1`, id).
 		Scan(&s.TeamID, &s.UUID, &s.Name, &s.APIURL, &s.HTMLURL, &organization, &s.PrivateKeyID, &s.Public, &s.SystemWide,
 			&s.main.accessToken, &s.main.refreshToken, &s.clientID, &s.clientSecret, &s.redirectURI, &s.main.expiresAt, &s.clone.accessToken, &s.clone.refreshToken, &s.clone.expiresAt)
 	if errors.Is(err, sql.ErrNoRows) {

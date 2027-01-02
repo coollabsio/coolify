@@ -13,6 +13,7 @@ import (
 	"app/internal/privatekeys"
 	"app/internal/remote"
 	"app/internal/servers"
+	"app/internal/sqltext"
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webshell"
@@ -97,12 +98,12 @@ func newKeyURLs(c *webauth.Context) inertia.Props {
 // sshKeys limits keyOptions to the keys for servers, without the one of the instance.
 const sshKeys = " AND NOT is_git_related AND id<>0"
 
-func keyOptions(c *webauth.Context, only string) ([]inertia.Props, error) {
+func keyOptions(c *webauth.Context, only sqltext.SQL) ([]inertia.Props, error) {
 	return named(c, "value", "label", `SELECT id,name FROM private_keys WHERE team_id=$1`+only+` ORDER BY id`)
 }
 
 // named lists the ids and names of records of the session team.
-func named(c *webauth.Context, id, label, query string) ([]inertia.Props, error) {
+func named(c *webauth.Context, id, label string, query sqltext.SQL) ([]inertia.Props, error) {
 	rows, err := c.App.DB.QueryContext(c, query, c.Team.ID)
 	if err != nil {
 		return nil, err

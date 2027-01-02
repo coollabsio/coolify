@@ -18,6 +18,7 @@ import (
 	"app/internal/proxy"
 	"app/internal/servers"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -252,9 +253,9 @@ func Proxy(c *api.Context) {
 	apipage.Reply(c.W, result, err, "Server not found.")
 }
 
-// ProxySettings is the reply of the proxy routes of a server. db is a *sql.DB or a *sql.Tx.
+// ProxySettings is the reply of the proxy routes of a server. db is a *sqltext.DB or a *sqltext.Tx.
 func ProxySettings(ctx context.Context, db interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryRowContext(ctx context.Context, query sqltext.SQL, args ...any) *sql.Row
 }, p access.Principal, server string) (map[string]any, error) {
 	var kind, status, redirectURL, page, resolver, configuration *string
 	var redirect, exact bool

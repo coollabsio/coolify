@@ -5,6 +5,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/internal/sqltext"
 )
 
 var (
@@ -30,7 +31,7 @@ func find(c *apiwrite.Call, kind, ability string) (*target, error) {
 }
 
 func (t *target) load() (*apiwrite.Record, error) {
-	task, err := t.call.Load("scheduled_task", t.kind+"_id=$1 AND uuid=$2", t.ID(), t.task)
+	task, err := t.call.Load("scheduled_task", sqltext.Name(t.kind)+"_id=$1 AND uuid=$2", t.ID(), t.task)
 	if err == nil && task == nil {
 		err = errMissing
 	}

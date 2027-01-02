@@ -4,6 +4,7 @@ import (
 	"app/internal/api"
 	"app/internal/apipage"
 	"app/internal/apiview"
+	"app/internal/sqltext"
 )
 
 // Explicit projections keep new database columns private by default.
@@ -40,7 +41,7 @@ func ListScripts(c *api.Context) {
 
 func ShowScript(c *api.Context) { show(c, scripts, "Cloud-init script not found.") }
 
-func list(c *api.Context, query string) {
+func list(c *api.Context, query sqltext.SQL) {
 	reveal := c.P.Admin && c.P.Sensitive
 	rows, err := c.DB.QueryContext(c.R.Context(), query, c.P.TeamID, reveal)
 	if err != nil {
@@ -56,7 +57,7 @@ func list(c *api.Context, query string) {
 	apipage.Write(c.W, 200, items)
 }
 
-func show(c *api.Context, query, missing string) {
+func show(c *api.Context, query sqltext.SQL, missing string) {
 	reveal := c.P.Admin && c.P.Sensitive
 	rows, err := c.DB.QueryContext(c.R.Context(), query+" AND a.uuid=$3", c.P.TeamID, reveal, c.R.PathValue("uuid"))
 	if err != nil {

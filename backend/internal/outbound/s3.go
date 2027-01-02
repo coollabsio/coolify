@@ -19,6 +19,7 @@ import (
 
 	"app/internal/cryptreader"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"go.laravel.com/crypt"
 )
 
@@ -31,7 +32,7 @@ type Storage struct {
 }
 
 // LoadStorage reads a storage by id. The caller must check that its team may use it. Only the type s3 is supported.
-func LoadStorage(ctx context.Context, db *sql.DB, key *crypt.Encrypter, id int64) (Storage, error) {
+func LoadStorage(ctx context.Context, db *sqltext.DB, key *crypt.Encrypter, id int64) (Storage, error) {
 	var s Storage
 	var kind string
 	var endpoint sql.NullString

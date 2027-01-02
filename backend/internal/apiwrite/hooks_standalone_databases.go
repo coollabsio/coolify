@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 // databaseVolumes are the volumes that the created event of each standalone
@@ -122,7 +123,7 @@ func databaseCreated(u *Unit, rec *Record) error {
 }
 
 func databaseForceDeleting(u *Unit, rec *Record) error {
-	for _, from := range []string{
+	for _, from := range []sqltext.SQL{
 		"local_persistent_volumes WHERE resource_type=$1 AND resource_id=$2",
 		"scheduled_database_backups WHERE database_type=$1 AND database_id=$2",
 		"environment_variables WHERE resourceable_type=$1 AND resourceable_id=$2",

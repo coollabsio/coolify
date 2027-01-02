@@ -3,7 +3,6 @@ package live
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"errors"
 	"log"
 	"runtime"
@@ -17,6 +16,7 @@ import (
 	"app/internal/outbound"
 	"app/internal/remote"
 	"app/internal/runtimestore"
+	"app/internal/sqltext"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -98,7 +98,7 @@ func databaseConnections(cloud bool) (int, error) {
 // openParts divides the connections between transactions and single queries. A job with an open transaction also sends
 // single queries, so with one part, many such jobs would wait for each other forever. latetx also takes a connection only
 // at the first statement of a transaction. Without it, a unit of work keeps one during its SSH commands.
-func openParts(address string, connections int) (*sql.DB, []*sql.DB, error) {
+func openParts(address string, connections int) (*sqltext.DB, []*sqltext.DB, error) {
 	single := max(1, connections*3/8)
 	transactions, err := database.Open(address, database.Options{Connections: connections - single})
 	if err != nil {
@@ -109,7 +109,7 @@ func openParts(address string, connections int) (*sql.DB, []*sql.DB, error) {
 		transactions.Close()
 		return nil, nil, err
 	}
-	return database.Late(address, transactions, queries), []*sql.DB{transactions, queries}, nil
+	return database.Late(address, transactions, queries), []*sqltext.DB{transactions, queries}, nil
 }
 
 // sizeRedis lets each slot use a connection at the same time as the loops of the pools, which wait in BLPOP. The default

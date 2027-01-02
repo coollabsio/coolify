@@ -2,6 +2,7 @@ package projectconfig
 
 import (
 	"app/internal/apiwrite"
+	"app/internal/sqltext"
 	"app/models"
 
 	"go.laravel.com/str"
@@ -45,7 +46,7 @@ func GitAttributes(c *apiwrite.Call, data apiwrite.Input) (*apiwrite.Map, error)
 		attributes.Set("private_key_id", key.ID)
 		return attributes, nil
 	}
-	where := "uuid=$1 AND (team_id=$2 OR is_system_wide)"
+	where := sqltext.SQL("uuid=$1 AND (team_id=$2 OR is_system_wide)")
 	if kind == "gitlab_app" {
 		where += " AND NOT is_public AND access_token IS NOT NULL"
 	}

@@ -1,5 +1,7 @@
 package apiwrite
 
+import "app/internal/sqltext"
+
 import "slices"
 
 func init() {
@@ -26,7 +28,7 @@ func init() {
 
 // DeleteTaskExecutions locks the tasks before deleting their runs, which have no foreign key.
 // ScheduledTaskJob takes the same lock before it creates a run. Bulk deletes use the locked IDs.
-func DeleteTaskExecutions(u *Unit, condition string, args ...any) ([]int64, error) {
+func DeleteTaskExecutions(u *Unit, condition sqltext.SQL, args ...any) ([]int64, error) {
 	ids, err := Column[int64](u.Ctx, u.Tx, "SELECT id FROM scheduled_tasks WHERE "+condition+" ORDER BY id FOR UPDATE", args...)
 	if err != nil || len(ids) == 0 {
 		return nil, err

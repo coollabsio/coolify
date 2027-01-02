@@ -13,6 +13,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 	"app/models"
 )
@@ -111,14 +112,14 @@ func deleteResources(ctx context.Context, d *live.Deps, s *stopping.Server, from
 	options.DockerCleanup, options.DeleteFromCoolifyOnly = false, !fromServer
 	var targets []*target
 	for _, model := range resourceModels {
-		where := apiwrite.OnServer
+		where := sqltext.SQL(apiwrite.OnServer)
 		switch model {
 		case "Service":
 			where = `server_id=$1`
 		case "StandalonePostgresql":
 			where += ` AND id<>0` // The database of Coolify itself.
 		}
-		ids, err := apiwrite.Column[int64](ctx, d.DB, `SELECT id FROM `+stopping.Tables[model]+` WHERE deleted_at IS NULL AND `+where+` ORDER BY id`, s.ID)
+		ids, err := apiwrite.Column[int64](ctx, d.DB, `SELECT id FROM `+sqltext.Name(stopping.Tables[model])+` WHERE deleted_at IS NULL AND `+where+` ORDER BY id`, s.ID)
 		if err != nil {
 			return false, err
 		}
@@ -319,7 +320,7 @@ func eraseServer(ctx context.Context, d *live.Deps, s *stopping.Server) error {
 }
 
 // deregisterRunners removes the registered runners of the selected executions from GitHub.
-func deregisterRunners(u *apiwrite.Unit, where string, args ...any) error {
+func deregisterRunners(u *apiwrite.Unit, where sqltext.SQL, args ...any) error {
 	rows, err := u.Tx.QueryContext(u.Ctx, `SELECT github_app_id, runner_id FROM github_runner_executions WHERE status IN ('provisioning','idle','running') AND runner_id IS NOT NULL AND `+where+` ORDER BY id`, args...)
 	if err != nil {
 		return err

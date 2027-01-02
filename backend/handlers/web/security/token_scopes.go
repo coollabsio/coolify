@@ -8,6 +8,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 )
 
@@ -81,7 +82,7 @@ func scopeOptions(c *webauth.Context) ([]scopeOption, error) {
 				options = append(options, scopeOption{value: "resource:" + uuid, label: columns[1] + " / " + columns[3] + " / " + columns[5],
 					parents: []string{"project:" + project, "environment:" + environment}})
 			}
-		}, `SELECT p.uuid,p.name,e.uuid,e.name,r.uuid,r.name FROM `+table+` r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
+		}, `SELECT p.uuid,p.name,e.uuid,e.name,r.uuid,r.name FROM `+sqltext.Name(table)+` r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
  WHERE p.team_id=$1 AND r.deleted_at IS NULL ORDER BY r.id`, c.Team.ID)
 		if err != nil {
 			return nil, err
@@ -101,7 +102,7 @@ func scopeOptions(c *webauth.Context) ([]scopeOption, error) {
 	return out, err
 }
 
-func rows(c *webauth.Context, each func(columns []string), query string, args ...any) error {
+func rows(c *webauth.Context, each func(columns []string), query sqltext.SQL, args ...any) error {
 	list, err := c.App.DB.QueryContext(context.Context(c), query, args...)
 	if err != nil {
 		return err

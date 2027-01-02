@@ -8,11 +8,12 @@ import (
 	"app/internal/access"
 	"app/internal/apiview"
 	"app/internal/redaction"
+	"app/internal/sqltext"
 )
 
 // Activity and import status are local reads. The output of an import also needs
 // the update permission on the service.
-func activity(ctx context.Context, db *sql.DB, p access.Principal, s apiview.ServiceRecord, activityID, databaseUUID string) (apiview.ServiceItem, error) {
+func activity(ctx context.Context, db *sqltext.DB, p access.Principal, s apiview.ServiceRecord, activityID, databaseUUID string) (apiview.ServiceItem, error) {
 	id, err := strconv.ParseInt(activityID, 10, 64)
 	if err != nil || id < 0 {
 		return nil, sql.ErrNoRows

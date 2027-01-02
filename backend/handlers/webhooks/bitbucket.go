@@ -10,6 +10,7 @@ import (
 	"app/internal/gitevents"
 	"app/internal/phpvalue"
 	"app/internal/previews"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -107,7 +108,7 @@ func bitbucketManual(d *delivery) (*apiwrite.Response, error) {
 	}
 	apps := []*models.Application{}
 	for _, name := range names {
-		where, args := "git_branch=ANY($1)", []any{branches}
+		where, args := sqltext.SQL("git_branch=ANY($1)"), []any{branches}
 		if event.action == "close" {
 			where, args = "", nil
 		}

@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/phpserialize"
+	"app/internal/sqltext"
 )
 
 // unavailable is an error of the database, after which the job can be read later.
@@ -55,7 +56,7 @@ func (r *reader) restore(class string, v *phpserialize.Value, args handoff.Args)
 	return nil
 }
 
-func (r *reader) find(args handoff.Args, name, model, query string, values ...any) error {
+func (r *reader) find(args handoff.Args, name, model string, query sqltext.SQL, values ...any) error {
 	var id int64
 	err := r.db.QueryRowContext(r.ctx, query, values...).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {

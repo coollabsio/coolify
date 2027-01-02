@@ -4,6 +4,7 @@ import (
 	"app/internal/api"
 	"app/internal/apipage"
 	"app/internal/apiview"
+	"app/internal/sqltext"
 )
 
 // Explicit projections keep new database columns private by default. A system-wide
@@ -44,7 +45,7 @@ func ListGithub(c *api.Context) { listSources(c, github, false) }
 func ListGitlab(c *api.Context) { listSources(c, gitlab, false) }
 func ListGitea(c *api.Context)  { listSources(c, gitea, true) }
 
-func listSources(c *api.Context, query string, isGitea bool) {
+func listSources(c *api.Context, query sqltext.SQL, isGitea bool) {
 	reveal := c.P.Admin && c.P.Sensitive
 	rows, err := c.DB.QueryContext(c.R.Context(), query, c.P.TeamID, reveal)
 	if err != nil {

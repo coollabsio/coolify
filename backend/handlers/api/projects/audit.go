@@ -2,7 +2,6 @@ package projects
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"strconv"
@@ -13,6 +12,7 @@ import (
 	"app/internal/api"
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 func auditValue(text *string) *string {
@@ -23,7 +23,7 @@ func auditValue(text *string) *string {
 	return &value
 }
 
-func projectEffects(ctx context.Context, c *api.Context, tx *sql.Tx, before, after summary) error {
+func projectEffects(ctx context.Context, c *api.Context, tx *sqltext.Tx, before, after summary) error {
 	fields := []string{}
 	changes := make(map[string]any)
 	if before.Name != after.Name {
@@ -41,7 +41,7 @@ func projectEffects(ctx context.Context, c *api.Context, tx *sql.Tx, before, aft
 	return writeAudit(ctx, c, tx, c.P.ModelSource()+".project.updated", "project", "updated", after, map[string]any{"changed_fields": fields}, changes)
 }
 
-func writeAudit(ctx context.Context, c *api.Context, tx *sql.Tx, event, resource, action string, item summary, meta, changes map[string]any) error {
+func writeAudit(ctx context.Context, c *api.Context, tx *sqltext.Tx, event, resource, action string, item summary, meta, changes map[string]any) error {
 	r, p := c.R, c.P
 	// Eloquent's encrypted:array cast encrypts JSON without PHP serialization.
 	var encrypted *string

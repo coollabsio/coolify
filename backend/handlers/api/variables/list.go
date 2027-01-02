@@ -12,6 +12,7 @@ import (
 	"app/internal/api"
 	"app/internal/apipage"
 	"app/internal/cryptreader"
+	"app/internal/sqltext"
 	"go.laravel.com/crypt"
 )
 
@@ -23,7 +24,7 @@ var (
 
 type reader struct {
 	ctx   context.Context
-	tx    *sql.Tx
+	tx    *sqltext.Tx
 	user  access.Principal
 	crypt *crypt.Encrypter
 }
@@ -146,7 +147,7 @@ func (q *reader) shared(kind, uuid, env string) ([]map[string]any, error) {
 	rows, err := q.tx.QueryContext(q.ctx, `SELECT row_to_json(fields), CASE WHEN $4 AND NOT fields.is_shown_once THEN s.value END
  FROM shared_environment_variables s
  CROSS JOIN LATERAL (SELECT id,key,type,is_shown_once,is_literal,is_multiline,comment,`+timestamps+`) fields
- WHERE s.team_id=$1 AND s.type=$2 AND s.`+kind+`_id=$3 ORDER BY s.id`, p.TeamID, kind, id, reveal)
+ WHERE s.team_id=$1 AND s.type=$2 AND s.`+sqltext.Name(kind)+`_id=$3 ORDER BY s.id`, p.TeamID, kind, id, reveal)
 	if err != nil {
 		return nil, err
 	}

@@ -11,6 +11,7 @@ import (
 	"app/internal/access"
 	"app/internal/api"
 	"app/internal/apipage"
+	"app/internal/sqltext"
 )
 
 type backupOwner struct {
@@ -50,7 +51,7 @@ func failBackups(w http.ResponseWriter, err error, missing string) {
 
 // openBackups starts the transaction of a read and finds the resource of the route, which is an "application", "database" or "service".
 // It answers the request itself when that fails.
-func openBackups(c *api.Context, kind, missing string) (*sql.Tx, backupOwner, bool) {
+func openBackups(c *api.Context, kind, missing string) (*sqltext.Tx, backupOwner, bool) {
 	ctx := c.R.Context()
 	tx, err := c.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
@@ -184,7 +185,7 @@ func storageBackupExecutions(c *api.Context, kind string) {
 }
 
 // findVolumeSchedule answers the request itself when the storage has no schedule.
-func findVolumeSchedule(c *api.Context, tx *sql.Tx, owner backupOwner) (int64, json.RawMessage, bool) {
+func findVolumeSchedule(c *api.Context, tx *sqltext.Tx, owner backupOwner) (int64, json.RawMessage, bool) {
 	var id sql.NullInt64
 	var schedule json.RawMessage
 	err := tx.QueryRowContext(c.R.Context(), volumeSchedule, owner.model, owner.id, owner.team, c.R.PathValue("storage_uuid")).Scan(&id, &schedule)
@@ -201,8 +202,8 @@ func findVolumeSchedule(c *api.Context, tx *sql.Tx, owner backupOwner) (int64, j
 
 // Keep polymorphic IDs paired with their resource type, even if a service,
 // standalone database, and application share the same numeric ID.
-func lookupBackupOwner(ctx context.Context, db *sql.Tx, p access.Principal, kind, uuid string) (backupOwner, error) {
-	query := standaloneDatabases
+func lookupBackupOwner(ctx context.Context, db *sqltext.Tx, p access.Principal, kind, uuid string) (backupOwner, error) {
+	query := sqltext.SQL(standaloneDatabases)
 	switch kind {
 	case "application":
 		query = `SELECT id, 'App\Models\Application' AS model, environment_id FROM applications WHERE uuid=$1 AND deleted_at IS NULL`

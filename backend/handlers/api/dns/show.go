@@ -15,6 +15,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/dns"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 type zone struct {
@@ -25,7 +26,7 @@ type zone struct {
 	auto, proxying bool
 }
 
-func zones(ctx context.Context, db *sql.DB, team int64, order string) ([]zone, error) {
+func zones(ctx context.Context, db *sqltext.DB, team int64, order sqltext.SQL) ([]zone, error) {
 	rows, err := db.QueryContext(ctx, `
         SELECT z.name,z.account_name,t.uuid,t.name,
             (SELECT count(*) FROM managed_dns_records r WHERE r.dns_provider_zone_id=z.id),
@@ -88,7 +89,7 @@ func Service(c *api.Context) {
 	status(c, serviceTarget, "Service")
 }
 
-func status(c *api.Context, query, kind string) {
+func status(c *api.Context, query sqltext.SQL, kind string) {
 	w, p := c.W, c.P
 	ctx, uuid := c.R.Context(), c.R.PathValue("uuid")
 	var id int64
@@ -147,7 +148,7 @@ func status(c *api.Context, query, kind string) {
 	apipage.Write(w, 200, map[string]any{"default_address": first, "public_addresses": public, "hostnames": hosts})
 }
 
-func serviceHostnames(ctx context.Context, db *sql.DB, id int64) ([]string, error) {
+func serviceHostnames(ctx context.Context, db *sqltext.DB, id int64) ([]string, error) {
 	rows, err := db.QueryContext(ctx, `SELECT coalesce(fqdn,'') FROM service_applications WHERE service_id=$1 AND deleted_at IS NULL ORDER BY id`, id)
 	if err != nil {
 		return nil, err
@@ -183,7 +184,7 @@ func providers(zones []zone, hostname string) []map[string]any {
 	return items
 }
 
-func records(ctx context.Context, db *sql.DB, team int64, names []string) (map[string][]json.RawMessage, error) {
+func records(ctx context.Context, db *sqltext.DB, team int64, names []string) (map[string][]json.RawMessage, error) {
 	rows, err := db.QueryContext(ctx, `
         SELECT r.name,jsonb_build_object('uuid',r.uuid,'hostname',r.name,'type',r.type,'address',r.content,
             'owned',r.owned,'integration_token_uuid',t.uuid)

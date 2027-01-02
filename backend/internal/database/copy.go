@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"modernc.org/sqlite"
+
+	"app/internal/sqltext"
 )
 
 func sqlitePath(address string) string {
@@ -30,7 +32,7 @@ func CopySQLite(ctx context.Context, address, target string) error {
 
 // ReplaceSQLite puts the content of a copy into the database, in one transaction. A program with the open database reads the new
 // content after it. check gets the copy first, and its error stops the change.
-func ReplaceSQLite(ctx context.Context, address, source string, check func(copied *sql.DB) error) error {
+func ReplaceSQLite(ctx context.Context, address, source string, check func(copied *sqltext.DB) error) error {
 	copied, err := sql.Open("sqlite", sqliteFile(source, "mode", "ro"))
 	if err != nil {
 		return err
@@ -43,7 +45,7 @@ func ReplaceSQLite(ctx context.Context, address, source string, check func(copie
 	if state != "ok" {
 		return errors.New("the file is damaged: " + state)
 	}
-	if err := check(copied); err != nil {
+	if err := check(sqltext.New(copied)); err != nil {
 		return err
 	}
 	db, err := sql.Open("sqlite", sqliteFile(sqlitePath(address), "_pragma", "journal_mode(wal)"))

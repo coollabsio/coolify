@@ -15,6 +15,7 @@ import (
 	"app/internal/notify"
 	"app/internal/secretmanager"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 	"app/models"
 )
@@ -59,7 +60,7 @@ func LoadWithTrashed(ctx context.Context, d Deps, model string, id int64) (*Data
 	return load(ctx, d, model, id, (*apiwrite.Unit).ListTrashed)
 }
 
-func load(ctx context.Context, d Deps, model string, id int64, list func(u *apiwrite.Unit, kind, order, where string, args ...any) ([]*apiwrite.Record, error)) (*Database, error) {
+func load(ctx context.Context, d Deps, model string, id int64, list func(u *apiwrite.Unit, kind string, order, where sqltext.SQL, args ...any) ([]*apiwrite.Record, error)) (*Database, error) {
 	table := stopping.Tables[model]
 	if table == "" || !strings.HasPrefix(model, "Standalone") {
 		return nil, errors.New("unknown database class")
@@ -74,7 +75,7 @@ func load(ctx context.Context, d Deps, model string, id int64, list func(u *apiw
 		}
 		db.Record = rows[0]
 		return u.Tx.QueryRowContext(ctx, `SELECT p.team_id, p.name, e.name, coalesce(d.server_id, w.server_id), coalesce(d.network, w.network)
- FROM `+table+` r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id`+apiwrite.DestinationJoins+` WHERE r.id=$1`, id).
+ FROM `+sqltext.Name(table)+` r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id`+apiwrite.DestinationJoins+` WHERE r.id=$1`, id).
 			Scan(&db.team, &db.project, &db.environment, &server, &network)
 	})
 	if err != nil {

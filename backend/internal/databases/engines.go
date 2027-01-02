@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"app/internal/apiwrite"
+	"app/internal/sqltext"
 )
 
 type rules string
@@ -26,8 +27,8 @@ type field struct {
 }
 
 type Engine struct {
-	Name    string // In the route, the name of a new database and the audit event.
-	image   string // Set by the create function. The other engines use the default of the column.
+	Name    sqltext.SQL // In the route, the name of a new database and the audit event.
+	image   string      // Set by the create function. The other engines use the default of the column.
 	secrets []string
 	fields  []field
 	// Bare is a create reply with only the uuid.
@@ -63,7 +64,7 @@ var Engines = []Engine{
 func EngineNames() []string {
 	names := make([]string, len(Engines))
 	for i, e := range Engines {
-		names[i] = e.Name
+		names[i] = string(e.Name)
 	}
 	return names
 }
@@ -73,14 +74,14 @@ func EngineOf(rec *apiwrite.Record) Engine {
 }
 
 func EngineNamed(name string) Engine {
-	return Engines[slices.IndexFunc(Engines, func(e Engine) bool { return e.Name == name })]
+	return Engines[slices.IndexFunc(Engines, func(e Engine) bool { return string(e.Name) == name })]
 }
 
 // kind is the snake case name of the model.
-func (e Engine) kind() string { return "standalone_" + e.Name }
+func (e Engine) kind() sqltext.SQL { return "standalone_" + e.Name }
 
 // TypeOf is $database->type().
-func TypeOf(rec *apiwrite.Record) string { return "standalone-" + EngineOf(rec).Name }
+func TypeOf(rec *apiwrite.Record) string { return string("standalone-" + EngineOf(rec).Name) }
 
 func (e Engine) Rules() []apiwrite.FieldRules {
 	var out []apiwrite.FieldRules
@@ -137,5 +138,5 @@ func (e Engine) DecodeConfig(in apiwrite.Input) error {
 
 // IsEngine tells whether the name is one of DATABASE_TYPES.
 func IsEngine(name string) bool {
-	return slices.ContainsFunc(Engines, func(e Engine) bool { return e.Name == name })
+	return slices.ContainsFunc(Engines, func(e Engine) bool { return string(e.Name) == name })
 }

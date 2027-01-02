@@ -12,6 +12,7 @@ import (
 	"app/internal/deployresource"
 	"app/internal/phpvalue"
 	"app/internal/previews"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -178,7 +179,7 @@ func CreatePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 }
 
 func sourceGitType(c *apiwrite.Call, app *apiwrite.Resource) (any, error) {
-	var kind, table string
+	var kind, table sqltext.SQL
 	switch app.Text("source_type") {
 	case `App\Models\GithubApp`:
 		kind, table = "github", "github_apps"
@@ -193,7 +194,7 @@ func sourceGitType(c *apiwrite.Call, app *apiwrite.Resource) (any, error) {
 	if err != nil || !found {
 		return nil, err
 	}
-	return kind, nil
+	return string(kind), nil
 }
 
 // ApprovePreview is ApproveForkPreviewCommit. The approval is saved before the

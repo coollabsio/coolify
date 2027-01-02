@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"app/internal/scopes"
+	"app/internal/sqltext"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/redis/go-redis/v9"
 )
@@ -46,13 +47,14 @@ func TestReadGuard(t *testing.T) {
 	if dsn == "" {
 		t.Skip("requires TEST_DATABASE_URL")
 	}
-	db, err := sql.Open("pgx", dsn)
+	pool, err := sql.Open("pgx", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
+	db := sqltext.New(pool)
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	exec := func(query string, args ...any) {
+	exec := func(query sqltext.SQL, args ...any) {
 		t.Helper()
 		if _, err := db.ExecContext(t.Context(), query, args...); err != nil {
 			t.Fatal(err)
@@ -156,7 +158,7 @@ func TestReadGuard(t *testing.T) {
  CREATE TEMP TABLE audit_events(id bigserial,team_id bigint,event text,source text,action text,level text,
  actor_type text,actor_id bigint,actor_name text,actor_email text,actor_token_id bigint,actor_token_name text,
  resource_type text,description text,metadata json,ip_address text,user_agent text,created_at timestamp);`)
-	count := func(query string, want int) {
+	count := func(query sqltext.SQL, want int) {
 		t.Helper()
 		var got int
 		if err := db.QueryRowContext(t.Context(), query).Scan(&got); err != nil || got != want {

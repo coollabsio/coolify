@@ -1,11 +1,11 @@
 package vulnerabilities
 
 import (
-	"database/sql"
 	"net/http"
 	"strings"
 
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 // Marker is the security marker of a resource in a list, from the stored security status.
@@ -20,7 +20,7 @@ var markerTexts = map[string]string{"update_now": "Update now", "no_fix": "No fi
 
 // Markers is VulnerabilityMarkers::for() by UUID. It covers the resources of the team, or those of one environment.
 // The caller hides the resources that the user cannot see.
-func Markers(r *http.Request, db *sql.DB, team int64, environment string) (map[string]Marker, error) {
+func Markers(r *http.Request, db *sqltext.DB, team int64, environment string) (map[string]Marker, error) {
 	l, err := begin(r, db, team)
 	if err != nil {
 		return nil, err

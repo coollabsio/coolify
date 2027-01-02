@@ -8,6 +8,7 @@ import (
 
 	"app/handlers/api/system"
 	"app/internal/api"
+	"app/internal/sqltext"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -24,14 +25,15 @@ func TestMigrationReadiness(t *testing.T) {
 	if url == "" {
 		t.Skip("set TEST_DATABASE_URL for PostgreSQL tests")
 	}
-	db, err := sql.Open("pgx", url)
+	pool, err := sql.Open("pgx", url)
 	if err != nil {
 		t.Fatal(err)
 	}
+	db := sqltext.New(pool)
 	defer db.Close()
 	// Keep every check on the same connection and hide permanent tables.
 	db.SetMaxOpenConns(1)
-	exec := func(query string) {
+	exec := func(query sqltext.SQL) {
 		t.Helper()
 		if _, err := db.ExecContext(t.Context(), query); err != nil {
 			t.Fatal(err)

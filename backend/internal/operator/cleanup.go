@@ -24,6 +24,7 @@ import (
 	"app/internal/projectconfig"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 	"app/models"
 	"github.com/jackc/pgx/v5"
 )
@@ -104,11 +105,14 @@ func pruneTokens(c *Console) error {
 	return nil
 }
 
-// named are the models of cleanup:names. The third text tells that a deleted row stays in the table.
-var named = []struct {
-	model, table string
-	trashed      bool
-}{
+type namedModel struct {
+	model   string
+	table   sqltext.SQL
+	trashed bool
+}
+
+// named are the models of cleanup:names. The third value tells that a deleted row stays in the table.
+var named = []namedModel{
 	{"Project", "projects", false}, {"Environment", "environments", false}, {"Application", "applications", true}, {"Service", "services", true}, {"Server", "servers", true}, {"Team", "teams", false},
 	{"StandalonePostgresql", "standalone_postgresqls", true}, {"StandaloneMysql", "standalone_mysqls", true}, {"StandaloneRedis", "standalone_redis", true}, {"StandaloneMongodb", "standalone_mongodbs", true},
 	{"StandaloneMariadb", "standalone_mariadbs", true}, {"StandaloneKeydb", "standalone_keydbs", true}, {"StandaloneDragonfly", "standalone_dragonflies", true}, {"StandaloneClickhouse", "standalone_clickhouses", true},
@@ -128,10 +132,7 @@ func cleanName(name string) string {
 func cleanupNames(c *Console) error {
 	models := named
 	if filter := c.Text("model"); filter != "" {
-		at := slices.IndexFunc(named, func(m struct {
-			model, table string
-			trashed      bool
-		}) bool {
+		at := slices.IndexFunc(named, func(m namedModel) bool {
 			return m.model == filter
 		})
 		if at < 0 {
@@ -270,7 +271,7 @@ type deployment struct {
 	created string
 }
 
-func (c *Console) deployments(where string, args ...any) ([]deployment, error) {
+func (c *Console) deployments(where sqltext.SQL, args ...any) ([]deployment, error) {
 	rows, err := c.DB.QueryContext(c, `SELECT id,deployment_uuid,server_id,to_char(created_at,'YYYY-MM-DD HH24:MI:SS') FROM application_deployment_queues WHERE status IN ('in_progress','queued') AND `+where+` ORDER BY id`, args...)
 	if err != nil {
 		return nil, err
@@ -360,7 +361,7 @@ func checkDeployments(c *Console) error {
 }
 
 func clearSearch(c *Console) error {
-	condition, args := "true", []any{}
+	condition, args := sqltext.SQL("true"), []any{}
 	if !c.Flag("all") {
 		if c.Text("team") == "" || c.Text("team") == "0" {
 			return c.Fail("No authenticated user found. Use --team=ID or --all option.")

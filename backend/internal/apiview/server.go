@@ -3,10 +3,10 @@ package apiview
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 
 	"app/internal/access"
+	"app/internal/sqltext"
 )
 
 // Explicit projections keep new database columns private until reviewed.
@@ -55,8 +55,8 @@ const serverSettingColumns = `t.id,t.is_swarm_manager,t.is_jump_server,t.is_buil
 
 type serverObject = map[string]any
 
-func ServerProjection(p access.Principal, list, nested bool) string {
-	server, settings := serverDetail, serverSettingColumns
+func ServerProjection(p access.Principal, list, nested bool) sqltext.SQL {
+	server, settings := sqltext.SQL(serverDetail), sqltext.SQL(serverSettingColumns)
 	if list {
 		server = serverSummary
 	} else if !nested {
@@ -77,7 +77,7 @@ func ServerProjection(p access.Principal, list, nested bool) string {
 	return serverQuery(server, settings)
 }
 
-func serverQuery(server, settings string) string {
+func serverQuery(server, settings sqltext.SQL) sqltext.SQL {
 	return `SELECT row_to_json(server_data),row_to_json(settings_data)
  FROM servers s JOIN server_settings t ON t.server_id=s.id
  CROSS JOIN LATERAL (SELECT ` + server + `) server_data
@@ -135,14 +135,14 @@ func ReadServer(row interface{ Scan(...any) error }, p access.Principal, list, n
 
 // NestedServer returns the Laravel relationship shape for resource payloads. Scope
 // even the numeric foreign key to the same team as the authenticated caller.
-func NestedServer(ctx context.Context, db *sql.DB, p access.Principal, serverID int64) (map[string]any, error) {
+func NestedServer(ctx context.Context, db *sqltext.DB, p access.Principal, serverID int64) (map[string]any, error) {
 	row := db.QueryRowContext(ctx, ServerProjection(p, false, true)+` AND s.id=$2`, p.TeamID, serverID)
 	return ReadServer(row, p, false, true)
 }
 
 // NestedServerPublicSettings mirrors environment detail. The resource can expose
 // the server's validation logs without exposing hidden server settings.
-func NestedServerPublicSettings(ctx context.Context, db *sql.DB, p access.Principal, serverID int64) (map[string]any, error) {
+func NestedServerPublicSettings(ctx context.Context, db *sqltext.DB, p access.Principal, serverID int64) (map[string]any, error) {
 	if !p.ServerSensitive {
 		return NestedServer(ctx, db, p, serverID)
 	}

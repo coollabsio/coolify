@@ -18,6 +18,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/sentinelmetrics"
+	"app/internal/sqltext"
 	"app/internal/teamresources"
 	"app/internal/webauth"
 	"app/internal/webshell"
@@ -450,7 +451,7 @@ func containersOf(c *webauth.Context, ids []string) (map[string]containerMeta, e
 		return found, nil
 	}
 	for _, table := range slices.Concat(teamresources.Tables, []string{"service_databases"}) {
-		image, from := "r.image", ""
+		image, from := sqltext.SQL("r.image"), sqltext.SQL("")
 		switch table {
 		case "applications":
 			image = "r.docker_registry_image_name"
@@ -462,7 +463,7 @@ func containersOf(c *webauth.Context, ids []string) (map[string]containerMeta, e
 		if from == "" {
 			from = " JOIN environments e ON e.id=r.environment_id"
 		}
-		err := webshell.Rows(c, "SELECT r.uuid,r.name,COALESCE("+image+",''),p.uuid,e.uuid FROM "+table+" r"+from+
+		err := webshell.Rows(c, "SELECT r.uuid,r.name,COALESCE("+image+",''),p.uuid,e.uuid FROM "+sqltext.Name(table)+" r"+from+
 			" JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1 AND r.deleted_at IS NULL AND r.uuid=ANY($2) ORDER BY r.id", func(rows *sql.Rows) error {
 			var uuid, name, image, project, environment string
 			if err := rows.Scan(&uuid, &name, &image, &project, &environment); err != nil {

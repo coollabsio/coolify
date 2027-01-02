@@ -21,6 +21,7 @@ import (
 	"app/internal/live"
 	"app/internal/remote"
 	"app/internal/resourcestatus"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 	"app/models"
 )
@@ -182,7 +183,7 @@ func (s *source) isService() bool     { return s.ref.Model == "Service" }
 func (s *source) isRunning(ctx context.Context) (bool, error) {
 	if !s.isService() {
 		var status string
-		if err := s.DB.QueryRowContext(ctx, "SELECT coalesce(status,'') FROM "+s.resource.Table+" WHERE id=$1", s.ref.ID).Scan(&status); err != nil {
+		if err := s.DB.QueryRowContext(ctx, "SELECT coalesce(status,'') FROM "+sqltext.Name(s.resource.Table)+" WHERE id=$1", s.ref.ID).Scan(&status); err != nil {
 			return false, err
 		}
 		var others []string

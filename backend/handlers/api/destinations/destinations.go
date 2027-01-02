@@ -11,6 +11,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -75,7 +76,7 @@ func Create(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.AuthorizeAdmin(""); err != nil {
 		return nil, err
 	}
-	taken, err := c.Exists(apiwrite.ModelOf(kind).Table+" WHERE server_id=$1 AND network=$2", server.ID, network)
+	taken, err := c.Exists(sqltext.Name(apiwrite.ModelOf(kind).Table)+" WHERE server_id=$1 AND network=$2", server.ID, network)
 	if err != nil {
 		return nil, err
 	}

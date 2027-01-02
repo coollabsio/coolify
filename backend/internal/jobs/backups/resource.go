@@ -8,11 +8,12 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 )
 
 // loadServer returns nil when the server is gone.
-func loadServer(ctx context.Context, db *sql.DB, id int64) (*remote.Server, error) {
+func loadServer(ctx context.Context, db *sqltext.DB, id int64) (*remote.Server, error) {
 	server, err := remote.LoadServer(ctx, db, id)
 	if errors.Is(err, remote.ErrServerNotFound) {
 		return nil, nil
@@ -22,7 +23,7 @@ func loadServer(ctx context.Context, db *sql.DB, id int64) (*remote.Server, erro
 
 // serverOf returns the server of the destination of a resource, or nil. from
 // selects the row with the alias r.
-func serverOf(ctx context.Context, db *sql.DB, from string, args ...any) (*int64, error) {
+func serverOf(ctx context.Context, db *sqltext.DB, from sqltext.SQL, args ...any) (*int64, error) {
 	var id sql.NullInt64
 	err := db.QueryRowContext(ctx, `SELECT s.id FROM `+from+apiwrite.DestinationJoins+`
 		LEFT JOIN servers s ON s.id = COALESCE(d.server_id, w.server_id) AND s.deleted_at IS NULL LIMIT 1`, args...).Scan(&id)
@@ -33,7 +34,7 @@ func serverOf(ctx context.Context, db *sql.DB, from string, args ...any) (*int64
 }
 
 // databaseServer is ScheduledDatabaseBackup::server().
-func databaseServer(ctx context.Context, db *sql.DB, class string, id int64) (*int64, error) {
+func databaseServer(ctx context.Context, db *sqltext.DB, class string, id int64) (*int64, error) {
 	model := strings.TrimPrefix(class, `App\Models\`)
 	if model == "ServiceDatabase" {
 		// owner() is the service, or the application of a Compose deployment.
@@ -45,12 +46,12 @@ func databaseServer(ctx context.Context, db *sql.DB, class string, id int64) (*i
 	if !ok {
 		return nil, nil
 	}
-	return serverOf(ctx, db, `(SELECT destination_id, destination_type FROM `+table+` WHERE id = $1 AND deleted_at IS NULL) r`, id)
+	return serverOf(ctx, db, `(SELECT destination_id, destination_type FROM `+sqltext.Name(table)+` WHERE id = $1 AND deleted_at IS NULL) r`, id)
 }
 
 // volumeServer is ScheduledVolumeBackup::server().
-func volumeServer(ctx context.Context, db *sql.DB, class string, id int64) (*int64, error) {
-	storage := map[string]string{`App\Models\LocalPersistentVolume`: "local_persistent_volumes", `App\Models\LocalFileVolume`: "local_file_volumes"}[class]
+func volumeServer(ctx context.Context, db *sqltext.DB, class string, id int64) (*int64, error) {
+	storage := map[string]sqltext.SQL{`App\Models\LocalPersistentVolume`: "local_persistent_volumes", `App\Models\LocalFileVolume`: "local_file_volumes"}[class]
 	if storage == "" {
 		return nil, nil
 	}
@@ -64,7 +65,7 @@ func volumeServer(ctx context.Context, db *sql.DB, class string, id int64) (*int
 		return nil, err
 	}
 	model := strings.TrimPrefix(kind.String, `App\Models\`)
-	part := map[string]string{"ServiceApplication": "service_applications", "ServiceDatabase": "service_databases"}[model]
+	part := map[string]sqltext.SQL{"ServiceApplication": "service_applications", "ServiceDatabase": "service_databases"}[model]
 	if part == "" {
 		return databaseServer(ctx, db, kind.String, resource.Int64)
 	}

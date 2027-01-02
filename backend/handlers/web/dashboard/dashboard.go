@@ -17,6 +17,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/places"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 	"app/internal/teamresources"
 	"app/internal/webauth"
 	"app/internal/webshell"
@@ -157,7 +158,7 @@ func pendingInvitations(c *webauth.Context) ([]inertia.Props, error) {
 // latestDeployments are the active and the recent deployments of the applications that the user can see.
 func latestDeployments(c *webauth.Context, access *webauth.Access) (any, error) {
 	projects, environments, resources := access.Scope()
-	list := func(condition, order string) ([]inertia.Props, error) {
+	list := func(condition, order sqltext.SQL) ([]inertia.Props, error) {
 		now, out := c.App.Now(), []inertia.Props{}
 		return out, webshell.Rows(c, `SELECT q.deployment_uuid,q.deployment_url,q.application_name,q.pull_request_id,q.server_name,q.status,q.scan_gate_result,q.created_at,q.finished_at,
  CASE WHEN a.deleted_at IS NULL THEN p.name ELSE '' END,CASE WHEN a.deleted_at IS NULL THEN e.name ELSE '' END

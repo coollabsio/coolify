@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"app/internal/phpserialize"
+	"app/internal/sqltext"
 	"go.laravel.com/crypt"
 )
 
@@ -21,7 +22,7 @@ var ErrUnreadable = errors.New("websession: PHP stored a value that Go cannot ke
 // Store is the "database" session driver with encryption, the default of a production installation, or the "redis" driver
 // when Redis is set.
 type Store struct {
-	DB       *sql.DB
+	DB       *sqltext.DB
 	Redis    *Redis
 	Crypt    *crypt.Encrypter
 	Lifetime time.Duration
@@ -158,7 +159,7 @@ func (st *Store) Save(ctx context.Context, s *Session, v Visitor) error {
 			return fmt.Errorf("delete session: %w", err)
 		}
 	}
-	query := `UPDATE sessions SET user_id=$2,ip_address=$3,user_agent=$4,payload=$5,last_activity=$6 WHERE id=$1`
+	query := sqltext.SQL(`UPDATE sessions SET user_id=$2,ip_address=$3,user_agent=$4,payload=$5,last_activity=$6 WHERE id=$1`)
 	if !s.exists {
 		query = `INSERT INTO sessions(id,user_id,ip_address,user_agent,payload,last_activity) VALUES($1,$2,$3,$4,$5,$6)
  ON CONFLICT(id) DO UPDATE SET user_id=$2,ip_address=$3,user_agent=$4,payload=$5,last_activity=$6`

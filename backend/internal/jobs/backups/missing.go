@@ -10,6 +10,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/phptime"
+	"app/internal/sqltext"
 	"app/internal/throttle"
 )
 
@@ -45,7 +46,7 @@ type missing struct {
 	kind               string
 }
 
-func checkMissing(ctx context.Context, d *live.Deps, model, notification, query string, server func(*missing) (*int64, error)) error {
+func checkMissing(ctx context.Context, d *live.Deps, model, notification string, query sqltext.SQL, server func(*missing) (*int64, error)) error {
 	for last := (sql.NullInt64{}); ; {
 		batch, err := missingBatch(ctx, d.DB, query, last)
 		if err != nil {
@@ -63,7 +64,7 @@ func checkMissing(ctx context.Context, d *live.Deps, model, notification, query 
 	}
 }
 
-func missingBatch(ctx context.Context, db *sql.DB, query string, last sql.NullInt64) ([]*missing, error) {
+func missingBatch(ctx context.Context, db *sqltext.DB, query sqltext.SQL, last sql.NullInt64) ([]*missing, error) {
 	rows, err := db.QueryContext(ctx, query, last)
 	if err != nil {
 		return nil, err

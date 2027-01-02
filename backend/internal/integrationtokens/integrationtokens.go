@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/dns"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -154,7 +155,10 @@ func integrationContext(token *models.IntegrationToken) *apiwrite.Map {
 
 // Remove is DeleteIntegrationToken::handle(). It returns why the token was not deleted.
 func Remove(c *apiwrite.Call, token *models.IntegrationToken, source string) (blocker string, err error) {
-	for _, blocker := range []struct{ table, message string }{
+	for _, blocker := range []struct {
+		table   sqltext.SQL
+		message string
+	}{
 		{"secret_manager_links", "This token is used by one or more resources as a secret manager source. Remove those links first."},
 		{"managed_dns_records", "This token manages DNS records. Remove those domains or records first."},
 	} {

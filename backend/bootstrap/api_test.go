@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"app/internal/api"
+	"app/internal/sqltext"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -53,12 +54,12 @@ func TestPilotUsesReadOnlyConnections(t *testing.T) {
 	}
 	defer db.Close()
 	// A transaction-local probe leaves no table even if the guard is broken.
-	tx, err := db.Begin()
+	tx, err := db.BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	_, err = tx.Exec("CREATE TABLE pilot_write_probe (id bigint)")
+	_, err = tx.ExecContext(t.Context(), "CREATE TABLE pilot_write_probe (id bigint)")
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); !ok || pgErr.Code != "25006" {
 		t.Fatalf("expected PostgreSQL to reject writes, got %v", err)
 	}
@@ -71,10 +72,11 @@ func TestConcurrentTeams(t *testing.T) {
 	if url == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}
-	db, err := sql.Open("pgx", url)
+	pool, err := sql.Open("pgx", url)
 	if err != nil {
 		t.Fatal(err)
 	}
+	db := sqltext.New(pool)
 	defer db.Close()
 	db.SetMaxOpenConns(1) // PostgreSQL temporary tables are connection-local.
 	_, err = db.Exec(`
@@ -138,7 +140,7 @@ func TestParallelRequestsReuseTheirConnections(t *testing.T) {
 		})
 	}
 	requests.Wait()
-	if stats := db.Stats(); stats.MaxIdleClosed > 0 || stats.OpenConnections > 8 {
+	if stats := db.Raw().Stats(); stats.MaxIdleClosed > 0 || stats.OpenConnections > 8 {
 		t.Errorf("%d connections are open and %d were closed", stats.OpenConnections, stats.MaxIdleClosed)
 	}
 }

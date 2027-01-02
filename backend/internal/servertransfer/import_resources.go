@@ -10,13 +10,14 @@ import (
 	"app/internal/dockerconf"
 	"app/internal/phpvalue"
 	"app/internal/secretmanager"
+	"app/internal/sqltext"
 	"app/models"
 )
 
 // uuidExists checks the tables of all resource types: a resource is found by its uuid alone, whatever its type.
 func (i *importer) uuidExists(uuid string) bool {
 	for _, kind := range append([]string{"application", "service", "service_application", "service_database"}, apiwrite.Databases...) {
-		if must(i.Exists(apiwrite.ModelOf(kind).Table+" WHERE uuid=$1", uuid)) {
+		if must(i.Exists(sqltext.Name(apiwrite.ModelOf(kind).Table)+" WHERE uuid=$1", uuid)) {
 			return true
 		}
 	}
@@ -442,7 +443,7 @@ func (i *importer) schedule(kind string, payload *apiwrite.Map, ids []int64, pri
 	values.Set("s3_storage_id", primary)
 	backup := i.create(kind, i.kept(kind, payload), values)
 	for _, id := range ids {
-		must(i.Tx.ExecContext(i.Ctx, "INSERT INTO "+kind+"_s3_storage ("+kind+"_id,s3_storage_id,created_at,updated_at) VALUES ($1,$2,$3,$3)",
+		must(i.Tx.ExecContext(i.Ctx, "INSERT INTO "+sqltext.Name(kind)+"_s3_storage ("+sqltext.Name(kind)+"_id,s3_storage_id,created_at,updated_at) VALUES ($1,$2,$3,$3)",
 			backup.ID(), id, i.Now().UTC().Format(time.DateTime)))
 	}
 }
@@ -511,7 +512,7 @@ func (i *importer) ofTeam(preview *apiwrite.Record) bool {
 }
 
 func (i *importer) previews(list []item, application *apiwrite.Record) {
-	trashed := func(where string, args ...any) []*apiwrite.Record {
+	trashed := func(where sqltext.SQL, args ...any) []*apiwrite.Record {
 		return must(i.ListTrashed("application_preview", "id", where, args...))
 	}
 	for _, sent := range list {

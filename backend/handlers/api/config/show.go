@@ -4,12 +4,12 @@ package config
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 
 	"app/internal/access"
 	"app/internal/api"
 	"app/internal/apipage"
+	"app/internal/sqltext"
 )
 
 // ShowLink gives the coolify.json link of an environment.
@@ -41,7 +41,7 @@ const linkQuery = `SELECT l.id, json_build_object(
  LEFT JOIN environment_config_revisions last ON last.id=l.last_applied_revision_id AND last.link_id=l.id
  WHERE p.team_id=$1 AND l.uuid=$2`
 
-func load(ctx context.Context, db *sql.DB, p access.Principal, uuid string, revisions bool) (any, error) {
+func load(ctx context.Context, db *sqltext.DB, p access.Principal, uuid string, revisions bool) (any, error) {
 	var id int64
 	var result json.RawMessage
 	if err := db.QueryRowContext(ctx, linkQuery, p.TeamID, uuid).Scan(&id, &result); err != nil {

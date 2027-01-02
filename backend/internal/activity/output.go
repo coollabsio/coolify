@@ -7,6 +7,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/remote"
+	"app/internal/sqltext"
 )
 
 // output writes the lines of a running command to its activity.
@@ -28,7 +29,7 @@ func newOutput(ctx context.Context, s *apiwrite.Service, now func() time.Time, r
 	return &output{ctx: ctx, service: s, now: now, row: r, hide: hide, begin: time.Now(), pending: map[string]*string{}}
 }
 
-func (o *output) save(ctx context.Context, columns ...string) {
+func (o *output) save(ctx context.Context, columns ...sqltext.SQL) {
 	if err := o.row.save(ctx, o.service, o.now(), columns...); err != nil && o.err == nil {
 		o.err = err
 	}

@@ -6,6 +6,7 @@ import (
 
 	"app/internal/config"
 	"app/internal/live"
+	"app/internal/sqltext"
 )
 
 const (
@@ -14,7 +15,7 @@ const (
 	datetime = "2006-01-02 15:04:05"
 )
 
-func deleteOlder(ctx context.Context, d *live.Deps, table, column string, than any, constraint string) error {
+func deleteOlder(ctx context.Context, d *live.Deps, table, column sqltext.SQL, than any, constraint sqltext.SQL) error {
 	for {
 		result, err := d.DB.ExecContext(ctx, "DELETE FROM "+table+" WHERE ctid IN (SELECT ctid FROM "+table+" WHERE "+column+" < $1"+constraint+" LIMIT $2)", than, batch)
 		if err != nil {
@@ -46,9 +47,9 @@ func DatabaseWith(ctx context.Context, d *live.Deps, o DatabaseOptions) error {
 		return err
 	}
 	for _, t := range []struct {
-		table, column string
+		table, column sqltext.SQL
 		than          any
-		constraint    string
+		constraint    sqltext.SQL
 	}{
 		{"failed_jobs", "failed_at", days(1), ""},
 		{"sessions", "last_activity", now.Add(-settings.Session.Lifetime).Unix(), ""},
@@ -65,7 +66,7 @@ func DatabaseWith(ctx context.Context, d *live.Deps, o DatabaseOptions) error {
 			if err := d.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+t.table+" WHERE "+t.column+" < $1"+t.constraint, t.than).Scan(&rows); err != nil {
 				return err
 			}
-			o.Found(t.table, rows)
+			o.Found(string(t.table), rows)
 		}
 		if !o.Delete {
 			continue

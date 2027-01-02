@@ -9,6 +9,7 @@ import (
 
 	"app/database/migrations"
 	"app/internal/database"
+	"app/internal/sqltext"
 
 	"go.laravel.com/db"
 	"go.laravel.com/db/sqlite"
@@ -18,11 +19,11 @@ import (
 // writes it. Later migrations run on it as on PostgreSQL, so each one must work on both.
 //
 //go:embed sqlite.sql
-var baseline string
+var baseline sqltext.SQL
 
 // CreateSQLite makes the schema when the file is new, and then runs the migrations that the baseline does not contain. pool is the
 // database of the package database for the same address.
-func CreateSQLite(ctx context.Context, address string, pool *sql.DB, services migrations.Services) error {
+func CreateSQLite(ctx context.Context, address string, pool *sqltext.DB, services migrations.Services) error {
 	tx, err := pool.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -54,7 +55,7 @@ func CreateSQLite(ctx context.Context, address string, pool *sql.DB, services mi
 		services.Log("Nothing to migrate.")
 		return nil
 	}
-	conn, err := db.Open(db.Config{URL: address, TimePrecision: time.Second}, translated{sqlite.Driver, pool})
+	conn, err := db.Open(db.Config{URL: address, TimePrecision: time.Second}, translated{sqlite.Driver, pool.Raw()})
 	if err != nil {
 		return err
 	}

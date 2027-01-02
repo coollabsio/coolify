@@ -18,12 +18,13 @@ import (
 	"app/internal/outbound"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"go.laravel.com/crypt"
 )
 
 // Client is safe for concurrent use. A Github value is not.
 type Client struct {
-	DB    *sql.DB
+	DB    *sqltext.DB
 	HTTP  *outbound.Client
 	Key   *crypt.Encrypter
 	Locks remote.Cache // The Laravel cache, whose locks also exclude PHP.

@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+
+	"app/internal/sqltext"
 )
 
 // The functions below read the related rows of many records with one query, in place of one query for each record in a loop. They do
@@ -31,7 +33,7 @@ func Related[T Model](ctx context.Context, ids []int64) (map[int64]*T, error) {
 
 // RelatedMany reads the models whose column has one of the IDs, by that ID: the environments of a list of projects by "project_id".
 // Each list has the order of the query.
-func RelatedMany[T Model](ctx context.Context, order, column string, ids []int64) (map[int64][]*T, error) {
+func RelatedMany[T Model](ctx context.Context, order, column sqltext.SQL, ids []int64) (map[int64][]*T, error) {
 	out := make(map[int64][]*T, len(ids))
 	if len(ids) == 0 {
 		return out, nil
@@ -41,7 +43,7 @@ func RelatedMany[T Model](ctx context.Context, order, column string, ids []int64
 		return nil, err
 	}
 	for _, m := range list {
-		id, err := keyOf(m, column)
+		id, err := keyOf(m, string(column))
 		if err != nil {
 			return nil, err
 		}

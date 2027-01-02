@@ -7,10 +7,10 @@ package envvars
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -36,11 +36,11 @@ func PlaceOf(u *apiwrite.Unit, team int64, projectUUID, environmentUUID string) 
 // OwnerOf reads the parents of a resource that the caller already authorized.
 func OwnerOf(u *apiwrite.Unit, resource *apiwrite.Record) (*Owner, error) {
 	o := &Owner{Record: resource, unit: u}
-	server := "NULL"
+	server := sqltext.SQL("NULL")
 	if resource.Model.Type == "service" {
 		server = "r.server_id"
 	}
-	from, where, args := `"`+resource.Model.Table+`" r`, "r.id=$1", []any{resource.ID()}
+	from, where, args := `"`+sqltext.Name(resource.Model.Table)+`" r`, sqltext.SQL("r.id=$1"), []any{resource.ID()}
 	if !resource.Exists {
 		from, where = "(SELECT $1::bigint AS environment_id,$2::bigint AS destination_id,$3::text AS destination_type,$4::bigint AS server_id) r", "true"
 		args = []any{resource.Raw("environment_id"), resource.Raw("destination_id"), resource.Raw("destination_type"), resource.Raw("server_id")}
@@ -108,7 +108,7 @@ func (o *Owner) List(preview bool) ([]*models.EnvironmentVariable, error) {
 // Find gives the variable with this key, or nil.
 func (o *Owner) Find(key string, preview bool) (*models.EnvironmentVariable, error) {
 	where, args := o.where(preview)
-	return o.load(where+fmt.Sprintf(" AND key=$%d", len(args)+1), append(args, key)...)
+	return o.load(where+" AND key="+sqltext.Param(len(args)+1), append(args, key)...)
 }
 
 // FindUUID gives the variable with this UUID, a production or a preview one, or nil.
@@ -116,7 +116,7 @@ func (o *Owner) FindUUID(uuid string) (*models.EnvironmentVariable, error) {
 	return o.load("resourceable_type=$1 AND resourceable_id=$2 AND uuid=$3", o.Model.Class, o.ID(), uuid)
 }
 
-func (o *Owner) load(where string, args ...any) (*models.EnvironmentVariable, error) {
+func (o *Owner) load(where sqltext.SQL, args ...any) (*models.EnvironmentVariable, error) {
 	return models.Load[models.EnvironmentVariable](o.unit.Ctx, where, args...)
 }
 
@@ -151,8 +151,8 @@ func (o *Owner) Delete(variable *models.EnvironmentVariable) error {
 	return o.unit.Delete(rec)
 }
 
-func (o *Owner) where(preview bool) (string, []any) {
-	where, args := "resourceable_type=$1 AND resourceable_id=$2", []any{o.Model.Class, o.ID()}
+func (o *Owner) where(preview bool) (sqltext.SQL, []any) {
+	where, args := sqltext.SQL("resourceable_type=$1 AND resourceable_id=$2"), []any{o.Model.Class, o.ID()}
 	if o.isApplication() {
 		where, args = where+" AND is_preview=$3", append(args, preview)
 	}

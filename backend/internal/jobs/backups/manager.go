@@ -14,6 +14,7 @@ import (
 	"app/internal/phptime"
 	"app/internal/remote"
 	"app/internal/schedule"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -192,7 +193,7 @@ func (m *manager) server(ctx context.Context, id *int64) (*target, error) {
 	return m.servers[*id], nil
 }
 
-func (m *manager) loadServers(ctx context.Context, where string, args ...any) ([]*target, error) {
+func (m *manager) loadServers(ctx context.Context, where sqltext.SQL, args ...any) ([]*target, error) {
 	rows, err := m.DB.QueryContext(ctx, `SELECT s.id, COALESCE(t.server_timezone, ''), `+remote.FunctionalServer+`,
 			team.id, COALESCE((SELECT x.stripe_invoice_paid FROM subscriptions x WHERE x.team_id = team.id ORDER BY x.id LIMIT 1), false),
 			COALESCE(t.docker_cleanup_frequency, '`+defaultCleanupTimes+`'), COALESCE(t.delete_unused_volumes, false), COALESCE(t.delete_unused_networks, false)
@@ -303,7 +304,7 @@ func (o *cleanupOwner) Scan(value any) error {
 }
 
 func (m *manager) dockerCleanups(ctx context.Context) error {
-	where := `s.ip NOT IN ` + remote.PlaceholderIPs
+	where := sqltext.SQL(`s.ip NOT IN ` + remote.PlaceholderIPs)
 	if m.Instance.Cloud {
 		where += ` AND (s.team_id = 0 OR EXISTS (SELECT 1 FROM subscriptions x WHERE x.team_id = team.id AND x.stripe_invoice_paid))`
 	}

@@ -19,6 +19,7 @@ import (
 	"app/internal/notify"
 	"app/internal/outbound"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 func init() {
@@ -60,7 +61,7 @@ func (t target) ready(ctx context.Context, d *live.Deps) error {
 		return nil
 	}
 	var id int64
-	return live.Missing(d.DB.QueryRowContext(ctx, "SELECT id FROM "+t.channel+"_notification_settings WHERE id = $1", t.settings.ID).Scan(&id))
+	return live.Missing(d.DB.QueryRowContext(ctx, "SELECT id FROM "+sqltext.Name(t.channel)+"_notification_settings WHERE id = $1", t.settings.ID).Scan(&id))
 }
 
 func (t target) post(ctx context.Context, d *live.Deps, payload any) (*outbound.Response, error) {

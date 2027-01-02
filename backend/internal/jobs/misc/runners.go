@@ -20,6 +20,7 @@ import (
 	"app/internal/live"
 	"app/internal/remote"
 	"app/internal/serversetup"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 	"app/models"
 )
@@ -79,7 +80,7 @@ func texts(raw []byte) (out []string) {
 	return out
 }
 
-func loadExecutions(ctx context.Context, db apiwrite.Querier, where string, args ...any) ([]*runnerExecution, error) {
+func loadExecutions(ctx context.Context, db apiwrite.Querier, where sqltext.SQL, args ...any) ([]*runnerExecution, error) {
 	rows, err := db.QueryContext(ctx, `SELECT id, github_app_id, uuid, status, github_runner_config_id, server_id, runner_id, workflow_job_id, started_at IS NOT NULL,
  coalesce(repository_full_name, ''), labels, coalesce(is_pull_request, false), provision_attempts, ready_at, started_at, coalesce(updated_at, 'epoch') FROM github_runner_executions WHERE `+where, args...)
 	if err != nil {
@@ -108,7 +109,7 @@ func loadExecution(ctx context.Context, d *live.Deps, id int64) (*runnerExecutio
 	return found[0], nil
 }
 
-func loadRunnerConfigs(ctx context.Context, db apiwrite.Querier, where string, args ...any) ([]*runnerConfig, error) {
+func loadRunnerConfigs(ctx context.Context, db apiwrite.Querier, where sqltext.SQL, args ...any) ([]*runnerConfig, error) {
 	rows, err := db.QueryContext(ctx, `SELECT id, server_id, labels, allow_pull_requests, max_runners, docker_mode, coalesce(runner_image, ''), coalesce(cpu_limit, ''), coalesce(memory_limit, ''), (SELECT server_metadata FROM servers WHERE servers.id=github_runner_configs.server_id AND deleted_at IS NULL)
  FROM github_runner_configs WHERE `+where, args...)
 	if err != nil {

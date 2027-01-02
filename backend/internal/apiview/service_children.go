@@ -2,11 +2,12 @@ package apiview
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"net/url"
 	"regexp"
 	"strings"
+
+	"app/internal/sqltext"
 )
 
 // Explicit projections keep new database columns private until reviewed.
@@ -25,8 +26,8 @@ const serviceApplicationColumns = serviceChildColumns + `,c.fqdn,c.required_fqdn
 
 const serviceDatabaseColumns = serviceChildColumns + `,c.public_port,c.is_public,c.custom_type,c.public_port_timeout,c.application_id`
 
-func serviceChildrenQuery(app bool) string {
-	table, cols := "service_databases", serviceDatabaseColumns
+func serviceChildrenQuery(app bool) sqltext.SQL {
+	table, cols := sqltext.SQL("service_databases"), sqltext.SQL(serviceDatabaseColumns)
 	if app {
 		table, cols = "service_applications", serviceApplicationColumns
 	}
@@ -82,7 +83,7 @@ func DecodeServiceItem(raw []byte) (ServiceItem, error) {
 	return item, err
 }
 
-func LoadServiceChildren(ctx context.Context, db *sql.DB, team int64, ids []int64, app bool) (map[int64][]ServiceItem, error) {
+func LoadServiceChildren(ctx context.Context, db *sqltext.DB, team int64, ids []int64, app bool) (map[int64][]ServiceItem, error) {
 	rows, err := db.QueryContext(ctx, serviceChildrenQuery(app), team, ids)
 	if err != nil {
 		return nil, err

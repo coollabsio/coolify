@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"database/sql"
 	"log"
 
 	"app/internal/access"
@@ -11,6 +10,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/outbound"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 
 	// The model events of these packages run in each write.
@@ -26,7 +26,7 @@ import (
 
 // enableWrites connects the write service of the form actions: the same parts as the write routes of the API. It needs
 // COOLIFY_QUEUE_URL, REDIS_PREFIX and HORIZON_PREFIX. Close the Redis client of the queue at the end.
-func enableWrites(app *webauth.App, db, transactions *sql.DB, cache *redis.Client) (*handoff.Queue, error) {
+func enableWrites(app *webauth.App, db, transactions *sqltext.DB, cache *redis.Client) (*handoff.Queue, error) {
 	queue, err := handoff.FromEnv()
 	if err != nil {
 		return nil, err

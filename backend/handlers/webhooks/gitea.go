@@ -8,6 +8,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/gitevents"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -146,7 +147,7 @@ func giteaManual(d *delivery) (*apiwrite.Response, error) {
 		return say("Nothing to do. Invalid repository.")
 	}
 	verify := func(secret string) bool { return equal(sign(d.body, secret), signature) }
-	where, args := "git_branch=$1", []any{branch}
+	where, args := sqltext.SQL("git_branch=$1"), []any{branch}
 	if event == "push" {
 		if err := d.beginConfigPush(nil, []any{name}, branch, push.commit, verify); err != nil {
 			return nil, err

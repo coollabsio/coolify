@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -31,7 +32,7 @@ func (d Destinations) primaryID() int64 {
 // Selected is selectedS3Storages(): the destinations by name, the primary one first.
 func (d Destinations) Selected(u *apiwrite.Unit) ([]*models.S3Storage, error) {
 	primary := d.primaryID()
-	list, err := models.List[models.S3Storage](u.Ctx, "name,id", "id IN (SELECT s3_storage_id FROM "+d.Kind+"_s3_storage WHERE "+d.Kind+"_id=$1)", d.ID)
+	list, err := models.List[models.S3Storage](u.Ctx, "name,id", "id IN (SELECT s3_storage_id FROM "+sqltext.Name(d.Kind)+"_s3_storage WHERE "+sqltext.Name(d.Kind)+"_id=$1)", d.ID)
 	if err == nil && len(list) == 0 {
 		return models.List[models.S3Storage](u.Ctx, "id", "id=$1", primary)
 	}
@@ -103,7 +104,7 @@ func (d Destinations) Requested(u *apiwrite.Unit, team int64, in apiwrite.Input,
 
 // Stored are the IDs of the destinations.
 func (d Destinations) Stored(u *apiwrite.Unit) ([]int64, error) {
-	rows, err := u.Tx.QueryContext(u.Ctx, "SELECT s3_storage_id FROM "+d.Kind+"_s3_storage WHERE "+d.Kind+"_id=$1 ORDER BY s3_storage_id", d.ID)
+	rows, err := u.Tx.QueryContext(u.Ctx, "SELECT s3_storage_id FROM "+sqltext.Name(d.Kind)+"_s3_storage WHERE "+sqltext.Name(d.Kind)+"_id=$1 ORDER BY s3_storage_id", d.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -128,14 +129,14 @@ func (d Destinations) NeedTeam(stored, storages []int64, turnsOn bool) bool {
 
 // Replace is the pivot part of syncS3Storages(). The caller saves the primary destination in the schedule.
 func (d Destinations) Replace(u *apiwrite.Unit, stored, storages []int64) error {
-	if _, err := u.Tx.ExecContext(u.Ctx, "DELETE FROM "+d.Kind+"_s3_storage WHERE "+d.Kind+"_id=$1 AND NOT s3_storage_id=ANY($2)", d.ID, append([]int64{}, storages...)); err != nil {
+	if _, err := u.Tx.ExecContext(u.Ctx, "DELETE FROM "+sqltext.Name(d.Kind)+"_s3_storage WHERE "+sqltext.Name(d.Kind)+"_id=$1 AND NOT s3_storage_id=ANY($2)", d.ID, append([]int64{}, storages...)); err != nil {
 		return err
 	}
 	for _, id := range storages {
 		if slices.Contains(stored, id) {
 			continue
 		}
-		if _, err := u.Tx.ExecContext(u.Ctx, "INSERT INTO "+d.Kind+"_s3_storage ("+d.Kind+"_id,s3_storage_id,created_at,updated_at) VALUES ($1,$2,$3,$3)",
+		if _, err := u.Tx.ExecContext(u.Ctx, "INSERT INTO "+sqltext.Name(d.Kind)+"_s3_storage ("+sqltext.Name(d.Kind)+"_id,s3_storage_id,created_at,updated_at) VALUES ($1,$2,$3,$3)",
 			d.ID, id, u.Now().UTC().Format(time.DateTime)); err != nil {
 			return err
 		}

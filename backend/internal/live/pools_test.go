@@ -204,7 +204,7 @@ func TestDatabaseConnections(t *testing.T) {
 		}
 		total := 0
 		for _, part := range parts {
-			n := part.Stats().MaxOpenConnections
+			n := part.Raw().Stats().MaxOpenConnections
 			if n < 1 {
 				t.Errorf("%d connections: a part has the limit %d", limit, n)
 			}
@@ -291,8 +291,8 @@ func TestOpenTransactionsDoNotBlockTheJobs(t *testing.T) {
 	}
 	open := 0
 	for _, part := range parts {
-		open += part.Stats().OpenConnections
-		if closed := part.Stats().MaxIdleClosed; closed > 0 {
+		open += part.Raw().Stats().OpenConnections
+		if closed := part.Raw().Stats().MaxIdleClosed; closed > 0 {
 			t.Errorf("a part closed %d connections that the next job needs", closed)
 		}
 	}

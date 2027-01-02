@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/sqltext"
 )
 
 // PortTaken is isPublicPortAlreadyUsed(): whether another public database on the server has the port. It also counts the
@@ -15,13 +16,13 @@ func PortTaken(u *apiwrite.Unit, server int64, value any, except *apiwrite.Recor
 	if err != nil {
 		return false, errors.New("the public port is not a number")
 	}
-	parts := []string{`SELECT 'service_database'::text AS kind, id FROM service_databases WHERE deleted_at IS NULL AND is_public AND public_port=$2
+	parts := []sqltext.SQL{`SELECT 'service_database'::text AS kind, id FROM service_databases WHERE deleted_at IS NULL AND is_public AND public_port=$2
  AND service_id IN (SELECT id FROM services WHERE server_id=$1 AND deleted_at IS NULL)`}
 	for _, e := range Engines {
 		if !e.Public() {
 			continue
 		}
-		part := `SELECT '` + e.kind() + `', id FROM ` + apiwrite.ModelOf(e.kind()).Table + ` WHERE deleted_at IS NULL AND is_public AND public_port=$2 AND ` + apiwrite.OnServer
+		part := `SELECT '` + e.kind() + `', id FROM ` + sqltext.Name(apiwrite.ModelOf(string(e.kind())).Table) + ` WHERE deleted_at IS NULL AND is_public AND public_port=$2 AND ` + apiwrite.OnServer
 		if e.Name == "postgresql" {
 			part += " AND id<>0"
 		}
@@ -31,7 +32,7 @@ func PortTaken(u *apiwrite.Unit, server int64, value any, except *apiwrite.Recor
 	if except != nil {
 		kind, id = except.Model.Type, except.ID()
 	}
-	return u.Exists("("+strings.Join(parts, " UNION ALL ")+") d WHERE NOT (d.kind=$3 AND d.id=$4)", server, int64(port), kind, id)
+	return u.Exists("("+sqltext.Join(parts, " UNION ALL ")+") d WHERE NOT (d.kind=$3 AND d.id=$4)", server, int64(port), kind, id)
 }
 
 // CheckPublicPort is PortTaken with the reply of the API.

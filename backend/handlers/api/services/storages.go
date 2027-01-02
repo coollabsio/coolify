@@ -7,6 +7,7 @@ import (
 	"app/internal/access"
 	"app/internal/apiview"
 	"app/internal/cryptreader"
+	"app/internal/sqltext"
 	"go.laravel.com/crypt"
 )
 
@@ -24,10 +25,10 @@ CROSS JOIN LATERAL (SELECT c.id,c.uuid,c.mount_path,c.resource_id,o.uuid AS reso
  c.is_preview_suffix_enabled,` + apiview.ServiceDates + `,`
 const volumesEnd = `) item WHERE p.team_id=$2 AND s.deleted_at IS NULL ORDER BY c.id`
 
-func storages(ctx context.Context, db *sql.DB, p access.Principal, s apiview.ServiceRecord) (apiview.ServiceItem, error) {
+func storages(ctx context.Context, db *sqltext.DB, p access.Principal, s apiview.ServiceRecord) (apiview.ServiceItem, error) {
 	result := apiview.ServiceItem{}
 	for _, files := range []bool{false, true} {
-		table, key, fields := "local_persistent_volumes", "persistent_storages", "c.name,c.host_path,c.container_id,c.standalone_sqlite_id,c.ignores_compose_driver_options,c.is_external"
+		table, key, fields := sqltext.SQL("local_persistent_volumes"), "persistent_storages", sqltext.SQL("c.name,c.host_path,c.container_id,c.standalone_sqlite_id,c.ignores_compose_driver_options,c.is_external")
 		if files {
 			table, key = "local_file_volumes", "file_storages"
 			fields = "c.fs_path,c.content,c.is_directory,c.is_host_file,c.chown,c.chmod,c.is_based_on_git,c.fs_path_hash,c.pending_initialization,c.variable_fs_path,c.compose_status"

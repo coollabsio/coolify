@@ -13,6 +13,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/places"
 	"app/internal/sharedvariables"
+	"app/internal/sqltext"
 	"app/internal/tags"
 	"app/internal/teamresources"
 	"app/internal/webauth"
@@ -374,7 +375,7 @@ func VariablesGraph(c *canvasAPI) (*webauth.Response, error) {
 	hidden := func(key string) bool { return o.Scope == "server" && slices.Contains(sharedvariables.BuiltIn, key) }
 	label := apiwrite.Headline(o.Scope)
 	err = c.Write(func(u *apiwrite.Unit) error {
-		shared, err := models.List[models.SharedEnvironmentVariable](u.Ctx, "key", "type=$1 AND "+o.Scope+"_id=$2", o.Scope, o.ID)
+		shared, err := models.List[models.SharedEnvironmentVariable](u.Ctx, "key", "type=$1 AND "+sqltext.Name(o.Scope)+"_id=$2", o.Scope, o.ID)
 		if err != nil {
 			return err
 		}
@@ -437,7 +438,7 @@ func (o *connector) variable(c *apiwrite.Call, node string) (*models.SharedEnvir
 	if !ok {
 		return nil, nil
 	}
-	return models.Load[models.SharedEnvironmentVariable](c.Ctx, "type=$1 AND "+o.Scope+"_id=$2 AND id=$3", o.Scope, o.ID, apiwrite.Int(id))
+	return models.Load[models.SharedEnvironmentVariable](c.Ctx, "type=$1 AND "+sqltext.Name(o.Scope)+"_id=$2 AND id=$3", o.Scope, o.ID, apiwrite.Int(id))
 }
 
 // UseVariable is SharedVariableCanvasController::storeLink().

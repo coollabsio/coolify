@@ -10,6 +10,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/proxy"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -69,7 +70,7 @@ func seedProduction(c *Console) error {
 
 // ensure creates a record with the id 0 when the table has none.
 func ensure(u *apiwrite.Unit, kind string, fields *apiwrite.Map) error {
-	found, err := u.Exists(u.New(kind).Model.Table + " WHERE id=0")
+	found, err := u.Exists(sqltext.Name(u.New(kind).Model.Table) + " WHERE id=0")
 	if err != nil || found {
 		return err
 	}

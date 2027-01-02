@@ -1,11 +1,9 @@
 package variables
 
 import (
-	"fmt"
 	"net/url"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	"app/handlers/web/resources"
@@ -16,6 +14,7 @@ import (
 	"app/internal/envvars"
 	"app/internal/phpvalue"
 	"app/internal/redaction"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -240,35 +239,35 @@ func (t *envTable) hardcoded(preview bool) []compose.Assignment {
 }
 
 // managed gives the condition and the order of the rows in the database.
-func (t *envTable) managed(preview bool) (where, order string, args []any, err error) {
-	add := func(condition string, value any) {
+func (t *envTable) managed(preview bool) (where, order sqltext.SQL, args []any, err error) {
+	add := func(condition sqltext.SQL, value any) {
 		args = append(args, value)
-		where += " AND " + fmt.Sprintf(condition, len(args))
+		where += " AND " + sqltext.Replace(condition, "$?", sqltext.Param(len(args)))
 	}
 	where = "true"
-	add("resourceable_type=$%d", t.Record.Model.Class)
-	add("resourceable_id=$%d", t.Record.ID())
-	add("is_preview=$%d", preview)
+	add("resourceable_type=$?", t.Record.Model.Class)
+	add("resourceable_id=$?", t.Record.ID())
+	add("is_preview=$?", preview)
 	required, err := models.List[models.EnvironmentVariable](t.Unit.Ctx, "id", where+" AND is_required", args...)
 	if err != nil {
 		return "", "", nil, err
 	}
-	missing := []string{}
+	missing := []sqltext.SQL{}
 	for _, variable := range required {
 		if empty, err := t.reallyRequired(variable); err != nil {
 			return "", "", nil, err
 		} else if empty {
-			missing = append(missing, strconv.FormatInt(variable.ID, 10))
+			missing = append(missing, sqltext.Int(variable.ID))
 		}
 	}
 	if keys := append(t.hardcodedKeys(), t.endpoints...); len(keys) > 0 {
-		add("key<>ALL($%d)", keys)
+		add("key<>ALL($?)", keys)
 	}
 	if len(t.services) > 0 {
 		where += " AND false"
 	}
 	if t.search != "" {
-		add(`lower(key) LIKE $%d ESCAPE '\'`, "%"+strings.NewReplacer(`%`, `\%`, `_`, `\_`, `\`, `\\`).Replace(strings.ToLower(t.search))+"%")
+		add(`lower(key) LIKE $? ESCAPE '\'`, "%"+strings.NewReplacer(`%`, `\%`, `_`, `\_`, `\`, `\\`).Replace(strings.ToLower(t.search))+"%")
 	}
 	const magic = "(key LIKE 'SERVICE_FQDN%' OR key LIKE 'SERVICE_URL%' OR key LIKE 'SERVICE_NAME%')"
 	if slices.Contains(t.filters, "managed") {
@@ -278,11 +277,11 @@ func (t *envTable) managed(preview bool) (where, order string, args []any, err e
 	}
 	for _, filter := range envFlagFilters {
 		if slices.Contains(t.filters, filter) {
-			where += " AND is_" + filter
+			where += " AND is_" + sqltext.Name(filter)
 		}
 	}
 	if len(missing) > 0 {
-		order = "CASE WHEN id IN (" + strings.Join(missing, ",") + ") THEN 0 ELSE 1 END, "
+		order = "CASE WHEN id IN (" + sqltext.Join(missing, ",") + ") THEN 0 ELSE 1 END, "
 	}
 	order += "CASE WHEN " + magic + " THEN 0 ELSE 1 END, "
 	switch {
@@ -362,7 +361,7 @@ func (t *envTable) rows(segments []envSegment, page int) ([]envRow, error) {
 			if err != nil {
 				return nil, err
 			}
-			list, err := models.List[models.EnvironmentVariable](t.Unit.Ctx, fmt.Sprintf("%s LIMIT %d OFFSET %d", order, take, offset), where, args...)
+			list, err := models.List[models.EnvironmentVariable](t.Unit.Ctx, order+" LIMIT "+sqltext.Int(take)+" OFFSET "+sqltext.Int(offset), where, args...)
 			if err != nil {
 				return nil, err
 			}

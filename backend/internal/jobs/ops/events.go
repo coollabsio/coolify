@@ -15,6 +15,7 @@ import (
 	"app/internal/live"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -50,7 +51,7 @@ func finished(listener func(context.Context, *live.Deps, *apiwrite.Map) error) l
 }
 
 // find reads a row that is not in the trash. It is nil when it is gone, or when the value is not an ID.
-func find[T models.Model](ctx context.Context, d *live.Deps, where string, args ...any) (*T, error) {
+func find[T models.Model](ctx context.Context, d *live.Deps, where sqltext.SQL, args ...any) (*T, error) {
 	return models.First[T](d.Write.Context(ctx), "", where, args...)
 }
 

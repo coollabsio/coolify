@@ -14,6 +14,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/internal/webdownload"
 	"app/internal/webplace"
@@ -163,7 +164,7 @@ func ShowApplicationBackups(p *resources.Page) (*webauth.Response, error) {
 
 // parts are the service databases of a service or a Compose application.
 func parts(p *resources.Page) ([]*apiwrite.Record, error) {
-	return p.Unit.List("service_database", "id", p.Type+"_id=$1 AND deleted_at IS NULL", p.Record.ID())
+	return p.Unit.List("service_database", "id", sqltext.Name(p.Type)+"_id=$1 AND deleted_at IS NULL", p.Record.ID())
 }
 
 func partOptions(databases []*apiwrite.Record, keep func(*DatabasePage) bool, p *resources.Page) []inertia.Props {
@@ -427,7 +428,7 @@ type backupRow struct {
 }
 
 func (r *backupRow) props(p *resources.Page) (inertia.Props, error) {
-	kind, order := backupstorage.Volume, "id DESC"
+	kind, order := backupstorage.Volume, sqltext.SQL("id DESC")
 	if r.key == "database" {
 		kind, order = backupstorage.Database, "created_at DESC"
 	}
@@ -495,7 +496,7 @@ func latestStatus(status string, enabled bool, finished sql.NullTime, now time.T
 // backupRows are the schedules of the databases and then of the volumes, the newest first.
 func backupRows(p *resources.Page) ([]inertia.Props, error) {
 	rows := []inertia.Props{}
-	schedules, err := models.List[models.ScheduledDatabaseBackup](p.Unit.Ctx, "created_at DESC,id", "database_type=$1 AND database_id IN (SELECT id FROM service_databases WHERE "+p.Type+"_id=$2 AND deleted_at IS NULL)",
+	schedules, err := models.List[models.ScheduledDatabaseBackup](p.Unit.Ctx, "created_at DESC,id", "database_type=$1 AND database_id IN (SELECT id FROM service_databases WHERE "+sqltext.Name(p.Type)+"_id=$2 AND deleted_at IS NULL)",
 		apiwrite.ModelOf("service_database").Class, p.Record.ID())
 	if err != nil {
 		return nil, err

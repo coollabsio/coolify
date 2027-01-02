@@ -4,13 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+
+	"app/internal/sqltext"
 )
 
-// Querier runs SQL: a *sql.DB, a *sql.Tx, or a connection of Laravel Go.
+// Querier runs SQL: a *sqltext.DB, a *sqltext.Tx, or a connection of Laravel Go.
 type Querier interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	ExecContext(ctx context.Context, query sqltext.SQL, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query sqltext.SQL, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query sqltext.SQL, args ...any) *sql.Row
 }
 
 // Tx is the transaction of a unit of work.

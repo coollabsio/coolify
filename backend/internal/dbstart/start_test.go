@@ -20,6 +20,7 @@ import (
 	"app/internal/runtimestore"
 	"app/internal/schema"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 	"go.laravel.com/crypt"
 )
 
@@ -61,7 +62,7 @@ exit 1
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec := func(query string, args ...any) {
+	exec := func(query sqltext.SQL, args ...any) {
 		t.Helper()
 		if _, err := db.Exec(query, args...); err != nil {
 			t.Fatal(err)

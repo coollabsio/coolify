@@ -16,6 +16,7 @@ import (
 	"app/internal/envvars"
 	"app/internal/handoff"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 	"app/models"
 )
@@ -66,7 +67,7 @@ func revisionNow(u *apiwrite.Unit, id int64) (*models.EnvironmentConfigRevision,
 }
 
 // move changes the status of a revision that has one of the statuses in from. set is the rest of the SET clause.
-func move(u *apiwrite.Unit, id int64, from []string, status, set string, args ...any) (bool, error) {
+func move(u *apiwrite.Unit, id int64, from []string, status string, set sqltext.SQL, args ...any) (bool, error) {
 	args = append([]any{id, from, status, u.Now().Format(time.DateTime)}, args...)
 	result, err := u.Tx.ExecContext(u.Ctx, "UPDATE "+revisionTable+" SET status=$3, updated_at=$4::timestamp"+set+" WHERE id=$1 AND status=ANY($2)", args...)
 	if err != nil {
@@ -471,7 +472,7 @@ func (c *Context) keyed(kind, key string) (*apiwrite.Record, error) {
 	return c.inEnvironment(kind, "config_key", key)
 }
 
-func (c *Context) inEnvironment(kind, column, value string) (*apiwrite.Record, error) {
+func (c *Context) inEnvironment(kind string, column sqltext.SQL, value string) (*apiwrite.Record, error) {
 	found, err := c.List(modelType(kind), "id", "environment_id=$1 AND "+column+"=$2", c.Link.Environment.ID, value)
 	if err != nil || len(found) == 0 {
 		return nil, err

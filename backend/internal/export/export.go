@@ -12,6 +12,7 @@ import (
 	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 
 	"go.laravel.com/crypt"
 )
@@ -24,7 +25,7 @@ type Scope struct {
 	mode, branch, linkServer, linkNetwork sql.NullString
 }
 
-func (s *Scope) Load(ctx context.Context, tx apiwrite.Querier, team int64, where string, value any) error {
+func (s *Scope) Load(ctx context.Context, tx apiwrite.Querier, team int64, where sqltext.SQL, value any) error {
 	return tx.QueryRowContext(ctx, `
  SELECT e.id,e.name,e.uuid,p.uuid,l.mode,l.branch,s.name,
  CASE WHEN COALESCE(d.server_id,w.server_id)=s.id AND `+destinationCount("s.id")+`>1 THEN COALESCE(d.network,w.network) END
@@ -36,7 +37,7 @@ func (s *Scope) Load(ctx context.Context, tx apiwrite.Querier, team int64, where
  WHERE p.team_id=$1 AND `+where, team, value).Scan(&s.environment, &s.name, &s.EnvironmentUUID, &s.ProjectUUID, &s.mode, &s.branch, &s.linkServer, &s.linkNetwork)
 }
 
-func destinationCount(server string) string {
+func destinationCount(server sqltext.SQL) sqltext.SQL {
 	return `((SELECT count(*) FROM standalone_dockers x WHERE x.server_id=` + server + `)+(SELECT count(*) FROM swarm_dockers x WHERE x.server_id=` + server + `))`
 }
 
@@ -137,7 +138,7 @@ func limitKey(base, suffix string) string {
 func (x Exporter) resources(k kind, environment int64) ([]resource, error) {
 	rows, err := x.Tx.QueryContext(x.Ctx, `
  SELECT r.id,r.uuid,row_to_json(r),s.name,CASE WHEN `+destinationCount("s.id")+`>1 THEN COALESCE(d.network,w.network) END
- FROM `+k.Table+` r`+apiwrite.DestinationJoins+`
+ FROM `+sqltext.Name(k.Table)+` r`+apiwrite.DestinationJoins+`
  LEFT JOIN servers s ON s.id=COALESCE(d.server_id,w.server_id) AND s.deleted_at IS NULL
  WHERE r.environment_id=$1 AND r.id<>0 AND r.deleted_at IS NULL ORDER BY r.id`, environment)
 	if err != nil {
@@ -172,7 +173,7 @@ func decodeRow(raw []byte) (*phpvalue.Map, error) {
 }
 
 // rows runs a query that gives one JSON object per row.
-func (x Exporter) rows(query string, args ...any) ([]*phpvalue.Map, error) {
+func (x Exporter) rows(query sqltext.SQL, args ...any) ([]*phpvalue.Map, error) {
 	rows, err := x.Tx.QueryContext(x.Ctx, query, args...)
 	if err != nil {
 		return nil, err

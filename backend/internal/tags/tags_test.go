@@ -10,6 +10,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/database"
 	"app/internal/scopes"
+	"app/internal/sqltext"
 )
 
 func tagService(t *testing.T) *apiwrite.Service {
@@ -20,7 +21,7 @@ func tagService(t *testing.T) *apiwrite.Service {
 	}
 	t.Cleanup(func() { db.Close() })
 	for _, kind := range append([]string{"application", "service"}, apiwrite.Databases...) {
-		if _, err := db.Exec("CREATE TABLE " + apiwrite.ModelOf(kind).Table + "(id INTEGER, uuid TEXT, environment_id INTEGER, deleted_at TEXT)"); err != nil {
+		if _, err := db.Exec("CREATE TABLE " + sqltext.Name(apiwrite.ModelOf(kind).Table) + "(id INTEGER, uuid TEXT, environment_id INTEGER, deleted_at TEXT)"); err != nil {
 			t.Fatal(err)
 		}
 	}

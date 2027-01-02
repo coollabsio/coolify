@@ -5,7 +5,6 @@ package backups
 import (
 	"database/sql"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -28,6 +27,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/redaction"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/internal/webdownload"
 	"app/internal/webplace"
@@ -421,7 +421,7 @@ func selection(database *apiwrite.Record) any {
 	return nil
 }
 
-var executionOrders = map[string]string{
+var executionOrders = map[string]sqltext.SQL{
 	"schedule": "(SELECT frequency FROM scheduled_database_backups b WHERE b.id=e.scheduled_database_backup_id) %s,e.created_at DESC",
 	"status":   "e.status %s,e.created_at DESC", "started": "e.created_at %s", "size": "CAST(NULLIF(e.size,'') AS BIGINT) %s,e.created_at DESC",
 }
@@ -466,7 +466,7 @@ func executionPage(p *DatabasePage, asked bool) (inertia.Props, error) {
 	last := max(1, (int64(total)+size-1)/size)
 	number = min(number, last)
 	column, direction, _ := strings.Cut(sort, "_")
-	list, err := executions(p, fmt.Sprintf(executionOrders[column], direction), size, (number-1)*size)
+	list, err := executions(p, sqltext.Replace(executionOrders[column], "%s", sqltext.Name(direction)), size, (number-1)*size)
 	if err != nil {
 		return nil, err
 	}
@@ -504,7 +504,7 @@ func executionPage(p *DatabasePage, asked bool) (inertia.Props, error) {
 	return inertia.P("rows", rows, "total", total, "from", from, "to", to, "currentPage", number, "lastPage", last, "perPage", size, "sort", sort, "s3Downloads", storage != 0), err
 }
 
-func executions(p *DatabasePage, order string, limit, offset int64) (list []*execution, err error) {
+func executions(p *DatabasePage, order sqltext.SQL, limit, offset int64) (list []*execution, err error) {
 	class, id := p.Database.Model.Class, p.Database.ID()
 	rows, err := p.Unit.Tx.QueryContext(p, `SELECT e.id,e.uuid,coalesce(b.frequency,''),coalesce(e.status,''),e.created_at,e.updated_at,e.finished_at,e.size,e.message,e.filename,e.local_storage_deleted
  FROM scheduled_database_backup_executions e JOIN scheduled_database_backups b ON b.id=e.scheduled_database_backup_id WHERE b.database_type=$1 AND b.database_id=$2 ORDER BY `+order+`,e.id DESC LIMIT $3 OFFSET $4`, class, id, limit, offset)

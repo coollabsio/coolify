@@ -15,6 +15,7 @@ import (
 	"app/internal/deployqueue"
 	"app/internal/dns"
 	"app/internal/gitsource"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -188,7 +189,7 @@ func (u *change) deployment() (string, error) {
 		return "deploy_key", nil
 	}
 	if kind := u.sourceKind(); kind != "" && u.app.Raw("source_id") != nil {
-		if found, err := u.c.Exists(apiwrite.ModelOf(kind).Table+" WHERE id=$1", u.app.Raw("source_id")); err != nil || found {
+		if found, err := u.c.Exists(sqltext.Name(apiwrite.ModelOf(kind).Table)+" WHERE id=$1", u.app.Raw("source_id")); err != nil || found {
 			return "source", err
 		}
 	}

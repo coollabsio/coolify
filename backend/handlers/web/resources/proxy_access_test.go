@@ -15,6 +15,7 @@ import (
 	"app/internal/application"
 	"app/internal/compose"
 	"app/internal/compose/php"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -24,10 +25,11 @@ func TestAdvancedComposeProxyAccess(t *testing.T) {
 	if dsn == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}
-	db, err := sql.Open("pgx", dsn)
+	pool, err := sql.Open("pgx", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
+	db := sqltext.New(pool)
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(`

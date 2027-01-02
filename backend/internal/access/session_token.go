@@ -2,17 +2,17 @@ package access
 
 import (
 	"context"
-	"database/sql"
 	"net/http"
 	"slices"
 
 	"app/internal/apipage"
 	"app/internal/scopes"
+	"app/internal/sqltext"
 )
 
 // ForSession is the token that PHP makes in memory for a signed-in user of the canvas (UseSessionTeamApiToken). It has no
 // row and no ID. grants is team_user.access, or nil for a member without stored grants.
-func ForSession(ctx context.Context, db *sql.DB, user, team int64, role string, grants []byte) (Principal, error) {
+func ForSession(ctx context.Context, db *sqltext.DB, user, team int64, role string, grants []byte) (Principal, error) {
 	p := Principal{UserID: user, TeamID: team, TokenName: "deploy-canvas-session", Admin: role == "admin" || role == "owner"}
 	if string(grants) == "null" {
 		grants = nil
@@ -47,7 +47,7 @@ func ForSession(ctx context.Context, db *sql.DB, user, team int64, role string, 
 }
 
 // DenyAbility is the refusal of the ApiAbility middleware for a token without the ability.
-func (e *Effects) DenyAbility(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool, p Principal, ability string) {
+func (e *Effects) DenyAbility(w http.ResponseWriter, r *http.Request, db *sqltext.DB, cloud bool, p Principal, ability string) {
 	e.audit(r, db, cloud, &p, "ability_denied", "Auth Ability Denied", map[string]any{
 		"token_id": p.tokenID(), "required_abilities": []string{ability}, "reason": "Invalid ability provided.",
 	})

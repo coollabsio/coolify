@@ -13,6 +13,7 @@ import (
 	"app/internal/api"
 	"app/internal/apipage"
 	"app/internal/scopes"
+	"app/internal/sqltext"
 )
 
 type summary struct {
@@ -73,7 +74,7 @@ func writeResponse(w http.ResponseWriter, result any, err error) {
 	apipage.Reply(w, result, err, "Project not found.")
 }
 
-func list(ctx context.Context, db *sql.DB, p access.Principal) ([]summary, error) {
+func list(ctx context.Context, db *sqltext.DB, p access.Principal) ([]summary, error) {
 	rows, err := db.QueryContext(ctx, `SELECT id, uuid, name, description FROM projects WHERE team_id=$1 ORDER BY id`, p.TeamID)
 	if err != nil {
 		return nil, err
@@ -93,7 +94,7 @@ func list(ctx context.Context, db *sql.DB, p access.Principal) ([]summary, error
 }
 
 // Detail returns the project and the environments visible through all grants.
-func Detail(ctx context.Context, db *sql.DB, p access.Principal, uuid string) (*project, error) {
+func Detail(ctx context.Context, db *sqltext.DB, p access.Principal, uuid string) (*project, error) {
 	if !visible(p, uuid, "") {
 		return nil, sql.ErrNoRows
 	}

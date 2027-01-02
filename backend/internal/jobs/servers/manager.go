@@ -16,6 +16,7 @@ import (
 	"app/internal/live"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -98,7 +99,7 @@ func manage(ctx context.Context, d *live.Deps, _ json.RawMessage) error {
 
 // batch reads the next servers. On Cloud a team must have paid.
 func (m *manager) batch(ctx context.Context, after int64) ([]*managed, error) {
-	paid := ""
+	paid := sqltext.SQL("")
 	if m.Cloud {
 		paid = `AND (s.team_id = 0 OR EXISTS (SELECT 1 FROM teams o JOIN subscriptions p ON p.team_id = o.id WHERE o.id = s.team_id AND p.stripe_invoice_paid))`
 	}
@@ -110,7 +111,7 @@ func (m *manager) batch(ctx context.Context, after int64) ([]*managed, error) {
 			t.is_swarm_manager, t.is_swarm_worker, t.is_build_server_sentinel_enabled, t.is_sentinel_pull_enabled, t.sentinel_push_interval_seconds,
 			COALESCE(t.is_auto_security_updates_enabled, false), COALESCE(t.is_image_scan_enabled, false),
 			COALESCE(t.server_timezone, ''), t.server_disk_usage_check_frequency, COALESCE(t.patch_check_frequency, '')
-		FROM servers s JOIN server_settings t ON t.server_id = s.id WHERE s.id > $1 AND s.deleted_at IS NULL `+paid+` ORDER BY s.id LIMIT `+strconv.Itoa(serverBatch), after)
+		FROM servers s JOIN server_settings t ON t.server_id = s.id WHERE s.id > $1 AND s.deleted_at IS NULL `+paid+` ORDER BY s.id LIMIT `+sqltext.Int(serverBatch), after)
 	if err != nil {
 		return nil, err
 	}

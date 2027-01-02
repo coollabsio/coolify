@@ -7,6 +7,7 @@ import (
 
 	"app/internal/access"
 	"app/internal/api"
+	"app/internal/sqltext"
 )
 
 var errMissingUUID = errors.New("missing project UUID")
@@ -23,7 +24,7 @@ func Environments(c *api.Context) {
 	writeResponse(c.W, result, err)
 }
 
-func environments(ctx context.Context, db *sql.DB, p access.Principal, uuid string) ([]environmentSummary, error) {
+func environments(ctx context.Context, db *sqltext.DB, p access.Principal, uuid string) ([]environmentSummary, error) {
 	if uuid == "" || uuid == "0" {
 		return nil, errMissingUUID
 	}

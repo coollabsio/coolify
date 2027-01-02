@@ -10,6 +10,7 @@ import (
 	"app/internal/config"
 	"app/internal/cryptreader"
 	"app/internal/export"
+	"app/internal/sqltext"
 )
 
 // Environment exports every resource of an environment.
@@ -22,7 +23,7 @@ func Application(c *api.Context) {
 	serve(c, "e.id=(SELECT environment_id FROM applications WHERE uuid=$2 AND deleted_at IS NULL)", c.R.PathValue("uuid"), "Application not found.")
 }
 
-func serve(c *api.Context, where, only, missing string) {
+func serve(c *api.Context, where sqltext.SQL, only, missing string) {
 	tx, err := c.DB.BeginTx(c.R.Context(), &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
 		apipage.Failed(c.W)

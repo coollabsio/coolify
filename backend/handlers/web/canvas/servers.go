@@ -13,6 +13,7 @@ import (
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/places"
+	"app/internal/sqltext"
 	"app/internal/teamresources"
 	"app/internal/webauth"
 	"app/internal/webshell"
@@ -181,7 +182,7 @@ func ServerGraph(c *canvasAPI) (*webauth.Response, error) {
 
 // deployments are the active deployments on the servers, or the last finished ones.
 func (c *canvasAPI) deployments(servers []int64, active bool) (rows []inertia.Props, running map[string]inertia.Props, err error) {
-	where, order := `NOT IN`, `q.id DESC LIMIT 8`
+	where, order := sqltext.SQL(`NOT IN`), sqltext.SQL(`q.id DESC LIMIT 8`)
 	if active {
 		where, order = `IN`, `q.status,q.id`
 	}

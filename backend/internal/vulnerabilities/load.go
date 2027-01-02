@@ -14,6 +14,7 @@ import (
 	"app/internal/compose/yaml"
 	"app/internal/cryptreader"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 
 	"go.laravel.com/crypt"
 )
@@ -24,7 +25,10 @@ const (
 )
 
 // The databases in the order of STANDALONE_DATABASE_MODELS.
-type model struct{ kind, model, table string }
+type model struct {
+	kind, model string
+	table       sqltext.SQL
+}
 
 var resourceModels = []model{
 	{"application", "Application", "applications"},
@@ -152,8 +156,8 @@ func (l *loader) environmentResources(environment string) ([]*resource, error) {
 }
 
 // find reads the resources of one model.
-func (l *loader) find(m model, where string, args ...any) ([]*resource, error) {
-	columns, join, server := "r.image,NULL::text", "", "NULL::bigint"
+func (l *loader) find(m model, where sqltext.SQL, args ...any) ([]*resource, error) {
+	columns, join, server := sqltext.SQL("r.image,NULL::text"), sqltext.SQL(""), sqltext.SQL("NULL::bigint")
 	switch m.kind {
 	case "application":
 		columns = `NULL,jsonb_build_array(COALESCE(a.is_image_scan_enabled,false),COALESCE(a.is_raw_compose_deployment_enabled,false),
@@ -242,7 +246,10 @@ func (l *loader) parts(resources []*resource) error {
 			r.owners = append(r.owners, &owner{model: r.model, id: r.id, uuid: r.uuid, name: r.name, image: r.image, app: r.app})
 		}
 	}
-	for _, part := range []struct{ model, table string }{{"ServiceApplication", "service_applications"}, {"ServiceDatabase", "service_databases"}} {
+	for _, part := range []struct {
+		model string
+		table sqltext.SQL
+	}{{"ServiceApplication", "service_applications"}, {"ServiceDatabase", "service_databases"}} {
 		if len(serviceIDs) == 0 {
 			break
 		}
@@ -285,7 +292,7 @@ const (
 
 // scans loads the latest completed scan of each owner, or all scans of its latest deployment.
 func (l *loader) scans(model string, ids []int64, owners map[string]*owner, withFindings bool) error {
-	details := ",NULL::text,NULL::text"
+	details := sqltext.SQL(",NULL::text,NULL::text")
 	if withFindings {
 		details = scanDetails
 	}
@@ -575,7 +582,7 @@ func (l *loader) updateBlocked(s *scan) (bool, error) {
 // idsBeforeForcedRebuild gives the findings that a rebuild without cache did not remove.
 func (l *loader) idsBeforeForcedRebuild(s *scan) (map[string]bool, error) {
 	survived := map[string]bool{}
-	read := func(where string, id int64) (int64, []finding, error) {
+	read := func(where sqltext.SQL, id int64) (int64, []finding, error) {
 		var raw []byte
 		err := l.tx.QueryRowContext(l.ctx, `SELECT i.id,i.findings FROM image_scans i LEFT JOIN application_deployment_queues q ON q.id=i.deployment_queue_id
  WHERE i.resource_type=$1 AND i.resource_id=$2 AND i.status='completed' AND i.id`+where+` ORDER BY i.id DESC LIMIT 1`, morph+s.owner.model, s.owner.id, id).Scan(&id, &raw)

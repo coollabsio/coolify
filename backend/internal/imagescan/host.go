@@ -3,7 +3,6 @@ package imagescan
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"math"
@@ -15,6 +14,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
 	"app/internal/serverupdates"
+	"app/internal/sqltext"
 )
 
 const (
@@ -204,7 +204,7 @@ func (s *Scanner) checkDiskSpace(ctx context.Context, size int64) error {
 
 // ScanHost scans the packages of the operating system and stores the result. The caller holds the lock of the server.
 // A failed scan keeps the findings of the last completed one.
-func (s *Scanner) ScanHost(ctx context.Context, db *sql.DB) error {
+func (s *Scanner) ScanHost(ctx context.Context, db *sqltext.DB) error {
 	err := s.scanHost(ctx, db)
 	if ctx.Err() == nil && err != nil {
 		failed, _ := failureOf(err)
@@ -217,7 +217,7 @@ func (s *Scanner) ScanHost(ctx context.Context, db *sql.DB) error {
 	return cmp.Or(ctx.Err(), err, cleanupErr)
 }
 
-func (s *Scanner) scanHost(ctx context.Context, db *sql.DB) error {
+func (s *Scanner) scanHost(ctx context.Context, db *sqltext.DB) error {
 	built, err := s.databaseBuiltAt(ctx)
 	if err != nil {
 		return err
@@ -268,7 +268,7 @@ func (s *Scanner) scanHost(ctx context.Context, db *sql.DB) error {
 }
 
 // storeHost stores the relevant findings. The ones of an installed kernel that does not run come last and are only counted.
-func (s *Scanner) storeHost(ctx context.Context, db *sql.DB, grype result, built time.Time, kernel string) error {
+func (s *Scanner) storeHost(ctx context.Context, db *sqltext.DB, grype result, built time.Time, kernel string) error {
 	payload, cut := grype.lines("grype")
 	report := parseReport(payload, maxParsedFindings)
 	flag := func(on bool) int64 {
@@ -337,7 +337,7 @@ func (s *Scanner) storeHost(ctx context.Context, db *sql.DB, grype result, built
 }
 
 // RecordFailure keeps the findings of the last completed scan.
-func (s *Scanner) RecordFailure(ctx context.Context, db *sql.DB, code string, details *apiwrite.Map) error {
+func (s *Scanner) RecordFailure(ctx context.Context, db *sqltext.DB, code string, details *apiwrite.Map) error {
 	var encoded any
 	if details.Len() > 0 {
 		text, err := apiwrite.Encode(details)

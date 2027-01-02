@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	"app/internal/live"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 	"app/internal/throttle"
 	"app/models"
@@ -38,7 +38,7 @@ type Deliveries struct{ *live.Deps }
 
 func (s Deliveries) stamp() string { return phptime.DateTime(s.Now()) }
 
-func (s Deliveries) exec(ctx context.Context, query string, args ...any) (int64, error) {
+func (s Deliveries) exec(ctx context.Context, query sqltext.SQL, args ...any) (int64, error) {
 	result, err := s.DB.ExecContext(ctx, query, args...)
 	if err != nil {
 		return 0, err
@@ -165,7 +165,7 @@ func (s Deliveries) record(ctx context.Context, o Occurrence, now time.Time, del
 	return id, tx.Commit()
 }
 
-func (s Deliveries) load(ctx context.Context, where string, args ...any) (list []delivery, err error) {
+func (s Deliveries) load(ctx context.Context, where sqltext.SQL, args ...any) (list []delivery, err error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT id, uuid, schedule_key, scheduled_for, job_type, resource_id, COALESCE(payload::text, '{}'), status, created_at
 		FROM scheduled_job_deliveries WHERE `+where, args...)
 	if err != nil {
@@ -182,7 +182,10 @@ func (s Deliveries) load(ctx context.Context, where string, args ...any) (list [
 	return list, rows.Err()
 }
 
-var resources = map[string]struct{ table, model, class, argument string }{
+var resources = map[string]struct {
+	table                  sqltext.SQL
+	model, class, argument string
+}{
 	"scheduled-task":  {"scheduled_tasks", "ScheduledTask", "ScheduledTaskJob", "task"},
 	"database-backup": {"scheduled_database_backups", "ScheduledDatabaseBackup", "DatabaseBackupJob", "backup"},
 	"volume-backup":   {"scheduled_volume_backups", "ScheduledVolumeBackup", "VolumeBackupJob", "backup"},
@@ -196,11 +199,11 @@ func (s Deliveries) publish(ctx context.Context, o delivery) (bool, error) {
 	resource, known := resources[o.jobType]
 	found := false
 	if known {
-		where := ""
+		where := sqltext.SQL("")
 		if resource.table == "servers" {
 			where = " AND deleted_at IS NULL"
 		}
-		if err := s.DB.QueryRowContext(ctx, fmt.Sprintf(`SELECT EXISTS (SELECT 1 FROM %s WHERE id = $1%s)`, resource.table, where), o.resource).Scan(&found); err != nil {
+		if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM "+resource.table+" WHERE id = $1"+where+")", o.resource).Scan(&found); err != nil {
 			return false, err
 		}
 	}
@@ -278,7 +281,7 @@ func (s Deliveries) recover(ctx context.Context, o delivery) error {
 	}
 	backup := o.jobType == "database-backup" || o.jobType == "volume-backup"
 	late := backup && !newer && !o.scheduledFor.Before(now.Add(-LateRunMaxAge))
-	status, column := "failed", "created_at"
+	status, column := "failed", sqltext.SQL("created_at")
 	if late {
 		status = "pending"
 	}
@@ -365,11 +368,11 @@ func (s Deliveries) reportMissed(ctx context.Context, o delivery) error {
 		args["backup"], args["output"] = handoff.Model("ScheduledVolumeBackup", o.resource), missedMessage
 		values.Set("scheduled_volume_backup_id", o.resource)
 	}
-	trashed := ""
+	trashed := sqltext.SQL("")
 	if resource.table == "servers" {
 		trashed = " AND deleted_at IS NULL"
 	}
-	err := s.DB.QueryRowContext(ctx, fmt.Sprintf(`SELECT team_id FROM %s WHERE id = $1%s`, resource.table, trashed), o.resource).Scan(&team)
+	err := s.DB.QueryRowContext(ctx, "SELECT team_id FROM "+resource.table+" WHERE id = $1"+trashed, o.resource).Scan(&team)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -417,7 +420,7 @@ func (s Deliveries) DeleteOld(ctx context.Context) error {
 }
 
 // Exists finds a database that is not deleted.
-func Exists(ctx context.Context, db *sql.DB, model string, id int64) (found bool, err error) {
+func Exists(ctx context.Context, db *sqltext.DB, model string, id int64) (found bool, err error) {
 	table, ok := stopping.Tables[model]
 	if model == "ServiceDatabase" {
 		table, ok = "service_databases", true
@@ -425,6 +428,6 @@ func Exists(ctx context.Context, db *sql.DB, model string, id int64) (found bool
 	if !ok {
 		return false, nil
 	}
-	err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM `+table+` WHERE id = $1 AND deleted_at IS NULL)`, id).Scan(&found)
+	err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM `+sqltext.Name(table)+` WHERE id = $1 AND deleted_at IS NULL)`, id).Scan(&found)
 	return found, err
 }

@@ -8,13 +8,17 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/internal/webshell"
 	"app/models"
 )
 
 // schedule is a kind of backup schedule. uses finds the schedules b that write to the storage $1.
-type schedule struct{ kind, model, pivot, key, uses string }
+type schedule struct {
+	kind, model      string
+	pivot, key, uses sqltext.SQL
+}
 
 var (
 	database = schedule{"scheduled_database_backup", "ScheduledDatabaseBackup", "scheduled_database_backup_s3_storage", "scheduled_database_backup_id",
@@ -24,8 +28,8 @@ var (
 )
 
 // where is a condition for the schedules that write to the storage $1.
-func (s schedule) where(more string) string {
-	return "id IN (SELECT b.id FROM " + s.kind + "s b WHERE " + s.uses + ") AND " + more
+func (s schedule) where(more sqltext.SQL) sqltext.SQL {
+	return "id IN (SELECT b.id FROM " + sqltext.Name(s.kind) + "s b WHERE " + s.uses + ") AND " + more
 }
 
 // related is the record of a relation, or nil when it is deleted.

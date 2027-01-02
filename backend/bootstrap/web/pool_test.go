@@ -25,7 +25,7 @@ func TestParallelWebRequestsReuseTheirConnections(t *testing.T) {
 		})
 	}
 	requests.Wait()
-	if stats := db.Stats(); stats.MaxIdleClosed > 0 || stats.OpenConnections > 8 {
+	if stats := db.Raw().Stats(); stats.MaxIdleClosed > 0 || stats.OpenConnections > 8 {
 		t.Errorf("%d connections are open and %d were closed", stats.OpenConnections, stats.MaxIdleClosed)
 	}
 }

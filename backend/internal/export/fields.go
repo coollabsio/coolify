@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 // The PHP registry is the source of fields.json. To update it, run the export case of
@@ -26,7 +27,7 @@ type field struct {
 }
 
 type kind struct {
-	name          string
+	name          sqltext.SQL
 	Table, Model  string
 	Fields        []field
 	Applications  []field
@@ -55,7 +56,7 @@ func load() []kind {
 		{name: "sqlite", volumes: []string{"sqlite-data"}},
 	}
 	for i, k := range list {
-		full := parsed[k.name]
+		full := parsed[string(k.name)]
 		full.name, full.volumes, full.keys = k.name, k.volumes, k.keys
 		list[i] = full
 	}

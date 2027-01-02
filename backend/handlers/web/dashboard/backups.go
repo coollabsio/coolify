@@ -16,6 +16,7 @@ import (
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/schedule"
+	"app/internal/sqltext"
 	"app/internal/teamresources"
 	"app/internal/webauth"
 	"app/internal/webshell"
@@ -114,8 +115,8 @@ func later(a, b sql.NullTime) sql.NullTime {
 }
 
 // runsOf is TeamBackups::runs(). nameColumn is empty for storages.
-func runsOf(c *webauth.Context, table, foreign, nameColumn string, ids []int64) (map[int64]*scheduleRuns, error) {
-	name := "''"
+func runsOf(c *webauth.Context, table, foreign, nameColumn sqltext.SQL, ids []int64) (map[int64]*scheduleRuns, error) {
+	name := sqltext.SQL("''")
 	if nameColumn != "" {
 		name = "COALESCE(" + nameColumn + ",'')"
 	}
@@ -516,8 +517,9 @@ func teamBackups(c *webauth.Context, resources []*teamresources.Resource) ([]*ba
 
 	out, now := []*backupRow{}, c.App.Now()
 	for _, group := range []struct {
-		items                []pending
-		table, foreign, name string
+		items          []pending
+		table, foreign sqltext.SQL
+		name           sqltext.SQL
 	}{{databases, "scheduled_database_backup_executions", "scheduled_database_backup_id", "database_name"},
 		{storages, "scheduled_volume_backup_executions", "scheduled_volume_backup_id", ""}} {
 		scheduleIDs = scheduleIDs[:0]

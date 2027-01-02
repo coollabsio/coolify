@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -10,6 +9,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/resourcestatus"
 	"app/internal/scopes"
+	"app/internal/sqltext"
 )
 
 // sees is the VisibleThroughAccessGrants scope. A grant on a child also shows its project and environment, which leave
@@ -113,11 +113,11 @@ func morph(model string) string { return apiwrite.ModelOf(model).Class }
 
 // inventory reads the resources of the team in the given order. where can use r (the resource), e (its environment) and
 // p (its project). Its arguments start at $3.
-func (c *call) inventory(models []string, where, order string, args ...any) ([]row, error) {
-	var union []string
+func (c *call) inventory(models []string, where, order sqltext.SQL, args ...any) ([]row, error) {
+	var union []sqltext.SQL
 	for _, model := range models {
-		extra := "NULL::text,NULL::text,NULL::bigint"
-		status := "status"
+		extra := sqltext.SQL("NULL::text,NULL::text,NULL::bigint")
+		status := sqltext.SQL("status")
 		switch model {
 		case "application":
 			// An address can have a token, which a list must not show and a search must not match.
@@ -125,8 +125,8 @@ func (c *call) inventory(models []string, where, order string, args ...any) ([]r
 		case "service":
 			extra, status = "NULL::text,NULL::text,server_id", "NULL::text"
 		}
-		union = append(union, fmt.Sprintf("SELECT %d,'%s',id,uuid,name,description,%s,environment_id,destination_type,destination_id,%s FROM %s WHERE deleted_at IS NULL",
-			slices.Index(allModels, model), model, status, extra, apiwrite.ModelOf(model).Table))
+		union = append(union, "SELECT "+sqltext.Int(slices.Index(allModels, model))+","+sqltext.Quote(model)+",id,uuid,name,description,"+status+
+			",environment_id,destination_type,destination_id,"+extra+" FROM "+sqltext.Name(apiwrite.ModelOf(model).Table)+" WHERE deleted_at IS NULL")
 	}
 	if where == "" {
 		where = "true"
@@ -139,7 +139,7 @@ func (c *call) inventory(models []string, where, order string, args ...any) ([]r
   SELECT 1 AS pos,id,status,exclude_from_status,is_removed_from_compose FROM service_applications WHERE service_id=r.id AND deleted_at IS NULL
   UNION ALL SELECT 2,id,status,exclude_from_status,is_removed_from_compose FROM service_databases WHERE service_id=r.id AND deleted_at IS NULL) x) END,
  COALESCE(r.model='service' AND `+resourcestatus.ServiceStartingUntil+`>$2::timestamp,false)
- FROM (`+strings.Join(union, " UNION ALL ")+`) r(pos,model,id,uuid,name,description,status,environment_id,destination_type,destination_id,fqdn,git_repository,server_id)
+ FROM (`+sqltext.Join(union, " UNION ALL ")+`) r(pos,model,id,uuid,name,description,status,environment_id,destination_type,destination_id,fqdn,git_repository,server_id)
  JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
  WHERE p.team_id=$1 AND (`+where+`) ORDER BY `+order, append([]any{c.p.TeamID, c.now()}, args...)...)
 	if err != nil {
@@ -197,24 +197,24 @@ func (c *call) find(kind, uuid string) (*row, error) {
 }
 
 // listFilters are the filters of list_applications, list_services and list_databases.
-var listFilters = map[string]string{
-	"project_uuid":     "p.uuid=$%d",
-	"environment_uuid": "e.uuid=$%d",
-	"server_uuid": `EXISTS(SELECT 1 FROM servers s WHERE s.team_id=$1 AND s.uuid=$%[1]d AND s.deleted_at IS NULL AND (r.server_id=s.id
+var listFilters = map[string]sqltext.SQL{
+	"project_uuid":     "p.uuid=$?",
+	"environment_uuid": "e.uuid=$?",
+	"server_uuid": `EXISTS(SELECT 1 FROM servers s WHERE s.team_id=$1 AND s.uuid=$? AND s.deleted_at IS NULL AND (r.server_id=s.id
   OR r.destination_type='App\Models\StandaloneDocker' AND r.destination_id IN (SELECT id FROM standalone_dockers WHERE server_id=s.id)
   OR r.destination_type='App\Models\SwarmDocker' AND r.destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=s.id)
   OR r.model='application' AND r.id IN (SELECT application_id FROM additional_destinations WHERE server_id=s.id)))`,
-	"name": `strpos(lower(r.name),$%d)>0`,
+	"name": `strpos(lower(r.name),$?)>0`,
 	"tag":  tagFilter,
 }
 
-const tagFilter = `EXISTS(SELECT 1 FROM taggables g JOIN tags t ON t.id=g.tag_id WHERE g.taggable_id=r.id AND t.name=$%d
+const tagFilter = `EXISTS(SELECT 1 FROM taggables g JOIN tags t ON t.id=g.tag_id WHERE g.taggable_id=r.id AND t.name=$?
   AND g.taggable_type='App\Models\'||replace(initcap(replace(r.model,'_',' ')),' ',''))`
 
 // filters reads the text arguments. The second result has the given ones, for the next page.
-func (c *call) filters(names ...string) (where string, given fields, args []any, refused string) {
+func (c *call) filters(names ...string) (where sqltext.SQL, given fields, args []any, refused string) {
 	given = m()
-	var parts []string
+	var parts []sqltext.SQL
 	for _, name := range names {
 		value := c.args.Get(name)
 		if value == nil {
@@ -237,7 +237,7 @@ func (c *call) filters(names ...string) (where string, given fields, args []any,
 			text = phpvalue.ASCIILower(text)
 		}
 		args = append(args, text)
-		parts = append(parts, fmt.Sprintf(listFilters[name], len(args)+2))
+		parts = append(parts, sqltext.Replace(listFilters[name], "$?", sqltext.Param(len(args)+2)))
 	}
-	return strings.Join(parts, " AND "), given, args, ""
+	return sqltext.Join(parts, " AND "), given, args, ""
 }

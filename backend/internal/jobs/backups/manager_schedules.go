@@ -11,18 +11,19 @@ import (
 	"app/internal/databaseops"
 	"app/internal/handoff"
 	"app/internal/resourcestatus"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 	"app/models"
 )
 
 // resourcesSQL selects the class, id and server of the resources of the schedules in chunk, which has id, kind and
 // resource. It reads each resource by its primary key through chunk.
-var resourcesSQL = func() string {
+var resourcesSQL = func() sqltext.SQL {
 	const destination = `COALESCE(d.server_id, w.server_id) FROM `
-	var parts []string
+	var parts []sqltext.SQL
 	for _, model := range slices.Sorted(maps.Keys(stopping.Tables)) {
-		class := `App\Models\` + model
-		parts = append(parts, `SELECT c.id AS schedule, '`+class+`' AS class, r.id, `+destination+`chunk c JOIN `+stopping.Tables[model]+` r ON r.id = c.resource AND r.deleted_at IS NULL`+apiwrite.DestinationJoins+` WHERE c.kind = '`+class+`'`)
+		class := sqltext.Quote(`App\Models\` + model)
+		parts = append(parts, `SELECT c.id AS schedule, `+class+` AS class, r.id, `+destination+`chunk c JOIN `+sqltext.Name(stopping.Tables[model])+` r ON r.id = c.resource AND r.deleted_at IS NULL`+apiwrite.DestinationJoins+` WHERE c.kind = `+class)
 	}
 	// owner() is the service, or the application of a Compose deployment.
 	parts = append(parts, `SELECT c.id AS schedule, 'App\Models\ServiceDatabase' AS class, x.id, `+destination+`chunk c JOIN service_databases x ON x.id = c.resource AND x.deleted_at IS NULL
@@ -30,7 +31,7 @@ var resourcesSQL = func() string {
 		LEFT JOIN standalone_dockers d ON d.id = COALESCE(s.destination_id, a.destination_id) AND COALESCE(s.destination_type, a.destination_type) = 'App\Models\StandaloneDocker'
 		LEFT JOIN swarm_dockers w ON w.id = COALESCE(s.destination_id, a.destination_id) AND COALESCE(s.destination_type, a.destination_type) = 'App\Models\SwarmDocker'
 		WHERE c.kind = 'App\Models\ServiceDatabase'`)
-	return "SELECT r.schedule, r.class, r.id, v.id AS server FROM (" + strings.Join(parts, " UNION ALL ") + ") r(schedule, class, id, server) LEFT JOIN servers v ON v.id = r.server AND v.deleted_at IS NULL"
+	return "SELECT r.schedule, r.class, r.id, v.id AS server FROM (" + sqltext.Join(parts, " UNION ALL ") + ") r(schedule, class, id, server) LEFT JOIN servers v ON v.id = r.server AND v.deleted_at IS NULL"
 }()
 
 type scheduled struct {
@@ -46,7 +47,7 @@ type scheduled struct {
 	target       *target
 }
 
-func (m *manager) chunk(ctx context.Context, after *int64, query string) (list []*scheduled, err error) {
+func (m *manager) chunk(ctx context.Context, after *int64, query sqltext.SQL) (list []*scheduled, err error) {
 	rows, err := m.DB.QueryContext(ctx, query, after, managerChunk)
 	if err != nil {
 		return nil, err
@@ -151,13 +152,13 @@ func (m *manager) dueSchedules(ctx context.Context, kind string, list []*schedul
 // the schedule stays, because the job finds the files with it.
 func (m *manager) removeBackup(ctx context.Context, b *scheduled) error {
 	model := strings.TrimPrefix(b.kind, `App\Models\`)
-	table, trashed := stopping.Tables[model], ""
+	table, trashed := stopping.Tables[model], sqltext.SQL("")
 	if model == "ServiceDatabase" {
 		table, trashed = "service_databases", " OR EXISTS (SELECT 1 FROM services s WHERE s.id = r.service_id AND s.deleted_at IS NOT NULL)"
 	}
 	if table != "" {
 		var deleting bool
-		if err := m.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM `+table+` r WHERE r.id = $1 AND (r.deleted_at IS NOT NULL`+trashed+`))`, b.resource).Scan(&deleting); err != nil {
+		if err := m.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM `+sqltext.Name(table)+` r WHERE r.id = $1 AND (r.deleted_at IS NOT NULL`+trashed+`))`, b.resource).Scan(&deleting); err != nil {
 			return err
 		}
 		if deleting {

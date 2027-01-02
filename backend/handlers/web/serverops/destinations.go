@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/internal/webshell"
 )
@@ -186,7 +187,7 @@ func DestinationResources(c *webauth.Context) (*webauth.Response, error) {
 		if table == "applications" || table == "services" {
 			kind = strings.TrimSuffix(table, "s")
 		}
-		err := webshell.Rows(c, `SELECT r.uuid,r.name,e.uuid,e.name,p.uuid,p.name FROM `+table+` r LEFT JOIN environments e ON e.id=r.environment_id LEFT JOIN projects p ON p.id=e.project_id
+		err := webshell.Rows(c, `SELECT r.uuid,r.name,e.uuid,e.name,p.uuid,p.name FROM `+sqltext.Name(table)+` r LEFT JOIN environments e ON e.id=r.environment_id LEFT JOIN projects p ON p.id=e.project_id
  WHERE r.destination_type='App\Models\StandaloneDocker' AND r.destination_id=$1 AND r.deleted_at IS NULL ORDER BY r.id`, func(rows *sql.Rows) error {
 			var uuid, name string
 			var environmentUUID, environment, projectUUID, project *string

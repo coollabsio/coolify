@@ -10,6 +10,7 @@ import (
 	"app/internal/api"
 	"app/internal/apipage"
 	"app/internal/apiwrite"
+	"app/internal/sqltext"
 )
 
 type previewDomain struct {
@@ -90,7 +91,7 @@ func Previews(c *api.Context) {
 		apipage.Write(c.W, 422, invalid)
 		return
 	}
-	query := previewFields + previewRows + " ORDER BY v.pull_request_id DESC,v.id DESC"
+	query := sqltext.SQL(previewFields + previewRows + " ORDER BY v.pull_request_id DESC,v.id DESC")
 	var total *int64
 	if limit != 0 {
 		total = new(int64)
@@ -134,7 +135,7 @@ func ShowPreview(c *api.Context) {
 }
 
 // readPreviews answers the request itself when the query fails.
-func readPreviews(c *api.Context, query string, args ...any) ([]map[string]json.RawMessage, bool) {
+func readPreviews(c *api.Context, query sqltext.SQL, args ...any) ([]map[string]json.RawMessage, bool) {
 	rows, err := c.DB.QueryContext(c.R.Context(), query, args...)
 	if err != nil {
 		apipage.Failed(c.W)

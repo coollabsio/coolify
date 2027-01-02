@@ -13,6 +13,7 @@ import (
 	"app/internal/databaseops"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/internal/webplace"
 	"app/models"
@@ -39,7 +40,7 @@ func (p *Page) dataVolume() (string, error) {
 }
 
 // neighbours are the applications of the team on the server of the database that the user can see.
-func (p *Page) neighbours(order string) ([]*webplace.Place, error) {
+func (p *Page) neighbours(order sqltext.SQL) ([]*webplace.Place, error) {
 	server, err := databaseops.ServerID(p.Unit, p.Record)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

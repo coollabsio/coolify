@@ -19,6 +19,7 @@ import (
 	"app/internal/notify"
 	"app/internal/phpvalue"
 	"app/internal/places"
+	"app/internal/sqltext"
 	"app/internal/tags"
 	"app/internal/teamresources"
 	"app/internal/webauth"
@@ -36,7 +37,7 @@ type tag struct {
 
 // teamTags is ListTags. Two names that PHP finds equal, for example 1 and 01, are one row.
 func teamTags(c *webauth.Context) ([]*tag, error) {
-	count := func(table, class string) string {
+	count := func(table, class sqltext.SQL) sqltext.SQL {
 		return `(SELECT count(*) FROM ` + table + ` r JOIN taggables x ON x.taggable_id=r.id WHERE x.tag_id=t.id AND x.taggable_type='App\Models\` + class + `' AND r.deleted_at IS NULL)`
 	}
 	var out []*tag
@@ -129,8 +130,8 @@ type tagged struct {
 	serviceType                                    string
 }
 
-func taggedResources(c *webauth.Context, t *tag, table string) ([]*tagged, error) {
-	columns, class := `COALESCE(r.fqdn,''),COALESCE(r.is_archive_source,false),COALESCE(r.is_http_basic_auth_enabled,false),COALESCE(r.build_pack,''),COALESCE(r.source_type,''),''`, "Application"
+func taggedResources(c *webauth.Context, t *tag, table sqltext.SQL) ([]*tagged, error) {
+	columns, class := sqltext.SQL(`COALESCE(r.fqdn,''),COALESCE(r.is_archive_source,false),COALESCE(r.is_http_basic_auth_enabled,false),COALESCE(r.build_pack,''),COALESCE(r.source_type,''),''`), "Application"
 	if table == "services" {
 		columns, class = `'',false,false,'','',COALESCE(r.service_type,'')`, "Service"
 	}
@@ -418,13 +419,13 @@ func Redeploy(c *webauth.Context, t *tag) (*webauth.Response, error) {
 	var refused []string
 	err := c.Write(func(u *apiwrite.Unit) error {
 		var targets []*webplace.Place
-		for _, table := range []string{"applications", "services"} {
+		for _, table := range []sqltext.SQL{"applications", "services"} {
 			resources, err := taggedResources(c, t, table)
 			if err != nil {
 				return err
 			}
 			for _, r := range resources {
-				place, err := webplace.FromUUID(c, u, teamresources.RecordKind(table), r.uuid)
+				place, err := webplace.FromUUID(c, u, teamresources.RecordKind(string(table)), r.uuid)
 				if err != nil {
 					return err
 				}

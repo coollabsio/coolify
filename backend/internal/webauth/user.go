@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/sqltext"
 	"app/internal/websession"
 	"app/models"
 
@@ -87,11 +88,11 @@ func (c *Context) ImageURL(image Image, route string, params ...string) (any, er
 func (t *Team) Admin() bool { return t.Role == "admin" || t.Role == "owner" }
 
 type Queryer interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, sqltext.SQL, ...any) *sql.Row
+	QueryContext(context.Context, sqltext.SQL, ...any) (*sql.Rows, error)
 }
 
-func LoadUser(ctx context.Context, db Queryer, where string, arg any) (*User, error) {
+func LoadUser(ctx context.Context, db Queryer, where sqltext.SQL, arg any) (*User, error) {
 	u := &User{}
 	var updated sql.NullTime
 	err := db.QueryRowContext(ctx, `SELECT id,name,email,COALESCE(avatar_path,''),COALESCE(avatar_storage_type,''),avatar_s3_storage_id,updated_at,COALESCE(force_password_reset,false),current_team_id,

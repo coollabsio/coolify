@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -30,7 +31,7 @@ func findScope(c *apiwrite.Call, kind string) (s scope, err error) {
 
 // findEnvironment looks for the UUID first: a user can name an environment after the UUID of another one.
 func findEnvironment(c *apiwrite.Call, project *apiwrite.Resource, name string) (*apiwrite.Resource, error) {
-	for _, column := range []string{"uuid", "name"} {
+	for _, column := range []sqltext.SQL{"uuid", "name"} {
 		found, err := models.List[models.Environment](c.Ctx, "id", "project_id=$1 AND "+column+"=$2", project.ID(), name)
 		if err != nil {
 			return nil, err
@@ -46,10 +47,10 @@ func findEnvironment(c *apiwrite.Call, project *apiwrite.Resource, name string) 
 }
 
 // where selects the variables of the scope in the team $1. Later arguments start at $4.
-func (s scope) where() (string, []any) {
-	where, args := "type=$2", []any{s.kind}
+func (s scope) where() (sqltext.SQL, []any) {
+	where, args := sqltext.SQL("type=$2"), []any{s.kind}
 	if s.resource != nil {
-		return where + " AND " + s.kind + "_id=$3", append(args, s.resource.ID())
+		return where + " AND " + sqltext.Name(s.kind) + "_id=$3", append(args, s.resource.ID())
 	}
 	return where + " AND $3::bigint IS NULL", append(args, nil)
 }
@@ -71,8 +72,8 @@ func (s scope) allow(c *apiwrite.Call) error {
 
 func (s scope) taken(c *apiwrite.Call, key string, except any) (bool, error) {
 	where, args := s.where()
-	for _, column := range []string{"project", "environment", "server"} {
-		if column != s.kind {
+	for _, column := range []sqltext.SQL{"project", "environment", "server"} {
+		if string(column) != s.kind {
 			where += " AND " + column + "_id IS NULL"
 		}
 	}

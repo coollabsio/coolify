@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"app/internal/sqltext"
 )
 
 // OpenTeam is refreshSession($team): the team of the session, the PHP caches and the stored choice of the user.
@@ -36,7 +38,10 @@ func (c *Context) checkForcePasswordReset() (*Response, error) {
 }
 
 // Tables of the records whose team a direct link opens. The order is the order in SwitchToResourceTeam.
-var teamRecords = []struct{ parameter, query string }{
+var teamRecords = []struct {
+	parameter string
+	query     sqltext.SQL
+}{
 	{"project_uuid", `SELECT team_id FROM projects WHERE uuid=$1`},
 	{"server_uuid", `SELECT team_id FROM servers WHERE uuid=$1 AND deleted_at IS NULL`},
 	{"storage_uuid", `SELECT team_id FROM s3_storages WHERE uuid=$1`},

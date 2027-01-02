@@ -11,6 +11,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
 	"app/internal/webplace"
@@ -196,7 +197,7 @@ func (s *Scope) inherited() (values, sources map[string]string, err error) {
 	values = map[string]string{"gate_mode": "off", "on_scan_error": "deploy", "count_medium": "0"}
 	sources = map[string]string{"gate_mode": "Coolify", "on_scan_error": "Coolify", "count_medium": "Coolify"}
 	level := func(name, class string, id any) error {
-		where, args := "scope_type=$1 AND scope_id=$2", []any{class, id}
+		where, args := sqltext.SQL("scope_type=$1 AND scope_id=$2"), []any{class, id}
 		if class == "" {
 			where, args = "scope_type IS NULL", nil
 		}
@@ -340,7 +341,7 @@ func (s *Scope) ignores() ([]inertia.Props, error) {
 		}
 		names[ownerKey(part.Model.Class, part.ID())] = name
 	}
-	where, order, args := "team_id=$1 AND resource_id IS NULL", "created_at DESC", []any{*s.Team}
+	where, order, args := sqltext.SQL("team_id=$1 AND resource_id IS NULL"), sqltext.SQL("created_at DESC"), []any{*s.Team}
 	if s.Kind != "team" {
 		where, order, args = "team_id=$1 AND (resource_id IS NULL OR "+ignoredFor+")", "resource_id IS NULL, created_at DESC", append(args, s.ownKeys(parts))
 	}
@@ -397,7 +398,7 @@ func (s *Scope) State() (inertia.Props, error) {
 
 // OwnIgnore finds an ignore that the page of the scope can remove.
 func (s *Scope) OwnIgnore(uuid string) (*models.ImageScanIgnore, error) {
-	ignore := func(where string, args ...any) (*models.ImageScanIgnore, error) {
+	ignore := func(where sqltext.SQL, args ...any) (*models.ImageScanIgnore, error) {
 		return models.First[models.ImageScanIgnore](s.Unit.Ctx, "id", where, args...)
 	}
 	switch {

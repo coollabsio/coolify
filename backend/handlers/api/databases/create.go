@@ -8,6 +8,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/databases"
 	"app/internal/handoff"
+	"app/internal/sqltext"
 	tagspkg "app/internal/tags"
 	"app/models"
 )
@@ -109,7 +110,7 @@ func create(c *apiwrite.Call, e databases.Engine) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	if err := c.Audit("api.database.created", apiwrite.M(
-		"team_id", c.P.TeamID, "database_uuid", database.UUID(), "database_name", database.Get("name"), "database_type", e.Name,
+		"team_id", c.P.TeamID, "database_uuid", database.UUID(), "database_name", database.Get("name"), "database_type", string(e.Name),
 		"server_uuid", serverUUID, "is_public", e.Public() && apiwrite.Bool(database.Get("is_public")), "instant_deploy", instantDeploy,
 	)); err != nil {
 		return nil, err
@@ -163,8 +164,8 @@ func findEnvironment(c *apiwrite.Call, in apiwrite.Input) (*apiwrite.Resource, e
 	if err != nil {
 		return nil, err
 	}
-	for _, by := range []string{"name", "uuid"} {
-		value := in.Get("environment_" + by)
+	for _, by := range []sqltext.SQL{"name", "uuid"} {
+		value := in.Get(string("environment_" + by))
 		if value == nil {
 			continue
 		}

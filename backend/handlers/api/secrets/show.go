@@ -11,6 +11,7 @@ import (
 	"app/internal/access"
 	"app/internal/api"
 	"app/internal/apipage"
+	"app/internal/sqltext"
 )
 
 var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
@@ -22,8 +23,8 @@ type resource struct {
 
 // Only the registered resource families can select a query. The database
 // union follows STANDALONE_DATABASE_MODELS and excludes the instance database.
-func lookup(ctx context.Context, db *sql.DB, kind, uuid string, team int64) (resource, error) {
-	var q string
+func lookup(ctx context.Context, db *sqltext.DB, kind, uuid string, team int64) (resource, error) {
+	var q sqltext.SQL
 	switch kind {
 	case "applications":
 		q = `SELECT id, environment_id, 'Application' AS model FROM applications WHERE deleted_at IS NULL AND uuid=$1`
@@ -65,7 +66,7 @@ type option struct {
 	Provider string `json:"provider"`
 }
 
-func (item resource) sources(ctx context.Context, db *sql.DB, team int64) ([]source, error) {
+func (item resource) sources(ctx context.Context, db *sqltext.DB, team int64) ([]source, error) {
 	rows, err := db.QueryContext(ctx, `
         SELECT coalesce(l.name,'default'),t.uuid,t.provider, CASE WHEN l.settings::jsonb='{}' THEN '[]'::jsonb ELSE l.settings::jsonb END
         FROM secret_manager_links l JOIN integration_tokens t ON t.id=l.integration_token_id AND t.team_id=$1
@@ -87,7 +88,7 @@ func (item resource) sources(ctx context.Context, db *sql.DB, team int64) ([]sou
 	return sources, rows.Err()
 }
 
-func (item resource) available(ctx context.Context, db *sql.DB, p access.Principal) ([]option, error) {
+func (item resource) available(ctx context.Context, db *sqltext.DB, p access.Principal) ([]option, error) {
 	rows, err := db.QueryContext(ctx, `
         SELECT t.uuid,t.name,t.provider FROM integration_tokens t
         WHERE t.team_id=$1 AND t.provider IN ('doppler','infisical','vault') AND t.capabilities::jsonb @> '["secrets"]'::jsonb

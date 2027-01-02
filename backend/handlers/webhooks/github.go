@@ -9,6 +9,7 @@ import (
 	"app/internal/gitsource"
 	"app/internal/handoff"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -128,7 +129,7 @@ func githubManual(d *delivery) (*apiwrite.Response, error) {
 		return say("Nothing to do. Invalid repository.")
 	}
 	verify := func(secret string) bool { return equal(sign(d.body, secret), signature) }
-	where, args := "git_branch=$1", []any{push.branch}
+	where, args := sqltext.SQL("git_branch=$1"), []any{push.branch}
 	if event == "push" {
 		if err := d.beginConfigPush(nil, []any{name}, push.branch, push.commit, verify); err != nil {
 			return nil, err
@@ -245,7 +246,7 @@ func github(d *delivery) (*apiwrite.Response, error) {
 	if repository == 0 || !apiwrite.Bool(push.branch+pr.branch) || event == "pull_request" && pr.action != "closed" && !apiwrite.Bool(pr.base) {
 		return say("Nothing to do. No id or branch found.")
 	}
-	branch, where, args := push.branch, " AND git_branch=$4", []any{repository, source.ID, githubApp, push.branch}
+	branch, where, args := push.branch, sqltext.SQL(" AND git_branch=$4"), []any{repository, source.ID, githubApp, push.branch}
 	if event == "push" {
 		if d.payload.deletesBranch() {
 			return say("Nothing to do. Branch deleted.")

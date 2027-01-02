@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"net/url"
 	"os"
 	"os/exec"
@@ -16,6 +15,7 @@ import (
 	"app/internal/config"
 	"app/internal/database"
 	"app/internal/runtimestore"
+	"app/internal/sqltext"
 )
 
 func init() {
@@ -140,7 +140,7 @@ func start(ctx context.Context, args []string) error {
 
 // awaitStores waits for PostgreSQL and Redis, or opens the files of SQLite. After a restart of the host, Docker
 // starts all containers at once.
-func awaitStores(ctx context.Context, db *sql.DB) error {
+func awaitStores(ctx context.Context, db *sqltext.DB) error {
 	cache, err := runtimestore.Open(config.Get().CacheURL)
 	if err != nil {
 		return err
@@ -174,7 +174,7 @@ func awaitStores(ctx context.Context, db *sql.DB) error {
 }
 
 // awaitSettings waits until the seeder created the settings, which only a new installation does not have.
-func awaitSettings(ctx context.Context, db *sql.DB, seeded <-chan struct{}) {
+func awaitSettings(ctx context.Context, db *sqltext.DB, seeded <-chan struct{}) {
 	for {
 		var found bool
 		if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM instance_settings WHERE id=0)").Scan(&found); err == nil && found {

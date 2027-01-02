@@ -14,6 +14,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/storages" // also registers the model events of a storage
 	"app/models"
 )
@@ -187,7 +188,7 @@ func (c *copier) place(values *apiwrite.Map) *apiwrite.Map {
 	return values
 }
 
-func (c *copier) children(kind, morph string, of *apiwrite.Record, order string) ([]*apiwrite.Record, error) {
+func (c *copier) children(kind string, morph sqltext.SQL, of *apiwrite.Record, order sqltext.SQL) ([]*apiwrite.Record, error) {
 	return c.List(kind, order, morph+"_type=$1 AND "+morph+"_id=$2", of.Model.Class, of.ID())
 }
 
@@ -282,19 +283,19 @@ func (c *copier) backups(source, clone *apiwrite.Record) error {
 
 // s3Storages is copyS3StoragesTo(): only storages of the team of the clone.
 func (c *copier) s3Storages(kind string, backup, copied *apiwrite.Record) error {
-	_, err := c.Tx.ExecContext(c.Ctx, `INSERT INTO `+kind+`_s3_storage (`+kind+`_id,s3_storage_id,created_at,updated_at)
- SELECT $2,p.s3_storage_id,$3,$3 FROM `+kind+`_s3_storage p JOIN s3_storages s ON s.id=p.s3_storage_id WHERE p.`+kind+`_id=$1 AND s.team_id=$4 ORDER BY p.id`,
+	_, err := c.Tx.ExecContext(c.Ctx, `INSERT INTO `+sqltext.Name(kind)+`_s3_storage (`+sqltext.Name(kind)+`_id,s3_storage_id,created_at,updated_at)
+ SELECT $2,p.s3_storage_id,$3,$3 FROM `+sqltext.Name(kind)+`_s3_storage p JOIN s3_storages s ON s.id=p.s3_storage_id WHERE p.`+sqltext.Name(kind)+`_id=$1 AND s.team_id=$4 ORDER BY p.id`,
 		backup.ID(), copied.ID(), c.Now().Format("2006-01-02 15:04:05"), copied.Raw("team_id"))
 	return err
 }
 
-func (c *copier) tasks(owner string) error {
+func (c *copier) tasks(owner sqltext.SQL) error {
 	list, err := c.List("scheduled_task", "name,id", owner+"=$1", c.Source.ID())
 	if err != nil {
 		return err
 	}
 	for _, task := range list {
-		if err := c.save(c.Replicate(task, "uuid"), apiwrite.M(owner, c.clone.ID(), "team_id", c.Team)); err != nil {
+		if err := c.save(c.Replicate(task, "uuid"), apiwrite.M(string(owner), c.clone.ID(), "team_id", c.Team)); err != nil {
 			return err
 		}
 	}

@@ -13,6 +13,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 func (x Exporter) children(r resource, result *phpvalue.Map) error {
@@ -247,7 +248,7 @@ func (x Exporter) storages(r resource, model string, includeDefaults bool) (*php
 		if key == name {
 			entry.Set("volume_name", name)
 		}
-		if !includeDefaults && entry.Len() == 1 && slices.Contains(r.kind.volumes, key) && entry.Get("mount") == apiwrite.DatabaseMount("standalone_"+r.kind.name, key, text(r.row, "image")) {
+		if !includeDefaults && entry.Len() == 1 && slices.Contains(r.kind.volumes, key) && entry.Get("mount") == apiwrite.DatabaseMount(string("standalone_"+r.kind.name), key, text(r.row, "image")) {
 			continue
 		}
 		result.Set(key, entry.Sort())
@@ -454,7 +455,7 @@ func (x Exporter) backups(r resource, model string) (any, error) {
 }
 
 func (x Exporter) storageBackups(r resource, model string) (any, error) {
-	owners := `SELECT $1::text AS model,$2::bigint AS id,0 AS position`
+	owners := sqltext.SQL(`SELECT $1::text AS model,$2::bigint AS id,0 AS position`)
 	if r.kind.name == "service" {
 		owners = `SELECT 'App\Models\ServiceApplication' AS model,id,0 AS position FROM service_applications WHERE $1<>'' AND service_id=$2 AND deleted_at IS NULL
  UNION ALL SELECT 'App\Models\ServiceDatabase',id,1 FROM service_databases WHERE service_id=$2 AND deleted_at IS NULL`

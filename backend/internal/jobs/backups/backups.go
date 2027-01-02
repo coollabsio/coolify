@@ -19,6 +19,7 @@ import (
 	"app/internal/live"
 	"app/internal/redaction"
 	"app/internal/schedule"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -39,7 +40,7 @@ func notify(ctx context.Context, d *live.Deps, team *int64, class string, args h
 }
 
 // findTeam returns nil when the team is gone.
-func findTeam(ctx context.Context, db *sql.DB, id sql.NullInt64) (*int64, error) {
+func findTeam(ctx context.Context, db *sqltext.DB, id sql.NullInt64) (*int64, error) {
 	var team int64
 	err := db.QueryRowContext(ctx, `SELECT id FROM teams WHERE id = $1`, id).Scan(&team)
 	if errors.Is(err, sql.ErrNoRows) {

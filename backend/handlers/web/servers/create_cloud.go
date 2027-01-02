@@ -15,6 +15,7 @@ import (
 	"app/internal/cloudservers"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/models"
@@ -90,7 +91,7 @@ var newServerFields = map[string]map[string]string{
 
 // newServerRules is Provision<provider>Server::rules().
 func newServerRules(c *webauth.Context, provider string) []apiwrite.FieldRules {
-	own := func(table, message string) apiwrite.RuleFunc {
+	own := func(table sqltext.SQL, message string) apiwrite.RuleFunc {
 		return func(_ *apiwrite.Validation, _ string, value any) []string {
 			id, err := strconv.ParseInt(apiwrite.String(value), 10, 64)
 			if err != nil {

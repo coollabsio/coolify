@@ -9,6 +9,7 @@ import (
 	"app/internal/api"
 	"app/internal/apipage"
 	"app/internal/apiview"
+	"app/internal/sqltext"
 )
 
 type environmentDetails struct {
@@ -71,7 +72,7 @@ func ShowEnvironment(c *api.Context) {
 	apipage.Write(w, 200, result)
 }
 
-func loadEnvironment(ctx context.Context, db *sql.DB, p access.Principal, env Environment) (*environmentDetails, error) {
+func loadEnvironment(ctx context.Context, db *sqltext.DB, p access.Principal, env Environment) (*environmentDetails, error) {
 	apps, err := apiview.ApplicationList(ctx, db, p, env.UUID)
 	if err != nil {
 		return nil, err

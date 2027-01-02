@@ -17,6 +17,7 @@ import (
 	"app/internal/notify"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/stripe"
 	"app/models"
 )
@@ -56,7 +57,7 @@ func (b biller) change(subscription *models.Subscription, pairs ...any) error {
 	})
 }
 
-func (b biller) subscriptions(where string, args ...any) ([]*models.Subscription, error) {
+func (b biller) subscriptions(where sqltext.SQL, args ...any) ([]*models.Subscription, error) {
 	return models.List[models.Subscription](b.Console.Write.Context(b.Context), "id", where, args...)
 }
 

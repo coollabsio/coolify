@@ -15,6 +15,7 @@ import (
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/pictures"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -182,7 +183,7 @@ func (e *exporter) links(environment *models.Environment, resources map[string][
 func (e *exporter) inEnvironment(environment *models.Environment, class string, id int64) bool {
 	for _, kind := range append([]string{"application", "service"}, apiwrite.Databases...) {
 		if model := apiwrite.ModelOf(kind); model.Class == class {
-			return must(e.Exists(model.Table+" WHERE id=$1 AND environment_id=$2 AND deleted_at IS NULL", id, environment.ID))
+			return must(e.Exists(sqltext.Name(model.Table)+" WHERE id=$1 AND environment_id=$2 AND deleted_at IS NULL", id, environment.ID))
 		}
 	}
 	return false
@@ -334,7 +335,7 @@ func (e *exporter) serviceDatabase(database *apiwrite.Record) *apiwrite.Map {
 	return out
 }
 
-func (e *exporter) sharedVariables(where string, args ...any) []any {
+func (e *exporter) sharedVariables(where sqltext.SQL, args ...any) []any {
 	return e.sharedPayloads(must(models.List[models.SharedEnvironmentVariable](e.Ctx, "id", where, args...)))
 }
 
@@ -351,7 +352,7 @@ func (e *exporter) sharedPayloads(variables []*models.SharedEnvironmentVariable)
 	return list
 }
 
-func (e *exporter) variables(resource *apiwrite.Record, and string) []any {
+func (e *exporter) variables(resource *apiwrite.Record, and sqltext.SQL) []any {
 	list := []any{}
 	for _, variable := range must(models.List[models.EnvironmentVariable](e.Ctx, "id", "resourceable_type=$1 AND resourceable_id=$2"+and, resource.Model.Class, resource.ID())) {
 		value, err := envvars.Value(e.Unit, variable)
@@ -386,7 +387,7 @@ func (e *exporter) fileStorages(resource *apiwrite.Record) []any {
 }
 
 func (e *exporter) tasks(resource *apiwrite.Record) []any {
-	tasks := must(models.List[models.ScheduledTask](e.Ctx, "name", resource.Model.Type+"_id=$1", resource.ID()))
+	tasks := must(models.List[models.ScheduledTask](e.Ctx, "name", sqltext.Name(resource.Model.Type)+"_id=$1", resource.ID()))
 	return each(tasks, func(task *models.ScheduledTask) *apiwrite.Map {
 		return apiwrite.M("uuid", task.UUID, "name", task.Name, "command", task.Command, "frequency", task.Frequency, "container", task.Container,
 			"timeout", task.Timeout, "use_shell", task.UseShell, "enabled", task.Enabled, "disabled_reason", task.DisabledReason)

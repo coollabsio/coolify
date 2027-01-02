@@ -13,6 +13,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webshell"
@@ -170,7 +171,7 @@ func ServerDestinationsAdd(c *webauth.Context) (*webauth.Response, error) {
 	network := in.Text("network")
 	kind, label := destinationKind(s.IsSwarm())
 	err = c.Write(func(u *apiwrite.Unit) error {
-		taken, err := u.Exists(apiwrite.ModelOf(kind).Table+" WHERE server_id=$1 AND network=$2", s.ID, network)
+		taken, err := u.Exists(sqltext.Name(apiwrite.ModelOf(kind).Table)+" WHERE server_id=$1 AND network=$2", s.ID, network)
 		if err != nil {
 			return err
 		}

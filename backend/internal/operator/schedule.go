@@ -15,6 +15,7 @@ import (
 	"app/internal/phptime"
 	"app/internal/schedule"
 	"app/internal/scheduler"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -194,7 +195,7 @@ type diagnosed struct {
 
 // diagnosedServers are the servers that the manager checks: on Coolify Cloud those of paying teams and its own.
 func (c *Console) diagnosedServers() ([]diagnosed, error) {
-	where, args := `s.deleted_at IS NULL AND s.ip<>'1.2.3.4'`, []any(nil)
+	where, args := sqltext.SQL(`s.deleted_at IS NULL AND s.ip<>'1.2.3.4'`), []any(nil)
 	if filter := c.Text("server"); filter != "" {
 		where, args = where+` AND s.id=$1`, []any{c.Number("server")}
 	}

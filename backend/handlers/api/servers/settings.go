@@ -10,6 +10,7 @@ import (
 	"app/internal/apiview"
 	"app/internal/apiwrite"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -96,7 +97,7 @@ func functional(c *apiwrite.Call, server *apiwrite.Resource) (*serverstate.Serve
 }
 
 type querier interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryRowContext(ctx context.Context, query sqltext.SQL, args ...any) *sql.Row
 }
 
 // Setting is the reply of a settings route of one server, for the write routes that show it too.
@@ -107,7 +108,7 @@ func Setting(ctx context.Context, tx apiwrite.Querier, p access.Principal, effec
 
 // Resolve the team and server before the per-operation policy check.
 func setting(ctx context.Context, db querier, p access.Principal, effects *access.Effects, uuid, action string) (object, error) {
-	var fields string
+	var fields sqltext.SQL
 	switch action {
 	case "docker-cleanup":
 		fields = `t.docker_cleanup_frequency,t.docker_cleanup_threshold,t.force_docker_cleanup,

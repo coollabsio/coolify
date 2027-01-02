@@ -8,6 +8,7 @@ import (
 	"app/internal/canvasview"
 	"app/internal/inertia"
 	"app/internal/phptime"
+	"app/internal/sqltext"
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webshell"
@@ -67,10 +68,10 @@ func resourceCounts(c *webauth.Context, servers []*Server) (map[int64]int64, err
 	for _, s := range servers {
 		ids = append(ids, s.ID)
 	}
-	placed := ""
-	for _, table := range []string{"applications", "standalone_postgresqls", "standalone_redis", "standalone_mongodbs", "standalone_mysqls", "standalone_mariadbs",
+	placed := sqltext.SQL("")
+	for _, table := range []sqltext.SQL{"applications", "standalone_postgresqls", "standalone_redis", "standalone_mongodbs", "standalone_mysqls", "standalone_mariadbs",
 		"standalone_keydbs", "standalone_dragonflies", "standalone_clickhouses", "standalone_sqlites"} {
-		where := "deleted_at IS NULL"
+		where := sqltext.SQL("deleted_at IS NULL")
 		if table == "standalone_postgresqls" {
 			where += " AND id<>0"
 		}

@@ -14,6 +14,7 @@ import (
 	"app/internal/database"
 	"app/internal/schema"
 	"app/internal/scopes"
+	"app/internal/sqltext"
 )
 
 func TestEveryToolHasHandler(t *testing.T) {
@@ -102,7 +103,7 @@ func TestSearchResources(t *testing.T) {
 	if err := schema.CreateSQLite(t.Context(), address, db, migrations.Services{Log: t.Logf}); err != nil {
 		t.Fatal(err)
 	}
-	for _, query := range []string{
+	for _, query := range []sqltext.SQL{
 		"INSERT INTO instance_settings (id) VALUES (0)",
 		"INSERT INTO teams (id,name) VALUES (1,'team')",
 		"INSERT INTO projects (id,uuid,name,team_id) VALUES (1,'first','App!12',1),(2,'second','App!_%',1)",

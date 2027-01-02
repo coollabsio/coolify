@@ -10,6 +10,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/envvars"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/storages"
 	"app/models"
 )
@@ -73,7 +74,7 @@ func (t *target) parts() ([]*apiwrite.Record, error) {
 }
 
 // storage finds a storage of the resource by one column, or gives the 404.
-func (t *target) storage(column string, value any, kinds ...string) (*storage, error) {
+func (t *target) storage(column sqltext.SQL, value any, kinds ...string) (*storage, error) {
 	parts, err := t.parts()
 	if err != nil {
 		return nil, err

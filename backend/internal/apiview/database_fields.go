@@ -2,9 +2,7 @@ package apiview
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"fmt"
 	"net"
 	"strconv"
 	"strings"
@@ -14,6 +12,7 @@ import (
 	"app/internal/cryptreader"
 	"app/internal/phpvalue"
 	"app/internal/redaction"
+	"app/internal/sqltext"
 )
 
 func databaseTimestamp(value string) string {
@@ -42,7 +41,7 @@ func databaseText(d map[string]any, key string) string {
 // decrypt decrypts the secret columns.
 func (rec DatabaseRecord) decrypt() error {
 	d := rec.data
-	for _, key := range strings.Split(rec.engine.secrets, ",") {
+	for _, key := range strings.Split(string(rec.engine.secrets), ",") {
 		raw, ok := d[key].(string)
 		if !ok {
 			continue
@@ -69,7 +68,7 @@ func (rec DatabaseRecord) decrypt() error {
 	return nil
 }
 
-func (rec DatabaseRecord) reveal(ctx context.Context, db *sql.DB, p access.Principal) error {
+func (rec DatabaseRecord) reveal(ctx context.Context, db *sqltext.DB, p access.Principal) error {
 	if err := rec.decrypt(); err != nil {
 		return err
 	}
@@ -186,11 +185,13 @@ func (rec DatabaseRecord) address(connection func() (user, password string, hidd
 }
 
 // addParents adds the relations that PHP loads to resolve the password, because it serializes them too.
-func (rec DatabaseRecord) addParents(ctx context.Context, db *sql.DB) error {
-	const dates = `jsonb_build_object('created_at',to_char(%[1]s.created_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'updated_at',to_char(%[1]s.updated_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))`
+func (rec DatabaseRecord) addParents(ctx context.Context, db *sqltext.DB) error {
+	dates := func(table sqltext.SQL) sqltext.SQL {
+		return `jsonb_build_object('created_at',to_char(` + table + `.created_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'updated_at',to_char(` + table + `.updated_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))`
+	}
 	var raw []byte
-	err := db.QueryRowContext(ctx, `SELECT to_jsonb(e)||`+fmt.Sprintf(dates, "e")+`||jsonb_build_object('project',
- to_jsonb(p)||`+fmt.Sprintf(dates, "p")+`||jsonb_build_object('team',to_jsonb(t)||`+fmt.Sprintf(dates, "t")+`))
+	err := db.QueryRowContext(ctx, `SELECT to_jsonb(e)||`+dates("e")+`||jsonb_build_object('project',
+ to_jsonb(p)||`+dates("p")+`||jsonb_build_object('team',to_jsonb(t)||`+dates("t")+`))
  FROM environments e JOIN projects p ON p.id=e.project_id JOIN teams t ON t.id=p.team_id WHERE e.uuid=$1`, rec.Environment).Scan(&raw)
 	if err != nil {
 		return err

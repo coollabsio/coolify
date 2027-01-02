@@ -27,6 +27,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/schedule"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 	"app/internal/throttle"
 	"app/models"
@@ -904,7 +905,7 @@ func (r *databaseRun) recovered(ctx context.Context) error {
 	return nil
 }
 
-func releaseBoth(ctx context.Context, db *sql.DB, subject throttle.Subject, failure, warning string) (failing, warned bool, err error) {
+func releaseBoth(ctx context.Context, db *sqltext.DB, subject throttle.Subject, failure, warning string) (failing, warned bool, err error) {
 	if failing, err = throttle.Release(ctx, db, subject, failure); err == nil {
 		warned, err = throttle.Release(ctx, db, subject, warning)
 	}

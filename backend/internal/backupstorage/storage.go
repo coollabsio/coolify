@@ -11,6 +11,7 @@ import (
 	"app/internal/notify"
 	"app/internal/outbound"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/storageprobe"
 	"app/models"
 )
@@ -34,7 +35,7 @@ type Storage struct {
 func (s *Storage) IsS3() bool { return s.Type == "s3" }
 
 // Load reads the storages with a condition, for example "id = $1". The caller checks the team.
-func Load(ctx context.Context, d *live.Deps, order, where string, args ...any) (list []*Storage, err error) {
+func Load(ctx context.Context, d *live.Deps, order, where sqltext.SQL, args ...any) (list []*Storage, err error) {
 	err = d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		rows, err := models.List[models.S3Storage](u.Ctx, order, where, args...)
 		if err != nil {

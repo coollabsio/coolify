@@ -6,6 +6,7 @@ import (
 	"database/sql"
 
 	"app/internal/apiwrite"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -21,5 +22,5 @@ func page(ctx context.Context, db querier, app *models.Application) (string, err
 }
 
 type querier interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryRowContext(ctx context.Context, query sqltext.SQL, args ...any) *sql.Row
 }

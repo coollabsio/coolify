@@ -7,6 +7,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -114,7 +115,7 @@ func (m *Manager) ReleaseHostname(rec *apiwrite.Record, hostname string, team in
 
 // referencing lists the managed records that one of the keys references. The
 // condition starts at $2.
-func (m *Manager) referencing(keys []Key, where string, args ...any) ([]*models.ManagedDnsRecord, error) {
+func (m *Manager) referencing(keys []Key, where sqltext.SQL, args ...any) ([]*models.ManagedDnsRecord, error) {
 	return models.List[models.ManagedDnsRecord](m.u.Ctx, "id", where+` AND EXISTS(SELECT 1 FROM managed_dns_record_references f
  WHERE f.managed_dns_record_id=managed_dns_records.id AND f.resource_type||'|'||f.resource_id=ANY($1))`, append([]any{keyTexts(keys)}, args...)...)
 }
@@ -229,7 +230,7 @@ func (m *Manager) releaseLocked(id int64, releasing []Key, deleteRecord bool, co
 }
 
 // referencedTables are the resources that can reference a record.
-var referencedTables = map[string]string{
+var referencedTables = map[string]sqltext.SQL{
 	`App\Models\Application`:        "applications WHERE deleted_at IS NULL AND id=$1",
 	`App\Models\ApplicationPreview`: "application_previews WHERE deleted_at IS NULL AND id=$1",
 	`App\Models\ServiceApplication`: "service_applications WHERE deleted_at IS NULL AND id=$1",
@@ -358,7 +359,10 @@ func (m *Manager) usersOf(hostname string, except []Key) ([]*apiwrite.Record, er
 	hostname = Normalize(hostname)
 	const domains = "(LOWER(fqdn) LIKE $1 OR LOWER(docker_compose_domains) LIKE $1)"
 	var users []*apiwrite.Record
-	for _, source := range []struct{ kind, where string }{
+	for _, source := range []struct {
+		kind  string
+		where sqltext.SQL
+	}{
 		// Labels that the user manages can be encoded, so each such application is a candidate.
 		{"application", domains + ` OR custom_labels IS NOT NULL AND EXISTS(
  SELECT 1 FROM application_settings s WHERE s.application_id=applications.id AND NOT s.is_container_label_readonly_enabled)`},
@@ -397,7 +401,7 @@ func (m *Manager) routes(application *apiwrite.Record, hostname string) (bool, e
 
 func (m *Manager) teamOf(rec *apiwrite.Record) (int64, bool, error) {
 	const project = " JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id WHERE "
-	query := "SELECT p.team_id FROM applications r" + project + "r.id=$1"
+	query := sqltext.SQL("SELECT p.team_id FROM applications r" + project + "r.id=$1")
 	switch rec.Model.Type {
 	case "application_preview":
 		query = "SELECT p.team_id FROM application_previews v JOIN applications r ON r.id=v.application_id AND r.deleted_at IS NULL" + project + "v.id=$1"

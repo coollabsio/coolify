@@ -12,6 +12,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 )
 
 func init() {
@@ -248,15 +249,15 @@ func (u *Unit) ForgetHostKey(settings *Record, reason string) error {
 	if Blank(pinned) && Blank(settings.Raw("ssh_host_key_pending")) {
 		return nil
 	}
-	fields := []string{"ssh_host_key", "ssh_host_key_source", "ssh_host_key_trusted_at", "ssh_host_key_pending"}
+	fields := []sqltext.SQL{"ssh_host_key", "ssh_host_key_source", "ssh_host_key_trusted_at", "ssh_host_key_pending"}
 	// A query update, so other unsaved changes stay unsaved and no model event runs again.
-	if _, err := u.Tx.ExecContext(u.Ctx, "UPDATE server_settings SET "+strings.Join(fields, "=NULL,")+"=NULL,updated_at=$1 WHERE id=$2",
+	if _, err := u.Tx.ExecContext(u.Ctx, "UPDATE server_settings SET "+sqltext.Join(fields, "=NULL,")+"=NULL,updated_at=$1 WHERE id=$2",
 		u.Now().Format(timeFormat), settings.ID()); err != nil {
 		return err
 	}
 	for _, field := range fields {
-		settings.raw.Set(field, nil)
-		settings.original.Set(field, nil)
+		settings.raw.Set(string(field), nil)
+		settings.original.Set(string(field), nil)
 	}
 	server, err := u.one("server", settings.Raw("server_id"))
 	if err != nil {

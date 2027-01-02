@@ -25,6 +25,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/places"
 	"app/internal/privatekeys"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/internal/webshell"
 	"app/models"
@@ -292,7 +293,7 @@ func searchDatabases(c *webauth.Context, access *webauth.Access, items *phpseria
 		if words == "redis" {
 			words = "redis valkey"
 		}
-		err := webshell.Rows(c, `SELECT `+locatedColumns+` FROM `+engine[0]+` r`+inTeam, func(rows *sql.Rows) error {
+		err := webshell.Rows(c, `SELECT `+locatedColumns+` FROM `+sqltext.Name(engine[0])+` r`+inTeam, func(rows *sql.Rows) error {
 			var database located
 			if err := rows.Scan(database.into()...); err != nil {
 				return err

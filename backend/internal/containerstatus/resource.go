@@ -13,6 +13,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/resourcestatus"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 )
 
 // Resource is an application, a preview, a part of a service or a standalone database.
@@ -84,7 +85,10 @@ func (r *Resource) stoppedAfterRestartLimit() bool {
 	return r.exited() && r.limitReached
 }
 
-var databases = []struct{ model, table string }{
+var databases = []struct {
+	model string
+	table sqltext.SQL
+}{
 	{"StandalonePostgresql", "standalone_postgresqls"}, {"StandaloneRedis", "standalone_redis"}, {"StandaloneMongodb", "standalone_mongodbs"},
 	{"StandaloneMysql", "standalone_mysqls"}, {"StandaloneMariadb", "standalone_mariadbs"}, {"StandaloneKeydb", "standalone_keydbs"},
 	{"StandaloneDragonfly", "standalone_dragonflies"}, {"StandaloneClickhouse", "standalone_clickhouses"},
@@ -94,7 +98,7 @@ var databases = []struct{ model, table string }{
 const restartColumns = `r.restart_count, r.max_restart_count, r.restart_limit_reached, r.last_restart_at`
 
 // applications are the applications with a main or an additional destination on the server.
-func loadApplications(ctx context.Context, db *sql.DB, where string, id int64) (list []*Resource, err error) {
+func loadApplications(ctx context.Context, db *sqltext.DB, where sqltext.SQL, id int64) (list []*Resource, err error) {
 	err = apiwrite.Each(ctx, db, `SELECT r.id, r.uuid, r.name, coalesce(r.status, ''), `+restartColumns+`, coalesce(r.container_present, false), coalesce(r.docker_compose_raw, ''), `+apiwrite.OnServer+`,
 			(SELECT coalesce(json_agg(coalesce(a.status, '')), '[]') FROM additional_destinations a JOIN servers x ON x.id = a.server_id AND x.deleted_at IS NULL WHERE a.application_id = r.id)
 		FROM applications r WHERE r.deleted_at IS NULL AND `+where+` ORDER BY r.id`, func(rows *sql.Rows) error {
@@ -139,13 +143,13 @@ func find(list []*Resource, match func(*Resource) bool) *Resource {
 	return nil
 }
 
-func load(ctx context.Context, db *sql.DB, server int64) (*serverResources, error) {
+func load(ctx context.Context, db *sqltext.DB, server int64) (*serverResources, error) {
 	s := &serverResources{}
 	var err error
 	if s.applications, err = loadApplications(ctx, db, `(`+apiwrite.OnServer+` OR r.id IN (SELECT application_id FROM additional_destinations WHERE server_id = $1))`, server); err != nil {
 		return nil, err
 	}
-	err = apiwrite.Each(ctx, db, `SELECT p.id, coalesce(p.status, ''), p.application_id, p.pull_request_id, `+strings.ReplaceAll(restartColumns, "r.", "p.")+`
+	err = apiwrite.Each(ctx, db, `SELECT p.id, coalesce(p.status, ''), p.application_id, p.pull_request_id, `+sqltext.Replace(restartColumns, "r.", "p.")+`
 		FROM application_previews p JOIN applications r ON r.id = p.application_id WHERE p.deleted_at IS NULL AND r.deleted_at IS NULL AND `+apiwrite.OnServer+` ORDER BY p.id`,
 		func(rows *sql.Rows) error {
 			r := &Resource{Model: "ApplicationPreview", Table: "application_previews"}
@@ -161,7 +165,7 @@ func load(ctx context.Context, db *sql.DB, server int64) (*serverResources, erro
 	for _, kind := range databases {
 		err := apiwrite.Each(ctx, db, `SELECT r.id, r.uuid, r.name, coalesce(r.status, ''), r.restart_count, r.last_restart_at, r.is_public FROM `+kind.table+` r WHERE r.deleted_at IS NULL AND `+apiwrite.OnServer+` ORDER BY r.id`,
 			func(rows *sql.Rows) error {
-				r := &Resource{Model: kind.model, Table: kind.table}
+				r := &Resource{Model: kind.model, Table: string(kind.table)}
 				var restarts sql.NullInt64
 				if err := rows.Scan(&r.ID, &r.UUID, &r.Name, &r.rawStatus, &restarts, &r.lastRestart, &r.public); err != nil {
 					return err
@@ -180,7 +184,7 @@ func load(ctx context.Context, db *sql.DB, server int64) (*serverResources, erro
 	return s, s.loadServices(ctx, db, server)
 }
 
-func (s *serverResources) loadServices(ctx context.Context, db *sql.DB, server int64) error {
+func (s *serverResources) loadServices(ctx context.Context, db *sqltext.DB, server int64) error {
 	byID := map[int64]*Service{}
 	err := apiwrite.Each(ctx, db, `SELECT id, uuid, coalesce(docker_compose_raw, '') FROM services WHERE deleted_at IS NULL AND server_id = $1 ORDER BY id`, func(rows *sql.Rows) error {
 		service := &Service{}
@@ -234,10 +238,10 @@ func to[T any](value T) *T { return &value }
 // save is $resource->update(). Only a change is written. A new status also writes last_online_at.
 func (r *Resource) save(ctx context.Context, env *serverstate.Env, c changes) error {
 	now := env.Now().UTC().Format(time.DateTime)
-	sets, args := []string{"updated_at = $2"}, []any{r.ID, now}
-	set := func(column string, value any) {
+	sets, args := []sqltext.SQL{"updated_at = $2"}, []any{r.ID, now}
+	set := func(column sqltext.SQL, value any) {
 		args = append(args, value)
-		sets = append(sets, fmt.Sprintf("%s = $%d", column, len(args)))
+		sets = append(sets, column+" = "+sqltext.Param(len(args)))
 	}
 	if c.status != nil {
 		status := *c.status
@@ -276,7 +280,7 @@ func (r *Resource) save(ctx context.Context, env *serverstate.Env, c changes) er
 	if len(sets) == 1 {
 		return nil
 	}
-	_, err := env.DB.ExecContext(ctx, "UPDATE "+r.Table+" SET "+strings.Join(sets, ", ")+" WHERE id = $1", args...)
+	_, err := env.DB.ExecContext(ctx, "UPDATE "+sqltext.Name(r.Table)+" SET "+sqltext.Join(sets, ", ")+" WHERE id = $1", args...)
 	return err
 }
 
@@ -290,7 +294,7 @@ func (r *Resource) trackRestarts(ctx context.Context, env *serverstate.Env, obse
 
 // claimRestartLimit reports true only for the run that sets the mark.
 func (r *Resource) claimRestartLimit(ctx context.Context, env *serverstate.Env) (bool, error) {
-	result, err := env.DB.ExecContext(ctx, "UPDATE "+r.Table+" SET restart_limit_reached = true, updated_at = $2 WHERE id = $1 AND restart_limit_reached = false", r.ID, env.Now().UTC().Format(time.DateTime))
+	result, err := env.DB.ExecContext(ctx, "UPDATE "+sqltext.Name(r.Table)+" SET restart_limit_reached = true, updated_at = $2 WHERE id = $1 AND restart_limit_reached = false", r.ID, env.Now().UTC().Format(time.DateTime))
 	if err != nil {
 		return false, err
 	}
@@ -309,7 +313,7 @@ func (r *Resource) refresh(ctx context.Context, env *serverstate.Env) error {
 
 // team is the team of the project of the resource, or nil.
 func (r *Resource) team(ctx context.Context, env *serverstate.Env) (*int64, error) {
-	from := map[string]string{
+	from := map[string]sqltext.SQL{
 		"Application":        `applications r JOIN environments e ON e.id = r.environment_id`,
 		"ApplicationPreview": `application_previews r JOIN applications a ON a.id = r.application_id JOIN environments e ON e.id = a.environment_id`,
 		"ServiceApplication": `service_applications r JOIN services a ON a.id = r.service_id JOIN environments e ON e.id = a.environment_id`,

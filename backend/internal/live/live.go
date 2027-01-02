@@ -15,13 +15,14 @@ import (
 	"app/internal/handoff"
 	"app/internal/outbound"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"github.com/redis/go-redis/v9"
 	"go.laravel.com/crypt"
 )
 
 // Deps is shared by all jobs of a worker. Every field is safe for concurrent use.
 type Deps struct {
-	DB          *sql.DB       // Writer connection with a UTC session.
+	DB          *sqltext.DB   // Writer connection with a UTC session.
 	Redis       *redis.Client // Laravel's cache connection.
 	CachePrefix string        // REDIS_PREFIX + CACHE_PREFIX, for every key in Redis.
 	Queue       *handoff.Queue
@@ -32,7 +33,7 @@ type Deps struct {
 	Now         func() time.Time
 	Instance    Instance
 
-	pools []*sql.DB // The connections behind DB.
+	pools []*sqltext.DB // The connections behind DB.
 }
 
 // Instance holds the configuration that PHP reads with config() and isCloud().

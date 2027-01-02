@@ -10,6 +10,7 @@ import (
 
 	"app/internal/database"
 	"app/internal/outbound"
+	"app/internal/sqltext"
 )
 
 func TestCheckedAddresses(t *testing.T) {
@@ -19,7 +20,7 @@ func TestCheckedAddresses(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	for _, query := range []string{
+	for _, query := range []sqltext.SQL{
 		"CREATE TABLE instance_settings (id INTEGER, webhook_allow_localhost BOOLEAN, webhook_allowed_internal_hosts TEXT, custom_dns_servers TEXT)",
 		`INSERT INTO instance_settings VALUES (0,false,'["allowed.example"]',NULL)`,
 	} {

@@ -3,15 +3,14 @@ package audit
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strconv"
 
 	"app/internal/api"
 	"app/internal/apipage"
 	"app/internal/cryptreader"
+	"app/internal/sqltext"
 	"go.laravel.com/crypt"
 )
 
@@ -66,15 +65,15 @@ func Index(c *api.Context) {
 	apipage.Write(c.W, http.StatusOK, rows)
 }
 
-func (q filters) list(ctx context.Context, db *sql.DB, teamID int64, sensitive bool) ([]event, int64, error) {
-	columns := `id,team_id,event,source,action,level,actor_type,actor_id,actor_name,
+func (q filters) list(ctx context.Context, db *sqltext.DB, teamID int64, sensitive bool) ([]event, int64, error) {
+	var columns sqltext.SQL = `id,team_id,event,source,action,level,actor_type,actor_id,actor_name,
 		resource_type,resource_uuid,resource_name,description,to_char(created_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`
 	if sensitive {
 		columns += ",actor_email,actor_token_id,actor_token_name,metadata,changes,ip_address,user_agent"
 	}
 	// Neither the query nor the count may inspect private fields for an
 	// ordinary read token. PHP uses case-sensitive SQL LIKE here.
-	where := ` FROM audit_events WHERE team_id=$1
+	var where sqltext.SQL = ` FROM audit_events WHERE team_id=$1
 		AND ($2::text='all' OR action=$2) AND ($3::text='all' OR source=$3)`
 	args := []any{teamID, q.action, q.source}
 	if q.search != "" {
@@ -93,7 +92,7 @@ func (q filters) list(ctx context.Context, db *sql.DB, teamID int64, sensitive b
 	if q.offset >= total {
 		return result, total, nil
 	}
-	order := fmt.Sprintf(" ORDER BY created_at DESC,id DESC LIMIT $%d OFFSET $%d", len(args)+1, len(args)+2)
+	order := " ORDER BY created_at DESC,id DESC LIMIT " + sqltext.Param(len(args)+1) + " OFFSET " + sqltext.Param(len(args)+2)
 	args = append(args, q.limit, q.offset)
 	rows, err := db.QueryContext(ctx, "SELECT "+columns+where+order, args...)
 	if err != nil {

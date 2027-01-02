@@ -17,6 +17,7 @@ import (
 	"app/internal/phptime"
 	"app/internal/redaction"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/internal/webdownload"
 	"app/models"
@@ -244,7 +245,7 @@ const resourceRuns = `SELECT 'database' kind,e.id,e.uuid,CASE WHEN coalesce(d.hu
  LEFT JOIN local_file_volumes f ON f.id=b.backupable_id AND b.backupable_type='App\Models\LocalFileVolume' LEFT JOIN local_persistent_volumes v ON v.id=b.backupable_id AND b.backupable_type='App\Models\LocalPersistentVolume'
  WHERE b.id IN (SELECT id FROM scheduled_volume_backups WHERE ` + backupschedules.OfResource + `)`
 
-var resourceOrders = map[string]string{"target": "lower(target)", "type": "type", "schedule": "frequency", "status": "status", "started": "created_at", "size": "size"}
+var resourceOrders = map[string]sqltext.SQL{"target": "lower(target)", "type": "type", "schedule": "frequency", "status": "status", "started": "created_at", "size": "size"}
 
 type resourceRun struct {
 	kind, uuid, target, label, frequency, status string
@@ -258,7 +259,7 @@ type resourceRun struct {
 	copies                                       bool
 }
 
-func findRuns(p *resources.Page, uuid, order string, limit, offset int64) (list []*resourceRun, err error) {
+func findRuns(p *resources.Page, uuid string, order sqltext.SQL, limit, offset int64) (list []*resourceRun, err error) {
 	rows, err := p.Unit.Tx.QueryContext(p, "SELECT kind,id,uuid,target,type,frequency,coalesce(status,''),created_at,updated_at,finished_at,size,message,filename,local_storage_deleted FROM ("+resourceRuns+
 		") runs WHERE $3='' OR uuid=$3 ORDER BY "+order+",created_at DESC,id DESC,kind LIMIT $4 OFFSET $5", p.Record.Model.Class, p.Record.ID(), uuid, limit, offset)
 	if err != nil {
@@ -299,7 +300,7 @@ func resourceExecutions(p *resources.Page, page, size int64, sort string) (inert
 		return nil, err
 	}
 	page = min(max(1, page), max(1, (total+size-1)/size))
-	runs, err := findRuns(p, "", resourceOrders[column]+" "+direction, size, (page-1)*size)
+	runs, err := findRuns(p, "", resourceOrders[column]+" "+sqltext.Name(direction), size, (page-1)*size)
 	if err != nil {
 		return nil, err
 	}

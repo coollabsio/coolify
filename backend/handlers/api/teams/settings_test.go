@@ -11,6 +11,7 @@ import (
 	"app/handlers/api/teams"
 	"app/internal/access"
 	"app/internal/api"
+	"app/internal/sqltext"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"go.laravel.com/crypt"
 )
@@ -30,10 +31,11 @@ func TestUnreadableCredentialDoesNotExposePartialSettings(t *testing.T) {
 	if url == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}
-	db, err := sql.Open("pgx", url)
+	pool, err := sql.Open("pgx", url)
 	if err != nil {
 		t.Fatal(err)
 	}
+	db := sqltext.New(pool)
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`CREATE TEMP TABLE instance_settings(

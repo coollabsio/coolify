@@ -7,6 +7,7 @@ import (
 
 	"app/internal/api"
 	"app/internal/apipage"
+	"app/internal/sqltext"
 )
 
 type destination struct {
@@ -42,7 +43,7 @@ func Show(c *api.Context) {
 	apipage.Reply(c.W, items[0], nil, "")
 }
 
-func list(ctx context.Context, db *sql.DB, team int64, server, uuid string) ([]destination, error) {
+func list(ctx context.Context, db *sqltext.DB, team int64, server, uuid string) ([]destination, error) {
 	rows, err := db.QueryContext(ctx, `
 		SELECT d.uuid,d.name,d.network,d.kind,s.uuid,
 			to_char(d.created_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),

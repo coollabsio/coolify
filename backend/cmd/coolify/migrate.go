@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -16,6 +15,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/runtimestore"
 	"app/internal/schema"
+	"app/internal/sqltext"
 )
 
 func init() {
@@ -66,7 +66,7 @@ func migrate(ctx context.Context, args []string) error {
 }
 
 // migrator returns the database of the address, and the function that brings it to the schema of this release.
-func migrator(address string) (*sql.DB, func(context.Context, migrations.Services) error, error) {
+func migrator(address string) (*sqltext.DB, func(context.Context, migrations.Services) error, error) {
 	if database.IsSQLite(address) {
 		pool, err := database.Open(address, database.Options{})
 		return pool, func(ctx context.Context, services migrations.Services) error {
@@ -77,7 +77,7 @@ func migrator(address string) (*sql.DB, func(context.Context, migrations.Service
 	if err != nil {
 		return nil, nil, err
 	}
-	return conn.Pool(), func(ctx context.Context, services migrations.Services) error {
+	return sqltext.New(conn.Pool()), func(ctx context.Context, services migrations.Services) error {
 		return (&schema.Migrator{DB: conn, Services: services}).Run(ctx)
 	}, nil
 }

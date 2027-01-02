@@ -13,6 +13,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/resourcestatus"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 )
 
@@ -156,7 +157,7 @@ func (p *Proxy) networks() (all, running []string, err error) {
 // state of the resource.
 func (p *Proxy) resourceNetworks(add func(running bool, names ...string)) error {
 	type resource struct{ uuid, text, states string }
-	list := func(query string) (out []resource, err error) {
+	list := func(query sqltext.SQL) (out []resource, err error) {
 		rows, err := p.U.Tx.QueryContext(p.U.Ctx, query, p.State.ID)
 		if err != nil {
 			return nil, err
@@ -186,7 +187,7 @@ func (p *Proxy) resourceNetworks(add func(running bool, names ...string)) error 
 		add(!starting && strings.Contains(resourcestatus.ServiceStatus(states(s.states)), "running"), serviceNetworks(s.uuid, s.text)...)
 	}
 	const replicas = `(SELECT coalesce(json_agg(d.status), '[]') FROM additional_destinations d JOIN servers s ON s.id=d.server_id AND s.deleted_at IS NULL WHERE d.application_id=a.id)`
-	for _, place := range []string{apiwrite.OnServer, additional} {
+	for _, place := range []sqltext.SQL{apiwrite.OnServer, additional} {
 		applications, err := list(`SELECT a.uuid, coalesce(a.status, ''), ` + replicas + ` FROM applications a WHERE a.build_pack='dockercompose' AND a.deleted_at IS NULL AND ` + place + ` ORDER BY a.id`)
 		if err != nil {
 			return err

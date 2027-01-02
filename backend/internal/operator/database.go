@@ -15,6 +15,7 @@ import (
 	"app/internal/config"
 	"app/internal/cryptreader"
 	"app/internal/database"
+	"app/internal/sqltext"
 )
 
 func init() {
@@ -78,7 +79,7 @@ func restoreSQLite(c *Console) error {
 	}
 	// A second restore must not replace the copy of the first one, which can be the only one of the original database.
 	previous := filepath.Join(directory, "before-restore-"+time.Now().UTC().Format("20060102-150405")+".sqlite")
-	err = database.ReplaceSQLite(c, address, file.Name(), func(copied *sql.DB) error {
+	err = database.ReplaceSQLite(c, address, file.Name(), func(copied *sqltext.DB) error {
 		if err := readable(c, copied); err != nil {
 			return err
 		}
@@ -93,7 +94,7 @@ func restoreSQLite(c *Console) error {
 }
 
 // readable refuses a copy that is not from Coolify, or that has another APP_KEY: Coolify could read no secret of it.
-func readable(c *Console, copied *sql.DB) error {
+func readable(c *Console, copied *sqltext.DB) error {
 	var secret string
 	err := copied.QueryRowContext(c, "SELECT private_key FROM private_keys WHERE EXISTS (SELECT 1 FROM migrations) ORDER BY id LIMIT 1").Scan(&secret)
 	if errors.Is(err, sql.ErrNoRows) {

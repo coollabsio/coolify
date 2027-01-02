@@ -2,7 +2,6 @@ package databases
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -11,6 +10,7 @@ import (
 	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/redaction"
+	"app/internal/sqltext"
 )
 
 // The API casts legacy size (a text column) to an integer. It never includes
@@ -97,7 +97,7 @@ type BackupDatabase struct {
 
 // LatestBackups supplies backup_configs to an authorized database list. Each key pairs
 // the full Eloquent morph class and ID, since separate engines reuse numeric IDs.
-func LatestBackups(ctx context.Context, db *sql.DB, write *apiwrite.Service, p access.Principal, databases []BackupDatabase) (map[string]any, error) {
+func LatestBackups(ctx context.Context, db *sqltext.DB, write *apiwrite.Service, p access.Principal, databases []BackupDatabase) (map[string]any, error) {
 	configs := make(map[string]any)
 	if len(databases) == 0 {
 		return configs, nil
@@ -182,7 +182,7 @@ func redactNested(ctx context.Context, db redaction.Queryer, write *apiwrite.Ser
 	return nil
 }
 
-func databaseExecutions(ctx context.Context, db *sql.Tx, write *apiwrite.Service, res backupOwner, id int64, page pagination) ([]map[string]json.RawMessage, int, error) {
+func databaseExecutions(ctx context.Context, db *sqltext.Tx, write *apiwrite.Service, res backupOwner, id int64, page pagination) ([]map[string]json.RawMessage, int, error) {
 	var raw []byte
 	var total int
 	err := db.QueryRowContext(ctx, `

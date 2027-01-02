@@ -4,13 +4,13 @@ package servers
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 
 	"app/internal/access"
 	"app/internal/api"
 	"app/internal/apipage"
 	"app/internal/apiview"
+	"app/internal/sqltext"
 )
 
 // Index lists the servers of the team that the caller can read.
@@ -67,7 +67,7 @@ type object = map[string]any
 
 var errForbidden = errors.New("server role required")
 
-func listServers(ctx context.Context, db *sql.DB, p access.Principal) ([]object, error) {
+func listServers(ctx context.Context, db *sqltext.DB, p access.Principal) ([]object, error) {
 	rows, err := db.QueryContext(ctx, apiview.ServerProjection(p, true, false)+` ORDER BY s.id`, p.TeamID)
 	if err != nil {
 		return nil, err

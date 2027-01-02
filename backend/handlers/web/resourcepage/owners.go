@@ -6,13 +6,14 @@ import (
 	"slices"
 
 	"app/internal/apiwrite"
+	"app/internal/sqltext"
 )
 
 // tableOf is the table of an application, service or standalone database, or "".
-func tableOf(class string) string {
+func tableOf(class string) sqltext.SQL {
 	for _, kind := range slices.Concat([]string{"application", "service"}, apiwrite.Databases) {
 		if model := apiwrite.ModelOf(kind); model.Class == class {
-			return model.Table
+			return sqltext.Name(model.Table)
 		}
 	}
 	return ""
@@ -36,7 +37,7 @@ func TeamOf(u *apiwrite.Unit, class string, id int64) (team int64, found bool, e
 
 // ServerOf is the server of an application, service or standalone database, or 0.
 func ServerOf(u *apiwrite.Unit, class string, id int64) (server int64, err error) {
-	column := "d.server_id"
+	column := sqltext.SQL("d.server_id")
 	if class == `App\Models\Service` {
 		column = "coalesce(d.server_id,r.server_id)"
 	}

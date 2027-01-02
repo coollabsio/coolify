@@ -10,6 +10,7 @@ import (
 
 	"app/internal/access"
 	"app/internal/apiwrite"
+	"app/internal/sqltext"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"go.laravel.com/crypt"
 )
@@ -19,10 +20,11 @@ func TestComposeProxyAccess(t *testing.T) {
 	if dsn == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}
-	db, err := sql.Open("pgx", dsn)
+	pool, err := sql.Open("pgx", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
+	db := sqltext.New(pool)
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(`

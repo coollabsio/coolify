@@ -10,6 +10,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -23,7 +24,7 @@ type GateRules struct {
 
 // LoadGateRules resolves the rules through the instance, the team, the main server and the application. The smallest scope wins.
 func LoadGateRules(u *apiwrite.Unit, application, team int64, server *int64) (rules GateRules, err error) {
-	field := func(name string) string {
+	field := func(name sqltext.SQL) sqltext.SQL {
 		return `(SELECT ` + name + ` FROM image_scan_policies WHERE ` + name + ` IS NOT NULL AND (
  id=(SELECT id FROM image_scan_policies WHERE scope_type IS NULL ORDER BY id LIMIT 1) OR scope_type='App\Models\Team' AND scope_id=$1
  OR scope_type='App\Models\Server' AND scope_id=$2 OR scope_type='App\Models\Application' AND scope_id=$3)
@@ -48,7 +49,7 @@ const (
 // LoadBaseline runs before the scan, because a scan of the same image replaces the results of the running one. image is the
 // ID of the new image, or empty. A Compose application compares images with the same name.
 func LoadBaseline(u *apiwrite.Unit, application, deployment int64, ref, image string, isCompose bool) (Baseline, error) {
-	find := func(query string, args ...any) (id int64, err error) {
+	find := func(query sqltext.SQL, args ...any) (id int64, err error) {
 		rows, err := u.Tx.QueryContext(u.Ctx, query, args...)
 		if err != nil {
 			return 0, err

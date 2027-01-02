@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/notify"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/sshkeys"
 	"app/models"
 )
@@ -130,7 +131,7 @@ func instanceURL(u *apiwrite.Unit) string {
 	return strings.TrimRight(notify.AppURL(), "/")
 }
 
-func (e *exporter) list(kind, order, where string, args ...any) []*apiwrite.Record {
+func (e *exporter) list(kind string, order, where sqltext.SQL, args ...any) []*apiwrite.Record {
 	return must(e.List(kind, order, where, args...))
 }
 
@@ -225,7 +226,7 @@ func (e *exporter) loadResources() {
  OR destination_type='App\Models\SwarmDocker' AND destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=$1))`
 	e.applications = e.list("application", "id", placed, e.server.ID)
 	for _, kind := range apiwrite.Databases {
-		condition := placed
+		condition := sqltext.SQL(placed)
 		if kind == "standalone_postgresql" {
 			condition += " AND id<>0"
 		}
@@ -358,7 +359,7 @@ func (e *exporter) allDatabases() []*apiwrite.Record {
 
 // parts are the containers of a service, or the databases of a Compose application.
 func (e *exporter) parts(kind string, parent *apiwrite.Record) []*apiwrite.Record {
-	return e.list(kind, "id", parent.Model.Type+"_id=$1", parent.ID())
+	return e.list(kind, "id", sqltext.Name(parent.Model.Type)+"_id=$1", parent.ID())
 }
 
 func (e *exporter) previews(application *apiwrite.Record) []*apiwrite.Record {
@@ -366,7 +367,7 @@ func (e *exporter) previews(application *apiwrite.Record) []*apiwrite.Record {
 }
 
 // morph are the rows that belong to a resource through the columns <relation>_type and <relation>_id.
-func morph[T models.Model](e *exporter, relation, order string, of *apiwrite.Record) []*T {
+func morph[T models.Model](e *exporter, relation, order sqltext.SQL, of *apiwrite.Record) []*T {
 	return must(models.List[T](e.Ctx, order, relation+"_type=$1 AND "+relation+"_id=$2", of.Model.Class, of.ID()))
 }
 
@@ -400,7 +401,7 @@ func (e *exporter) volumes() []*apiwrite.Record {
 }
 
 func (e *exporter) selectedIDs(kind string, schedule int64) []int64 {
-	rows := must(e.Tx.QueryContext(e.Ctx, fmt.Sprintf("SELECT s3_storage_id FROM scheduled_%[1]s_backup_s3_storage WHERE scheduled_%[1]s_backup_id=$1", kind), schedule))
+	rows := must(e.Tx.QueryContext(e.Ctx, "SELECT s3_storage_id FROM scheduled_"+sqltext.Name(kind)+"_backup_s3_storage WHERE scheduled_"+sqltext.Name(kind)+"_backup_id=$1", schedule))
 	defer rows.Close()
 	list := []int64{}
 	for rows.Next() {
@@ -421,7 +422,7 @@ func (e *exporter) resourceWarnings() []any {
 	}
 	for _, source := range [][3]string{{"github_app", "GitHub"}, {"gitlab_app", "GitLab"}, {"gitea_app", "Gitea"}} {
 		class := apiwrite.ModelOf(source[0]).Class
-		if must(e.Exists("applications WHERE id=ANY($1) AND source_type=$2 AND source_id IN (SELECT id FROM "+source[0]+"s WHERE is_system_wide)", ids(e.applications), class)) {
+		if must(e.Exists("applications WHERE id=ANY($1) AND source_type=$2 AND source_id IN (SELECT id FROM "+sqltext.Name(source[0])+"s WHERE is_system_wide)", ids(e.applications), class)) {
 			warnings = append(warnings, fmt.Sprintf("Some applications use a system-wide %[1]s App, which is not exported. On import, Coolify will re-link to a matching system-wide %[1]s App on the target instance (by UUID) if one exists.", source[1]))
 		}
 	}

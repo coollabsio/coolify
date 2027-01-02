@@ -9,6 +9,7 @@ import (
 	"app/internal/logdrain"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -227,7 +228,7 @@ func (i *importer) sharedVariables(list any, kind, column string, id int64) {
 	for _, value := range phpvalue.ArrayItems(list) {
 		variable := asMap(value)
 		if kind != "server" && variable.Get("key") != nil &&
-			must(models.Exists[models.SharedEnvironmentVariable](i.Ctx, "type=$1 AND "+column+"=$2 AND key=$3", kind, id, apiwrite.String(variable.Get("key")))) {
+			must(models.Exists[models.SharedEnvironmentVariable](i.Ctx, "type=$1 AND "+sqltext.Name(column)+"=$2 AND key=$3", kind, id, apiwrite.String(variable.Get("key")))) {
 			continue
 		}
 		i.sharedVariable(variable, kind, column, id)

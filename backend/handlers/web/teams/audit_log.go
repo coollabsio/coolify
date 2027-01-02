@@ -11,6 +11,7 @@ import (
 	"app/internal/cryptreader"
 	"app/internal/inertia"
 	"app/internal/phptime"
+	"app/internal/sqltext"
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webshell"
@@ -53,7 +54,7 @@ func (p pages) props(rows []inertia.Props) inertia.Props {
 	return inertia.P("data", rows, "from", from, "to", to, "total", p.total, "currentPage", p.current, "lastPage", max(1, (p.total+p.size-1)/p.size))
 }
 
-var auditSorts = map[string]string{"time": "created_at", "actor": "actor_name", "activity": "description", "source": "source"}
+var auditSorts = map[string]sqltext.SQL{"time": "created_at", "actor": "actor_name", "activity": "description", "source": "source"}
 
 func AuditLog(c *webauth.Context) (*webauth.Response, error) {
 	team := c.Team
@@ -61,9 +62,9 @@ func AuditLog(c *webauth.Context) (*webauth.Response, error) {
 		return nil, webaction.Refused
 	}
 	search, action, source := text(c, "search", ""), text(c, "action", "all"), text(c, "source", "all")
-	list, sort, order := newPages(c, 10, 25), "time-desc", "created_at DESC,id DESC"
+	list, sort, order := newPages(c, 10, 25), "time-desc", sqltext.SQL("created_at DESC,id DESC")
 	if field, direction, _ := strings.Cut(text(c, "sort", ""), "-"); auditSorts[field] != "" && (direction == "asc" || direction == "desc") && field+direction != "timedesc" {
-		sort, order = field+"-"+direction, auditSorts[field]+" "+direction+","+order
+		sort, order = field+"-"+direction, auditSorts[field]+" "+sqltext.Name(direction)+","+order
 	}
 	const visible = `(team_id=$1 OR ($2::boolean AND team_id IS NULL))`
 	instance := team.ID == 0 && c.User.InstanceAdmin()

@@ -16,6 +16,7 @@ import (
 
 	"app/internal/apipage"
 	"app/internal/scopes"
+	"app/internal/sqltext"
 )
 
 // Principal contains the identity and visibility constraints for this request only.
@@ -43,7 +44,7 @@ const (
 
 // Authenticate applies the Sanctum, membership, instance and ability checks in PHP order.
 // Pass nil effects to keep the pilot read-only.
-func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool, allow func(Principal) bool, effects *Effects, required ...string) (Principal, bool) {
+func Authenticate(w http.ResponseWriter, r *http.Request, db *sqltext.DB, cloud bool, allow func(Principal) bool, effects *Effects, required ...string) (Principal, bool) {
 	deny := func(code int, msg string) (Principal, bool) {
 		body := map[string]any{"message": msg}
 		if msg == disabledMessage || msg == ipDeniedMessage {
@@ -193,7 +194,7 @@ func logFailure(err error) {
 	}
 }
 
-func instanceDenial(r *http.Request, db *sql.DB, requireEnabled bool) (int, string) {
+func instanceDenial(r *http.Request, db *sqltext.DB, requireEnabled bool) (int, string) {
 	var enabled bool
 	var ips, trusted string
 	err := db.QueryRowContext(r.Context(), `

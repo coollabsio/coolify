@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+
+	"app/internal/sqltext"
 )
 
 // canUpdateResource is App\Http\Middleware\CanUpdateResource for the pages of a project, an environment or a server.
@@ -15,7 +17,7 @@ func (c *Context) canUpdateResource() error {
 	denied := &Abort{Status: http.StatusForbidden, Message: "You do not have permission to update this resource."}
 	var team int64
 	var project, environment string
-	query, uuid := `SELECT p.team_id,p.uuid,'' FROM projects p WHERE p.uuid=$1`, c.Params["project_uuid"]
+	query, uuid := sqltext.SQL(`SELECT p.team_id,p.uuid,'' FROM projects p WHERE p.uuid=$1`), c.Params["project_uuid"]
 	server := c.Params["server_uuid"] != ""
 	switch {
 	case server:

@@ -5,6 +5,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/sshkeys"
 	"app/models"
 )
@@ -37,13 +38,13 @@ func (i *importer) remember(group, uuid string, record *apiwrite.Record) {
 	i.made[group][uuid] = record
 }
 
-func (i *importer) find(kind, where string, args ...any) *apiwrite.Record {
+func (i *importer) find(kind string, where sqltext.SQL, args ...any) *apiwrite.Record {
 	return first(must(i.List(kind, "id", where, args...)))
 }
 
 // freeUUID gives the uuid back when no row of the table has it, and else a new one. Soft-deleted rows count for all.
 func (i *importer) freeUUID(kind, uuid string, except int64) string {
-	if uuid == "" || must(i.Exists(apiwrite.ModelOf(kind).Table+" WHERE uuid=$1 AND id<>$2", uuid, except)) {
+	if uuid == "" || must(i.Exists(sqltext.Name(apiwrite.ModelOf(kind).Table)+" WHERE uuid=$1 AND id<>$2", uuid, except)) {
 		return must(apiwrite.NewPublicID())
 	}
 	return uuid

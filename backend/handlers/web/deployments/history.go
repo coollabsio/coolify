@@ -16,6 +16,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/models"
 )
@@ -44,7 +45,7 @@ var (
 func loadFilters(u *apiwrite.Unit, app *resourcepage.Resource, pullRequest string) (filterOptions, error) {
 	out := filterOptions{PullRequests: []option{{"", "All deployments"}}, Statuses: []option{}, Sources: []option{}, Servers: []option{}}
 	id := apiwrite.String(app.ID())
-	texts := func(query string, args ...any) (list []string, err error) {
+	texts := func(query sqltext.SQL, args ...any) (list []string, err error) {
 		err = apiwrite.Each(u.Ctx, u.Tx, query, func(rows *sql.Rows) error {
 			var text sql.NullString
 			if err := rows.Scan(&text); err != nil {
@@ -112,12 +113,12 @@ type search struct {
 	placeholders []any
 }
 
-func (s *search) arg(value any) string {
+func (s *search) arg(value any) sqltext.SQL {
 	s.placeholders = append(s.placeholders, value)
-	return "$" + strconv.Itoa(len(s.placeholders))
+	return sqltext.Param(len(s.placeholders))
 }
 
-var bySource = map[string]string{
+var bySource = map[string]sqltext.SQL{
 	"pull-request": "pull_request_id>0",
 	"webhook":      "pull_request_id<=0 AND is_webhook",
 	"rollback":     "pull_request_id<=0 AND NOT is_webhook AND rollback",
@@ -127,15 +128,15 @@ var bySource = map[string]string{
 }
 
 // where is the query of Application::deployments().
-func (s *search) where(app int64) string {
+func (s *search) where(app int64) sqltext.SQL {
 	out := "application_id=" + s.arg(apiwrite.String(app))
 	if s.pullRequest != "" && s.pullRequest != "0" {
 		out += " AND pull_request_id=" + s.arg(apiwrite.Int(s.pullRequest))
 	}
 	if text := phpvalue.Trim(s.text); text != "" {
 		like, lower := s.arg("%"+text+"%"), strings.ToLower(text)
-		any := []string{}
-		for _, column := range []string{"deployment_uuid", "commit", "commit_message", "server_name", "status"} {
+		any := []sqltext.SQL{}
+		for _, column := range []sqltext.SQL{"deployment_uuid", "commit", "commit_message", "server_name", "status"} {
 			any = append(any, column+"::text ILIKE "+like)
 		}
 		if status := map[string]string{"success": deployqueue.Finished, "in progress": deployqueue.InProgress, "cancelled": deployqueue.Cancelled}[lower]; status != "" {
@@ -152,13 +153,13 @@ func (s *search) where(app int64) string {
 		case "rollback", "rollbacks":
 			any = append(any, "rollback")
 		case "api", "mcp":
-			any = append(any, "is_"+lower)
+			any = append(any, "is_"+sqltext.Name(lower))
 		case "manual":
 			any = append(any, bySource["manual"])
 		}
-		out += " AND (" + strings.Join(any, " OR ") + ")"
+		out += " AND (" + sqltext.Join(any, " OR ") + ")"
 	}
-	statuses, sources, servers := []string{}, []string{}, []int64{}
+	statuses, sources, servers := []string{}, []sqltext.SQL{}, []int64{}
 	for _, filter := range s.filters {
 		kind, value, _ := strings.Cut(filter, ":")
 		switch kind {
@@ -174,7 +175,7 @@ func (s *search) where(app int64) string {
 		out += " AND status=ANY(" + s.arg(statuses) + ")"
 	}
 	if len(sources) > 0 {
-		out += " AND (" + strings.Join(sources, " OR ") + ")"
+		out += " AND (" + sqltext.Join(sources, " OR ") + ")"
 	}
 	if len(servers) > 0 {
 		out += " AND server_id=ANY(" + s.arg(servers) + ")"
@@ -191,13 +192,13 @@ func historyPage(c *webauth.Context, u *apiwrite.Unit, app *resourcepage.Resourc
 		return nil, err
 	}
 	count := int64(found)
-	direction := "DESC"
+	direction := sqltext.SQL("DESC")
 	if s.oldest {
 		direction = "ASC"
 	}
 	deployments, err := models.Select[models.ApplicationDeploymentQueue](u.Ctx,
 		`SELECT deployment_uuid,status,pull_request_id,rollback,is_mcp,is_api,is_webhook,created_at,finished_at,server_id,server_name,"commit",commit_message
- FROM application_deployment_queues WHERE (`+where+`) ORDER BY created_at `+direction+`,id `+direction+` LIMIT `+strconv.FormatInt(s.take, 10)+` OFFSET `+strconv.FormatInt(s.skip, 10),
+ FROM application_deployment_queues WHERE (`+where+`) ORDER BY created_at `+direction+`,id `+direction+` LIMIT `+sqltext.Int(s.take)+` OFFSET `+sqltext.Int(s.skip),
 		s.placeholders...)
 	if err != nil {
 		return nil, err

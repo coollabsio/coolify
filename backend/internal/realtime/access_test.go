@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"app/internal/database"
+	"app/internal/sqltext"
 
 	"github.com/gorilla/websocket"
 )
@@ -17,7 +18,7 @@ func TestPrivateEventsStopWhenAccessEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	exec := func(query string) {
+	exec := func(query sqltext.SQL) {
 		t.Helper()
 		if _, err := db.Exec(query); err != nil {
 			t.Fatal(err)
@@ -42,8 +43,9 @@ func TestPrivateEventsStopWhenAccessEnds(t *testing.T) {
 	server := httptest.NewServer(s)
 	defer server.Close()
 	for _, tc := range []struct {
-		name, channel, change string
-		idle                  bool
+		name, channel string
+		change        sqltext.SQL
+		idle          bool
 	}{
 		{"membership removed", "private-team.1", "DELETE FROM team_user WHERE user_id=7", false},
 		{"idle member needs two-factor authentication", "private-team.1", "UPDATE teams SET is_two_factor_required=true WHERE id=1", true},

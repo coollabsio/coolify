@@ -2,10 +2,10 @@ package apiview
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 
 	"app/internal/access"
+	"app/internal/sqltext"
 )
 
 // DatabaseURLs are the connection strings of a database. External is nil without a
@@ -13,7 +13,7 @@ import (
 type DatabaseURLs struct{ Internal, External any }
 
 // DatabaseConnectionURLs returns nil when the caller cannot read the secrets of the database.
-func DatabaseConnectionURLs(ctx context.Context, db *sql.DB, p access.Principal, uuid string) (*DatabaseURLs, error) {
+func DatabaseConnectionURLs(ctx context.Context, db *sqltext.DB, p access.Principal, uuid string) (*DatabaseURLs, error) {
 	records, err := QueryDatabases(ctx, db, p, DatabaseFilters{UUID: uuid})
 	if err != nil {
 		return nil, err

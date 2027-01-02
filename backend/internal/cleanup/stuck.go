@@ -11,6 +11,7 @@ import (
 	"app/internal/live"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 	"app/internal/teamrecords"
 	"app/models"
 
@@ -19,7 +20,10 @@ import (
 )
 
 // databases are the standalone databases in the order of the command.
-var databases = []struct{ model, table string }{
+var databases = []struct {
+	model sqltext.SQL
+	table sqltext.SQL
+}{
 	{"StandalonePostgresql", "standalone_postgresqls"}, {"StandaloneRedis", "standalone_redis"}, {"StandaloneKeydb", "standalone_keydbs"},
 	{"StandaloneDragonfly", "standalone_dragonflies"}, {"StandaloneClickhouse", "standalone_clickhouses"}, {"StandaloneInfluxdb", "standalone_influxdbs"},
 	{"StandaloneMongodb", "standalone_mongodbs"}, {"StandaloneMysql", "standalone_mysqls"}, {"StandaloneMariadb", "standalone_mariadbs"},
@@ -27,12 +31,12 @@ var databases = []struct{ model, table string }{
 }
 
 var (
-	noService = `NOT EXISTS (SELECT 1 FROM services s WHERE s.id = r.service_id AND s.deleted_at IS NULL)`
+	noService = sqltext.SQL(`NOT EXISTS (SELECT 1 FROM services s WHERE s.id = r.service_id AND s.deleted_at IS NULL)`)
 	unplaced  = `r.deleted_at IS NULL AND (NOT EXISTS (SELECT 1 FROM environments e WHERE e.id = r.environment_id) OR NOT ` + serverOf("r") + `)`
 )
 
 // serverOf tells if the destination of a resource has a server.
-func serverOf(alias string) string {
+func serverOf(alias sqltext.SQL) sqltext.SQL {
 	return `EXISTS (SELECT 1 FROM servers v WHERE v.deleted_at IS NULL AND v.id = CASE ` + alias + `.destination_type
  WHEN 'App\Models\StandaloneDocker' THEN (SELECT t.server_id FROM standalone_dockers t WHERE t.id = ` + alias + `.destination_id)
  WHEN 'App\Models\SwarmDocker' THEN (SELECT t.server_id FROM swarm_dockers t WHERE t.id = ` + alias + `.destination_id) END)`
@@ -46,8 +50,8 @@ func StuckResources(ctx context.Context, d *live.Deps) error {
 		run  func(ctx context.Context, d *live.Deps) error
 	}
 	// each runs fn for the rows of a table that match the condition.
-	each := func(table, where string, fn func(ctx context.Context, d *live.Deps, id int64) error) step {
-		return step{table, func(ctx context.Context, d *live.Deps) error {
+	each := func(table, where sqltext.SQL, fn func(ctx context.Context, d *live.Deps, id int64) error) step {
+		return step{string(table), func(ctx context.Context, d *live.Deps) error {
 			list, err := apiwrite.Column[int64](ctx, d.DB, `SELECT r.id FROM `+table+` r WHERE `+where+` ORDER BY r.id`)
 			for _, id := range list {
 				if err == nil {
@@ -57,7 +61,7 @@ func StuckResources(ctx context.Context, d *live.Deps) error {
 			return err
 		}}
 	}
-	trashed := `r.deleted_at IS NOT NULL`
+	trashed := sqltext.SQL(`r.deleted_at IS NOT NULL`)
 	steps := []step{
 		each("teams", `NOT EXISTS (SELECT 1 FROM team_user m JOIN users u ON u.id = m.user_id WHERE m.team_id = r.id)
  AND NOT EXISTS (SELECT 1 FROM servers s WHERE s.team_id = r.id AND s.deleted_at IS NULL)`, func(ctx context.Context, d *live.Deps, id int64) error {
@@ -75,7 +79,7 @@ func StuckResources(ctx context.Context, d *live.Deps) error {
 		each("application_previews", trashed, deleteResource("ApplicationPreview")),
 	}
 	for _, database := range databases {
-		steps = append(steps, each(database.table, trashed, deleteResource(database.model)))
+		steps = append(steps, each(database.table, trashed, deleteResource(string(database.model))))
 	}
 	steps = append(steps,
 		each("services", trashed, deleteResource("Service")),
@@ -136,8 +140,8 @@ func erase(kind string) func(context.Context, *live.Deps, int64) error {
 
 // backupHasServer tells if ScheduledDatabaseBackup::server() finds a server for the schedule r. A class that Go does not
 // know makes PHP fail, so its schedule stays.
-func backupHasServer() string {
-	where, known := "false", `'App\Models\ServiceDatabase'`
+func backupHasServer() sqltext.SQL {
+	where, known := sqltext.SQL("false"), sqltext.SQL(`'App\Models\ServiceDatabase'`)
 	for _, database := range databases {
 		known += `, 'App\Models\` + database.model + `'`
 		where += ` OR r.database_type = 'App\Models\` + database.model + `' AND EXISTS (SELECT 1 FROM ` + database.table + ` b

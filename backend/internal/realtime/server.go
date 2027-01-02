@@ -6,7 +6,6 @@ package realtime
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"log"
 	"maps"
@@ -17,6 +16,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"app/internal/sqltext"
 )
 
 const (
@@ -40,7 +41,7 @@ const (
 // Config has the application credentials and the read-only database for private channels.
 type Config struct {
 	AppID, Key, Secret string
-	DB                 *sql.DB
+	DB                 *sqltext.DB
 	Cloud              bool // Trust CF-Connecting-IP from any peer, as on Coolify Cloud.
 }
 

@@ -13,6 +13,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -50,7 +51,7 @@ func FindVolume(u *apiwrite.Unit, resource *apiwrite.Record, team int64, uuid st
 	return list[0], nil
 }
 
-func volumes(u *apiwrite.Unit, resource *apiwrite.Record, team int64, where string, args ...any) ([]*Volume, error) {
+func volumes(u *apiwrite.Unit, resource *apiwrite.Record, team int64, where sqltext.SQL, args ...any) ([]*Volume, error) {
 	backups, err := models.List[models.ScheduledVolumeBackup](u.Ctx, "created_at DESC,id", where, append([]any{resource.Model.Class, resource.ID()}, args...)...)
 	if err != nil {
 		return nil, err
@@ -73,7 +74,7 @@ func volumes(u *apiwrite.Unit, resource *apiwrite.Record, team int64, where stri
 	return list, nil
 }
 
-func first(u *apiwrite.Unit, kind, where string, args ...any) (*apiwrite.Record, error) {
+func first(u *apiwrite.Unit, kind string, where sqltext.SQL, args ...any) (*apiwrite.Record, error) {
 	list, err := u.List(kind, "id", where, args...)
 	if err != nil || len(list) == 0 {
 		return nil, err
@@ -322,7 +323,10 @@ func Targets(u *apiwrite.Unit, resource *apiwrite.Record) ([]Target, error) {
 }
 
 func targets(u *apiwrite.Unit, list []Target, owner *apiwrite.Record, describe func(*apiwrite.Record) Target) ([]Target, error) {
-	for _, kind := range []struct{ prefix, model, order, where string }{
+	for _, kind := range []struct {
+		prefix, model string
+		order, where  sqltext.SQL
+	}{
 		{"volume:", "local_persistent_volume", "name", ""}, {"directory:", "local_file_volume", "fs_path", " AND is_directory AND NOT is_host_file"},
 	} {
 		found, err := u.List(kind.model, kind.order, "resource_type=$1 AND resource_id=$2"+kind.where, owner.Model.Class, owner.ID())
@@ -343,7 +347,7 @@ func targets(u *apiwrite.Unit, list []Target, owner *apiwrite.Record, describe f
 func OfTarget(u *apiwrite.Unit, resource *apiwrite.Record, team int64, key string) (*Volume, error) {
 	name, number, _ := strings.Cut(key, ":")
 	id, err := strconv.ParseInt(number, 10, 64)
-	kind, where := "local_persistent_volume", ""
+	kind, where := "local_persistent_volume", sqltext.SQL("")
 	if name == "directory" {
 		kind, where = "local_file_volume", " AND is_directory AND NOT is_host_file"
 	}
@@ -425,7 +429,7 @@ func (v *Volume) CleanDeleted(u *apiwrite.Unit) (int64, error) {
 	return v.clean(u, "local_storage_deleted"+settled+" AND (s3_storage_deleted OR s3_uploaded IS NULL OR NOT s3_uploaded) AND NOT "+liveFile)
 }
 
-func (v *Volume) clean(u *apiwrite.Unit, where string) (int64, error) {
+func (v *Volume) clean(u *apiwrite.Unit, where sqltext.SQL) (int64, error) {
 	return models.DeleteWhere[models.ScheduledVolumeBackupExecution](u.Ctx, "scheduled_volume_backup_id=$1 AND "+where, v.ID)
 }
 

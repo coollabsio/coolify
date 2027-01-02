@@ -2,7 +2,8 @@ package apiwrite
 
 import (
 	"slices"
-	"strings"
+
+	"app/internal/sqltext"
 )
 
 // Databases are the standalone database models in the order of
@@ -222,18 +223,18 @@ func (c *Call) placeResource(res *Resource) error {
 	if wide {
 		return nil
 	}
-	parts := make([]string, 0, len(Databases)+2)
+	parts := make([]sqltext.SQL, 0, len(Databases)+2)
 	for _, kind := range append([]string{"application", "service"}, Databases...) {
-		extra := ""
+		extra := sqltext.SQL("")
 		if kind == "application" {
 			extra = " OR r.id IN (SELECT application_id FROM additional_destinations WHERE server_id=$1)"
 		}
-		parts = append(parts, `SELECT p.uuid,e.uuid,r.uuid FROM `+quote(ModelOf(kind).Table)+` r JOIN environments e ON e.id=r.environment_id
+		parts = append(parts, `SELECT p.uuid,e.uuid,r.uuid FROM `+sqltext.Ident(ModelOf(kind).Table)+` r JOIN environments e ON e.id=r.environment_id
  JOIN projects p ON p.id=e.project_id WHERE p.team_id=$2 AND r.deleted_at IS NULL AND (
  r.destination_type LIKE '%StandaloneDocker' AND r.destination_id IN (SELECT id FROM standalone_dockers WHERE server_id=$1)
  OR r.destination_type LIKE '%SwarmDocker' AND r.destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=$1)`+extra+`)`)
 	}
-	rows, err := c.Tx.QueryContext(c.Ctx, strings.Join(parts, " UNION ALL "), res.ID(), c.P.TeamID)
+	rows, err := c.Tx.QueryContext(c.Ctx, sqltext.Join(parts, " UNION ALL "), res.ID(), c.P.TeamID)
 	if err != nil {
 		return err
 	}

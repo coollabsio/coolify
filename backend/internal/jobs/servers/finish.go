@@ -21,6 +21,7 @@ import (
 	"app/internal/outbound"
 	"app/internal/phpvalue"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 	"app/internal/storageprobe"
 	"app/models"
 )
@@ -178,13 +179,13 @@ func (c *checklist) check(ctx context.Context, kind, subject string) (step, erro
 	return step{}, errors.New("Coolify cannot check this step. Do it by hand, then mark it as done.")
 }
 
-func (c *checklist) exists(ctx context.Context, query string, args ...any) (found bool, err error) {
+func (c *checklist) exists(ctx context.Context, query sqltext.SQL, args ...any) (found bool, err error) {
 	err = c.DB.QueryRowContext(ctx, "SELECT EXISTS("+query+")", args...).Scan(&found)
 	return found, err
 }
 
 // find returns 0 for a record that this instance does not have.
-func (c *checklist) find(ctx context.Context, table, uuid string) (id int64, err error) {
+func (c *checklist) find(ctx context.Context, table sqltext.SQL, uuid string) (id int64, err error) {
 	err = c.DB.QueryRowContext(ctx, "SELECT COALESCE((SELECT id FROM "+table+" WHERE uuid = $1 ORDER BY id LIMIT 1), 0)", uuid).Scan(&id)
 	return id, err
 }

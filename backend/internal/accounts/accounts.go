@@ -9,6 +9,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/servers"
+	"app/internal/sqltext"
 	// The model events of a deleted team.
 	_ "app/internal/teamrecords"
 	"app/models"
@@ -28,7 +29,7 @@ func init() {
 }
 
 // RevokeTokens is App\Actions\User\RevokeUserTeamTokens. where starts at $2.
-func RevokeTokens(u *apiwrite.Unit, reason, where string, args ...any) error {
+func RevokeTokens(u *apiwrite.Unit, reason string, where sqltext.SQL, args ...any) error {
 	tokens, err := models.List[models.PersonalAccessToken](u.Ctx, "id", "tokenable_type=$1 AND "+where, append([]any{apiwrite.ModelOf("user").Class}, args...)...)
 	if err != nil {
 		return err

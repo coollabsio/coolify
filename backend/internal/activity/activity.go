@@ -15,6 +15,7 @@ import (
 	"app/internal/cryptreader"
 	"app/internal/handoff"
 	"app/internal/remote"
+	"app/internal/sqltext"
 )
 
 // Class is the job that runs the command.
@@ -172,8 +173,8 @@ func (r *row) command(s *apiwrite.Service) (string, error) {
 	return cryptreader.String(s.Crypt, command)
 }
 
-func (r *row) save(ctx context.Context, s *apiwrite.Service, now time.Time, columns ...string) error {
-	query, args := "UPDATE activity_log SET updated_at=$1", []any{now.UTC().Format(time.DateTime), r.id}
+func (r *row) save(ctx context.Context, s *apiwrite.Service, now time.Time, columns ...sqltext.SQL) error {
+	query, args := sqltext.SQL("UPDATE activity_log SET updated_at=$1"), []any{now.UTC().Format(time.DateTime), r.id}
 	for i, column := range columns {
 		value := any(r.properties)
 		if column == "description" {
@@ -183,7 +184,7 @@ func (r *row) save(ctx context.Context, s *apiwrite.Service, now time.Time, colu
 		if err != nil {
 			return err
 		}
-		query += "," + column + "=$" + string(rune('3'+i))
+		query += "," + column + "=" + sqltext.Param(3+i)
 		args = append(args, string(raw))
 	}
 	_, err := s.Effects.Writer.ExecContext(ctx, query+" WHERE id=$2", args...)

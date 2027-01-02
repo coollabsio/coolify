@@ -9,6 +9,7 @@ import (
 	"app/internal/gitevents"
 	"app/internal/phpvalue"
 	"app/internal/previews"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -72,7 +73,7 @@ func gitlab(d *delivery) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	where, args := "", []any{source.ID, gitlabApp, project}
+	where, args := sqltext.SQL(""), []any{source.ID, gitlabApp, project}
 	if !slices.Contains(gitlabCloses, mr.action) {
 		where, args = " AND git_branch=$4", append(args, base)
 	}
@@ -216,7 +217,7 @@ func (d *delivery) appPush(provider string, source *gitSource, project int64, na
 }
 
 // appPullRequest deploys or closes the previews of a connected GitLab or Gitea source.
-func (d *delivery) appPullRequest(where string, args []any, r request, deploys, closes bool, skipped string) (*apiwrite.Response, error) {
+func (d *delivery) appPullRequest(where sqltext.SQL, args []any, r request, deploys, closes bool, skipped string) (*apiwrite.Response, error) {
 	apps, err := models.List[models.Application](d.Ctx, "id", "source_id=$1 AND source_type=$2 AND repository_project_id=$3"+where, args...)
 	if err != nil {
 		return nil, err
@@ -299,7 +300,7 @@ func gitlabManual(d *delivery) (*apiwrite.Response, error) {
 		return list("failed", "Nothing to do. Invalid repository.")
 	}
 	verify := func(secret string) bool { return equal(secret, token) }
-	where, args := "git_branch=$1", []any{push.branch}
+	where, args := sqltext.SQL("git_branch=$1"), []any{push.branch}
 	if event == "push" {
 		if err := d.beginConfigPush(nil, []any{name}, push.branch, push.commit, verify); err != nil {
 			return nil, err

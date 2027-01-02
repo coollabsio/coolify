@@ -15,6 +15,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 )
 
@@ -150,7 +151,7 @@ func (c *call) logOwner(s *logSource) (found bool, err error) {
 		return true, nil
 	}
 	parent, _ := c.args.Get("parent_uuid").(string)
-	item, err := c.part("service_"+part+"s", "x.name,x.status,s.uuid AS service", s.uuid, parent)
+	item, err := c.part("service_"+sqltext.Name(part)+"s", "x.name,x.status,s.uuid AS service", s.uuid, parent)
 	if err != nil || item == nil {
 		return false, err
 	}
@@ -161,9 +162,9 @@ func (c *call) logOwner(s *logSource) (found bool, err error) {
 
 // logServer gives the server of the containers, and what the client sees of it.
 func (c *call) logServer(s logSource) (*serverstate.Server, fields, error) {
-	where := "s.id=(SELECT server_id FROM services WHERE id=$1)"
+	where := sqltext.SQL("s.id=(SELECT server_id FROM services WHERE id=$1)")
 	if s.owner.kind != "service" {
-		where = `s.id=(SELECT COALESCE(d.server_id,w.server_id) FROM ` + apiwrite.ModelOf(s.owner.model).Table + ` r LEFT JOIN standalone_dockers d ON r.destination_type='App\Models\StandaloneDocker' AND d.id=r.destination_id
+		where = `s.id=(SELECT COALESCE(d.server_id,w.server_id) FROM ` + sqltext.Name(apiwrite.ModelOf(s.owner.model).Table) + ` r LEFT JOIN standalone_dockers d ON r.destination_type='App\Models\StandaloneDocker' AND d.id=r.destination_id
  LEFT JOIN swarm_dockers w ON r.destination_type='App\Models\SwarmDocker' AND w.id=r.destination_id WHERE r.id=$1)`
 	}
 	about, err := c.one("SELECT s.id,s.uuid,s.name,x.is_reachable FROM servers s LEFT JOIN server_settings x ON x.server_id=s.id WHERE s.deleted_at IS NULL AND "+where, s.owner.id)

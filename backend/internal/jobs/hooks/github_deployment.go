@@ -15,6 +15,7 @@ import (
 	"app/internal/live"
 	"app/internal/notify"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -132,7 +133,7 @@ func syncDeployment(ctx context.Context, d *live.Deps, raw json.RawMessage) erro
 }
 
 // save updates the row without model events.
-func (g githubDeployment) save(ctx context.Context, column string, value any) error {
+func (g githubDeployment) save(ctx context.Context, column sqltext.SQL, value any) error {
 	_, err := g.DB.ExecContext(ctx, "UPDATE application_deployment_queues SET "+column+"=$2,updated_at=$3 WHERE id=$1", g.deployment.ID, value, g.Now().UTC().Format(time.DateTime))
 	return err
 }

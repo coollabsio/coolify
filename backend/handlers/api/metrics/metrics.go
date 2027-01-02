@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"log"
-	"strings"
 	"time"
 
 	"app/internal/access"
@@ -16,6 +15,7 @@ import (
 	"app/internal/sentinelmetrics"
 	"app/internal/sentineltraffic"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 )
 
 // readLimit ends slow reads before the write timeout of the server, so the client gets the 502 answer.
@@ -36,27 +36,27 @@ WHERE s.team_id=$1 AND s.deleted_at IS NULL AND `
 
 // Only fixed table and class names form SQL. UUIDs and the authenticated team are bound.
 // Services prefer their server relation. Other resources use the polymorphic destination.
-func resourceQuery(kinds ...string) string {
-	var selects []string
+func resourceQuery(kinds ...string) sqltext.SQL {
+	var selects []sqltext.SQL
 	for _, kind := range kinds {
-		model, server := apiwrite.ModelOf(kind), "NULL::bigint"
+		model, server := apiwrite.ModelOf(kind), sqltext.SQL("NULL::bigint")
 		if kind == "service" {
 			server = "server_id"
 		}
-		query := "SELECT id, '" + model.Class + "' AS class, environment_id, destination_type, destination_id, " + server + " AS server_id FROM " + model.Table + " WHERE uuid=$2 AND deleted_at IS NULL"
+		query := "SELECT id, " + sqltext.Quote(model.Class) + " AS class, environment_id, destination_type, destination_id, " + server + " AS server_id FROM " + sqltext.Name(model.Table) + " WHERE uuid=$2 AND deleted_at IS NULL"
 		if kind == "standalone_postgresql" {
 			query += " AND id<>0"
 		}
 		selects = append(selects, query)
 	}
 	return `SELECT r.id, r.class, p.uuid, e.uuid, COALESCE(r.server_id, d.server_id, w.server_id)
- FROM (` + strings.Join(selects, " UNION ALL ") + `) r
+ FROM (` + sqltext.Join(selects, " UNION ALL ") + `) r
  JOIN environments e ON e.id=r.environment_id
  JOIN projects p ON p.id=e.project_id` + apiwrite.DestinationJoins + `
  WHERE p.team_id=$1`
 }
 
-var resourceQueries = map[string]string{
+var resourceQueries = map[string]sqltext.SQL{
 	"Application": resourceQuery("application"),
 	"Service":     resourceQuery("service"),
 	"Database": resourceQuery(
@@ -65,7 +65,7 @@ var resourceQueries = map[string]string{
 	),
 }
 
-func lookup(ctx context.Context, db *sql.DB, p access.Principal, kind, uuid string) (target, error) {
+func lookup(ctx context.Context, db *sqltext.DB, p access.Principal, kind, uuid string) (target, error) {
 	var t target
 	var row *sql.Row
 	if kind == "Server" {

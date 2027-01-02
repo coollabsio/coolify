@@ -2,8 +2,9 @@ package apiwrite
 
 import (
 	"context"
-	"database/sql"
 	"errors"
+
+	"app/internal/sqltext"
 )
 
 // The context decides where a query of app/models runs: with the context of a Unit in the transaction of the unit, and otherwise on
@@ -23,7 +24,7 @@ func UnitOf(ctx context.Context) (*Unit, error) {
 }
 
 // WithReads lets the queries of app/models use ctx. They run on reads.
-func WithReads(ctx context.Context, reads *sql.DB) context.Context {
+func WithReads(ctx context.Context, reads *sqltext.DB) context.Context {
 	return context.WithValue(ctx, readsKey{}, reads)
 }
 
@@ -36,7 +37,7 @@ func Reader(ctx context.Context) (Querier, error) {
 		}
 		return u.Tx, nil
 	}
-	if reads, _ := ctx.Value(readsKey{}).(*sql.DB); reads != nil {
+	if reads, _ := ctx.Value(readsKey{}).(*sqltext.DB); reads != nil {
 		return reads, nil
 	}
 	return nil, errors.New("the context has no database for the models")

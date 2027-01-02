@@ -1,11 +1,13 @@
 package apiwrite
 
+import "app/internal/sqltext"
+
 import "app/internal/compose"
 
 // DeleteScansAndSecretLinks is the deleting event of HasImageScans and
 // HasSecretManager. Call it from the "deleting" hook of a resource.
 func (u *Unit) DeleteScansAndSecretLinks(rec *Record) error {
-	for _, from := range []string{
+	for _, from := range []sqltext.SQL{
 		"image_scans WHERE resource_type=$1 AND resource_id=$2",
 		"image_scan_policies WHERE scope_type=$1 AND scope_id=$2",
 		"image_scan_ignores WHERE resource_type=$1 AND resource_id=$2",

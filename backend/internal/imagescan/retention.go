@@ -13,6 +13,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/vulnerabilities"
 	"app/models"
 )
@@ -173,7 +174,7 @@ func (i *Images) deleteUnusedSBOMs(ctx context.Context, scanner *Scanner) error 
 		image string
 	}
 	sboms, err := collect(ctx, i.DB, func(rows *sql.Rows) (s sbom, err error) { return s, rows.Scan(&s.id, &s.image) },
-		"SELECT id,image_id FROM image_sboms WHERE server_id=$1 AND last_used_at<$2"+unused+" ORDER BY id LIMIT "+strconv.Itoa(maxSBOMDeletes),
+		"SELECT id,image_id FROM image_sboms WHERE server_id=$1 AND last_used_at<$2"+unused+" ORDER BY id LIMIT "+sqltext.Int(maxSBOMDeletes),
 		i.Server.ID, i.Now().UTC().AddDate(0, 0, -unusedSBOMDays).Format(time.DateTime))
 	if err != nil {
 		return err
@@ -196,7 +197,7 @@ func (i *Images) deleteUnusedSBOMs(ctx context.Context, scanner *Scanner) error 
 	return err
 }
 
-func collect[T any](ctx context.Context, db *sql.DB, scan func(*sql.Rows) (T, error), query string, args ...any) (list []T, err error) {
+func collect[T any](ctx context.Context, db *sqltext.DB, scan func(*sql.Rows) (T, error), query sqltext.SQL, args ...any) (list []T, err error) {
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err

@@ -11,6 +11,7 @@ import (
 	"app/internal/dns"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 	"app/models"
 
@@ -157,22 +158,22 @@ func deleteLocally(u *apiwrite.Unit, rec *apiwrite.Record) error {
 		}
 		owners = parts
 	}
-	exec := func(query string, args ...any) error {
+	exec := func(query sqltext.SQL, args ...any) error {
 		_, err := u.Tx.ExecContext(u.Ctx, query, args...)
 		return err
 	}
 	for _, owner := range owners {
-		for class, table := range map[string]string{`App\Models\LocalPersistentVolume`: "local_persistent_volumes", `App\Models\LocalFileVolume`: "local_file_volumes"} {
+		for class, table := range map[string]sqltext.SQL{`App\Models\LocalPersistentVolume`: "local_persistent_volumes", `App\Models\LocalFileVolume`: "local_file_volumes"} {
 			if err := exec("DELETE FROM scheduled_volume_backups WHERE backupable_type=$1 AND backupable_id IN (SELECT id FROM "+table+" WHERE resource_type=$2 AND resource_id=$3)",
 				class, owner.Model.Class, owner.ID()); err != nil {
 				return err
 			}
 		}
 	}
-	tables := [][2]string{{"environment_variables", "resourceable"}}
+	tables := [][2]sqltext.SQL{{"environment_variables", "resourceable"}}
 	switch {
 	case isService:
-		tables = append(tables, [2]string{"taggables", "taggable"})
+		tables = append(tables, [2]sqltext.SQL{"taggables", "taggable"})
 		if err := application.DeleteTasks(u, "service_id=$1", rec.ID()); err != nil {
 			return err
 		}
@@ -182,10 +183,10 @@ func deleteLocally(u *apiwrite.Unit, rec *apiwrite.Record) error {
 			return err
 		}
 		parts = list
-		tables = append(tables, [2]string{"local_persistent_volumes", "resource"}, [2]string{"local_file_volumes", "resource"})
+		tables = append(tables, [2]sqltext.SQL{"local_persistent_volumes", "resource"}, [2]sqltext.SQL{"local_file_volumes", "resource"})
 	default:
-		tables = append(tables, [2]string{"local_persistent_volumes", "resource"}, [2]string{"local_file_volumes", "resource"},
-			[2]string{"ssl_certificates", "resource"}, [2]string{"scheduled_database_backups", "database"}, [2]string{"taggables", "taggable"})
+		tables = append(tables, [2]sqltext.SQL{"local_persistent_volumes", "resource"}, [2]sqltext.SQL{"local_file_volumes", "resource"},
+			[2]sqltext.SQL{"ssl_certificates", "resource"}, [2]sqltext.SQL{"scheduled_database_backups", "database"}, [2]sqltext.SQL{"taggables", "taggable"})
 	}
 	for _, table := range tables {
 		if err := exec("DELETE FROM "+table[0]+" WHERE "+table[1]+"_type=$1 AND "+table[1]+"_id=$2", rec.Model.Class, rec.ID()); err != nil {

@@ -18,6 +18,7 @@ import (
 
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/sqltext"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/redis/go-redis/v9"
 	"go.laravel.com/crypt"
@@ -68,7 +69,7 @@ func syntheticJob(ctx context.Context, d *live.Deps, raw json.RawMessage) error 
 // cluster is one Coolify instance with its own database schema and Redis prefixes.
 type cluster struct {
 	t   *testing.T
-	db  *sql.DB
+	db  *sqltext.DB
 	q   *handoff.Queue
 	env []string
 }
@@ -88,21 +89,22 @@ func newCluster(t *testing.T) *cluster {
 	query := address.Query()
 	query.Set("search_path", name)
 	address.RawQuery = query.Encode()
-	db, err := sql.Open("pgx", address.String())
+	pool, err := sql.Open("pgx", address.String())
 	if err != nil {
 		t.Fatal(err)
 	}
+	db := sqltext.New(pool)
 	options, err := redis.ParseURL(cache)
 	if err != nil {
 		t.Fatal(err)
 	}
 	client := redis.NewClient(options)
 	t.Cleanup(func() {
-		db.Exec(`DROP SCHEMA ` + name + ` CASCADE`)
+		db.Exec(`DROP SCHEMA ` + sqltext.Name(name) + ` CASCADE`)
 		db.Close()
 		client.Close()
 	})
-	if _, err := db.Exec(`CREATE SCHEMA ` + name + `;
+	if _, err := db.Exec(`CREATE SCHEMA ` + sqltext.Name(name) + `;
 		CREATE TABLE failed_jobs (id bigserial, uuid text UNIQUE, connection text, queue text, payload text, exception text, failed_at timestamp(0));
 		CREATE TABLE runs (job int, host text, attempt int, done boolean NOT NULL DEFAULT false);
 		CREATE TABLE instance_settings (id int, update_check_frequency text, auto_update_frequency text, is_auto_update_enabled boolean, instance_timezone text);
@@ -185,7 +187,7 @@ func (c *cluster) push(class string, job synthetic) {
 	}
 }
 
-func (c *cluster) count(query string, args ...any) (n int) {
+func (c *cluster) count(query sqltext.SQL, args ...any) (n int) {
 	c.t.Helper()
 	if err := c.db.QueryRowContext(c.t.Context(), query, args...).Scan(&n); err != nil {
 		c.t.Fatal(err)

@@ -7,6 +7,7 @@ import (
 	"reflect"
 
 	"app/internal/apiwrite"
+	"app/internal/sqltext"
 )
 
 // Model is implemented by each model of this package. RecordKind is its key in models.json of internal/apiwrite.
@@ -86,7 +87,7 @@ func ForceDelete[T Model](ctx context.Context, m *T) error {
 }
 
 // DeleteWhere deletes all matching rows without hooks and audit events, and gives their number. The condition is as in List.
-func DeleteWhere[T Model](ctx context.Context, condition string, args ...any) (int64, error) {
+func DeleteWhere[T Model](ctx context.Context, condition sqltext.SQL, args ...any) (int64, error) {
 	m := *new(T)
 	if keepsDeleted[T]() {
 		return 0, errors.New("a " + m.RecordKind() + " has soft deletes: use Delete or ForceDelete")
@@ -95,7 +96,7 @@ func DeleteWhere[T Model](ctx context.Context, condition string, args ...any) (i
 	if err != nil {
 		return 0, err
 	}
-	result, err := u.Tx.ExecContext(ctx, "DELETE FROM "+m.TableName()+" WHERE "+condition, args...)
+	result, err := u.Tx.ExecContext(ctx, "DELETE FROM "+sqltext.Name(m.TableName())+" WHERE "+condition, args...)
 	if err != nil {
 		return 0, err
 	}

@@ -63,12 +63,12 @@ func TestEffectsDoNotChangeReadPool(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer writer.Close()
-	tx, err := writer.Begin()
+	tx, err := writer.BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec("CREATE TEMP TABLE effect_probe (id bigint)"); err != nil {
+	if _, err = tx.ExecContext(t.Context(), "CREATE TEMP TABLE effect_probe (id bigint)"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = reader.Exec("CREATE TEMP TABLE effect_probe (id bigint)"); err == nil {

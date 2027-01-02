@@ -2,18 +2,18 @@ package containerstatus
 
 import (
 	"context"
-	"database/sql"
 
 	"app/internal/apiwrite"
+	"app/internal/sqltext"
 )
 
 // Owners finds the resource of a container on one server.
 type Owners struct {
-	db   *sql.DB
+	db   *sqltext.DB
 	list *serverResources
 }
 
-func LoadOwners(ctx context.Context, db *sql.DB, server int64) (*Owners, error) {
+func LoadOwners(ctx context.Context, db *sqltext.DB, server int64) (*Owners, error) {
 	list, err := load(ctx, db, server)
 	return &Owners{db, list}, err
 }

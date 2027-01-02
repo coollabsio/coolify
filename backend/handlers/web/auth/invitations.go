@@ -14,6 +14,7 @@ import (
 	"app/internal/identity"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/internal/websession"
 	"app/models"
@@ -33,7 +34,7 @@ type invitation struct {
 	alreadyMember, withToken     bool
 }
 
-func loadInvitations(a *webauth.App, ctx context.Context, db webauth.Queryer, where string, args ...any) ([]*invitation, error) {
+func loadInvitations(a *webauth.App, ctx context.Context, db webauth.Queryer, where sqltext.SQL, args ...any) ([]*invitation, error) {
 	rows, err := db.QueryContext(ctx, `SELECT i.id,i.team_id,i.uuid,i.email,i.role,i.link,i.via,i.access,i.created_at,t.name FROM team_invitations i JOIN teams t ON t.id=i.team_id WHERE `+where, args...)
 	if err != nil {
 		return nil, err
@@ -84,7 +85,7 @@ func (i *invitation) auditAccepted(c *webauth.Context, user *webauth.User) {
 
 // magicLink finds the account and the invitation of the token in an emailed link. It returns nil for a token that is
 // not valid anymore.
-func magicLink(c *webauth.Context, db webauth.Queryer, token, lock string) (*webauth.User, *invitation, error) {
+func magicLink(c *webauth.Context, db webauth.Queryer, token string, lock sqltext.SQL) (*webauth.User, *invitation, error) {
 	if token == "" {
 		return nil, nil, nil
 	}
@@ -101,7 +102,7 @@ func magicLink(c *webauth.Context, db webauth.Queryer, token, lock string) (*web
 	if err != nil || user == nil {
 		return nil, nil, err
 	}
-	where, args := "i.email=$1", []any{email}
+	where, args := sqltext.SQL("i.email=$1"), []any{email}
 	if len(parts) == 3 && parts[1] != "" {
 		where, args = where+" AND i.uuid=$2", append(args, parts[1])
 	}

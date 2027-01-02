@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"app/internal/apiwrite"
+	"app/internal/sqltext"
 )
 
 // A condition is the SQL after WHERE, with the arguments from $1, or "true" for all rows. An order is the SQL after ORDER BY. It can
@@ -31,12 +32,12 @@ func Find[T Model](ctx context.Context, id int64) (*T, error) {
 func Lock[T Model](ctx context.Context, id int64) (*T, error) { return Load[T](ctx, "id=$1", id) }
 
 // First reads one model. It is nil when no row matches.
-func First[T Model](ctx context.Context, order, condition string, args ...any) (*T, error) {
+func First[T Model](ctx context.Context, order, condition sqltext.SQL, args ...any) (*T, error) {
 	return one[T](ctx, condition, orderBy(order)+" LIMIT 1", args)
 }
 
 // FirstOrFail is First with the error sql.ErrNoRows when no row matches.
-func FirstOrFail[T Model](ctx context.Context, order, condition string, args ...any) (*T, error) {
+func FirstOrFail[T Model](ctx context.Context, order, condition sqltext.SQL, args ...any) (*T, error) {
 	m, err := First[T](ctx, order, condition, args...)
 	if err == nil && m == nil {
 		err = sql.ErrNoRows
@@ -45,28 +46,28 @@ func FirstOrFail[T Model](ctx context.Context, order, condition string, args ...
 }
 
 // Load reads one model and locks its row until the commit. It is nil when no row matches.
-func Load[T Model](ctx context.Context, condition string, args ...any) (*T, error) {
+func Load[T Model](ctx context.Context, condition sqltext.SQL, args ...any) (*T, error) {
 	return one[T](ctx, condition, " LIMIT 1 FOR UPDATE", args)
 }
 
 // List reads all matching models.
-func List[T Model](ctx context.Context, order, condition string, args ...any) ([]*T, error) {
+func List[T Model](ctx context.Context, order, condition sqltext.SQL, args ...any) ([]*T, error) {
 	return read[T](ctx, condition, orderBy(order), args)
 }
 
 // Exists tells if a row matches.
-func Exists[T Model](ctx context.Context, condition string, args ...any) (bool, error) {
+func Exists[T Model](ctx context.Context, condition sqltext.SQL, args ...any) (bool, error) {
 	found, err := column[T, int](ctx, "1", condition, " LIMIT 1", args)
 	return len(found) > 0, err
 }
 
 // Count is the number of matching rows.
-func Count[T Model](ctx context.Context, condition string, args ...any) (int, error) {
+func Count[T Model](ctx context.Context, condition sqltext.SQL, args ...any) (int, error) {
 	return Value[T, int](ctx, "count(*)", condition, args...)
 }
 
 // Value reads one column of one row. The error is sql.ErrNoRows when no row matches. V is a pointer for a column that can be NULL.
-func Value[T Model, V any](ctx context.Context, name, condition string, args ...any) (V, error) {
+func Value[T Model, V any](ctx context.Context, name, condition sqltext.SQL, args ...any) (V, error) {
 	found, err := column[T, V](ctx, name, condition, " LIMIT 1", args)
 	if err == nil && len(found) == 0 {
 		err = sql.ErrNoRows
@@ -78,18 +79,18 @@ func Value[T Model, V any](ctx context.Context, name, condition string, args ...
 }
 
 // Pluck reads one column of all matching rows.
-func Pluck[T Model, V any](ctx context.Context, name, order, condition string, args ...any) ([]V, error) {
+func Pluck[T Model, V any](ctx context.Context, name, order, condition sqltext.SQL, args ...any) ([]V, error) {
 	return column[T, V](ctx, name, condition, orderBy(order), args)
 }
 
-func orderBy(order string) string {
+func orderBy(order sqltext.SQL) sqltext.SQL {
 	if order == "" {
 		return ""
 	}
 	return " ORDER BY " + order
 }
 
-func one[T Model](ctx context.Context, condition, tail string, args []any) (*T, error) {
+func one[T Model](ctx context.Context, condition, tail sqltext.SQL, args []any) (*T, error) {
 	list, err := read[T](ctx, condition, tail, args)
 	if err != nil || len(list) == 0 {
 		return nil, err
@@ -98,7 +99,7 @@ func one[T Model](ctx context.Context, condition, tail string, args []any) (*T, 
 }
 
 // Select runs any query and reads each row into an R: a struct with db tags, or the type of the only column.
-func Select[R any](ctx context.Context, text string, args ...any) (list []*R, err error) {
+func Select[R any](ctx context.Context, text sqltext.SQL, args ...any) (list []*R, err error) {
 	db, err := apiwrite.Reader(ctx)
 	if err != nil {
 		return nil, err
@@ -139,11 +140,11 @@ func targets(row any, names []string) []any {
 }
 
 // read takes the columns that the table has now. A migration can run this code before a later one adds the other columns.
-func read[T Model](ctx context.Context, condition, tail string, args []any) ([]*T, error) {
+func read[T Model](ctx context.Context, condition, tail sqltext.SQL, args []any) ([]*T, error) {
 	return Select[T](ctx, query[T](ctx, "*", condition, tail), args...)
 }
 
-func column[T Model, V any](ctx context.Context, name, condition, tail string, args []any) ([]V, error) {
+func column[T Model, V any](ctx context.Context, name, condition, tail sqltext.SQL, args []any) ([]V, error) {
 	rows, err := Select[V](ctx, query[T](ctx, name, condition, tail), args...)
 	if err != nil {
 		return nil, err
@@ -155,8 +156,8 @@ func column[T Model, V any](ctx context.Context, name, condition, tail string, a
 	return list, nil
 }
 
-func query[T Model](ctx context.Context, columns, condition, tail string) string {
-	table := (*new(T)).TableName()
+func query[T Model](ctx context.Context, columns, condition, tail sqltext.SQL) sqltext.SQL {
+	table := sqltext.Name((*new(T)).TableName())
 	text := "SELECT " + columns + " FROM " + table + " WHERE (" + condition + ")"
 	if keepsDeleted[T]() && ctx.Value(trashedKey{}) == nil {
 		text += " AND " + table + ".deleted_at IS NULL"

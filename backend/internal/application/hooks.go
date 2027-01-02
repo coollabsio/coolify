@@ -14,6 +14,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/envvars"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/models"
 
 	"go.laravel.com/str"
@@ -126,7 +127,7 @@ func init() {
 	})
 }
 
-var additionalCount = map[string]string{
+var additionalCount = map[string]sqltext.SQL{
 	"servers":  "SELECT count(*) FROM additional_destinations a JOIN servers s ON s.id=a.server_id WHERE a.application_id=$1 AND s.deleted_at IS NULL",
 	"networks": "SELECT count(*) FROM additional_destinations a JOIN standalone_dockers d ON d.id=a.standalone_docker_id WHERE a.application_id=$1",
 }

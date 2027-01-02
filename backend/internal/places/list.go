@@ -2,8 +2,8 @@ package places
 
 import (
 	"database/sql"
-	"strings"
 
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/internal/webshell"
 )
@@ -13,22 +13,22 @@ var ResourceTables = []string{"applications", "services", "standalone_postgresql
 
 // VisibleResources selects the resources of environments ($1) that the user can see: all when $2 is true, else those of the
 // granted projects ($3) and environments ($4) and the granted ones ($5).
-var VisibleResources = func() string {
-	selects := make([]string, 0, len(ResourceTables))
+var VisibleResources = func() sqltext.SQL {
+	selects := make([]sqltext.SQL, 0, len(ResourceTables))
 	for _, table := range ResourceTables {
-		application := "NULL::bigint"
+		application := sqltext.SQL("NULL::bigint")
 		if table == "applications" {
 			application = "r.id"
 		}
-		selects = append(selects, `SELECT r.environment_id,r.destination_type,r.destination_id,`+application+` AS application_id FROM `+table+` r
+		selects = append(selects, `SELECT r.environment_id,r.destination_type,r.destination_id,`+application+` AS application_id FROM `+sqltext.Name(table)+` r
  JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
  WHERE e.id=ANY($1) AND r.deleted_at IS NULL AND ($2 OR p.uuid=ANY($3) OR e.uuid=ANY($4) OR r.uuid=ANY($5))`)
 	}
-	return strings.Join(selects, " UNION ALL ")
+	return sqltext.Join(selects, " UNION ALL ")
 }()
 
 // TeamProjects returns the projects of the current team that the user can open.
-func TeamProjects(c *webauth.Context, access *webauth.Access, order string) ([]*Project, error) {
+func TeamProjects(c *webauth.Context, access *webauth.Access, order sqltext.SQL) ([]*Project, error) {
 	rows, err := c.App.DB.QueryContext(c, `SELECT id,uuid,name,description,COALESCE(icon_path,''),COALESCE(icon_storage_type,''),icon_s3_storage_id,updated_at,created_at
  FROM projects WHERE team_id=$1 ORDER BY `+order, c.Team.ID)
 	if err != nil {
@@ -51,7 +51,7 @@ func TeamProjects(c *webauth.Context, access *webauth.Access, order string) ([]*
 }
 
 // LoadEnvironments adds the environments that the user can open, with their number of visible resources.
-func LoadEnvironments(c *webauth.Context, access *webauth.Access, projects []*Project, order string) (environments []int64, err error) {
+func LoadEnvironments(c *webauth.Context, access *webauth.Access, projects []*Project, order sqltext.SQL) (environments []int64, err error) {
 	byID, ids := map[int64]*Project{}, []int64{}
 	for _, p := range projects {
 		byID[p.ID], ids = p, append(ids, p.ID)

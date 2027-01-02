@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -154,13 +155,13 @@ func (b *builder) flag(name string, fallback bool) bool {
 }
 
 // first is one for a fixed kind.
-func first[T models.Model](b *builder, where string, args ...any) *T {
+func first[T models.Model](b *builder, where sqltext.SQL, args ...any) *T {
 	m, err := models.First[T](b.Ctx, "id", where, args...)
 	check(err)
 	return m
 }
 
-func (b *builder) one(kind, where string, args ...any) *apiwrite.Record {
+func (b *builder) one(kind string, where sqltext.SQL, args ...any) *apiwrite.Record {
 	list, err := b.List(kind, "id", where, args...)
 	check(err)
 	if len(list) == 0 {

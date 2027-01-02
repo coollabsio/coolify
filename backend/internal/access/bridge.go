@@ -2,13 +2,13 @@ package access
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
 
 	"app/internal/apipage"
+	"app/internal/sqltext"
 )
 
 // Bridge marks a request that the MCP server sends to an API route in this
@@ -45,7 +45,7 @@ func (p Principal) ServerGrants() []string { return p.servers }
 
 // CheckAddress is the ApiIpAllowed middleware, for a route that runs it before
 // the sign-in. The code is 0 for an allowed client.
-func CheckAddress(r *http.Request, db *sql.DB, cloud bool) (int, string) {
+func CheckAddress(r *http.Request, db *sqltext.DB, cloud bool) (int, string) {
 	if cloud {
 		return 0, ""
 	}

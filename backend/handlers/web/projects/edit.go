@@ -10,6 +10,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/pictures"
 	"app/internal/places"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/internal/webshell"
 	"app/models"
@@ -233,7 +234,7 @@ func Destroy(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	kind, id, name, busy, redirect := "project", p.Project.ID, p.Project.Name, "has resources defined, please delete them first.", c.Path("project.index")
-	where := "environment_id IN (SELECT id FROM environments WHERE project_id=$1)"
+	where := sqltext.SQL("environment_id IN (SELECT id FROM environments WHERE project_id=$1)")
 	if p.Environment != nil {
 		kind, id, name, busy, redirect = "environment", p.Environment.ID, p.Environment.Name, "has defined resources, please delete them first.", c.Path("project.show", "project_uuid", p.Project.UUID)
 		where = "environment_id=$1"
@@ -244,7 +245,7 @@ func Destroy(c *webauth.Context) (*webauth.Response, error) {
 	} else {
 		err = c.Write(func(u *apiwrite.Unit) error {
 			for _, table := range places.ResourceTables {
-				found, err := u.Exists(table+" WHERE deleted_at IS NULL AND "+where, id)
+				found, err := u.Exists(sqltext.Name(table)+" WHERE deleted_at IS NULL AND "+where, id)
 				if err != nil {
 					return err
 				}

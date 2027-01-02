@@ -14,6 +14,7 @@ import (
 	"app/internal/composestore"
 	"app/internal/logos"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/internal/webplace"
 	"app/internal/webshell"
@@ -56,15 +57,15 @@ func (r *Resource) CanUpdate(access *webauth.Access) bool {
 
 // List lists the resources of a team that the user can see, by their name.
 func List(c *webauth.Context, team int64, access *webauth.Access) ([]*Resource, error) {
-	selects := make([]string, len(Tables))
+	selects := make([]sqltext.SQL, len(Tables))
 	for i, table := range Tables {
-		key := "r.config_key"
+		key := sqltext.SQL("r.config_key")
 		if table == "standalone_influxdbs" {
 			key = "NULL::text"
 		}
-		server := `CASE r.destination_type WHEN 'App\Models\StandaloneDocker' THEN (SELECT d.server_id FROM standalone_dockers d WHERE d.id=r.destination_id)
- WHEN 'App\Models\SwarmDocker' THEN (SELECT d.server_id FROM swarm_dockers d WHERE d.id=r.destination_id) END`
-		live := func(server string) string {
+		server := sqltext.SQL(`CASE r.destination_type WHEN 'App\Models\StandaloneDocker' THEN (SELECT d.server_id FROM standalone_dockers d WHERE d.id=r.destination_id)
+ WHEN 'App\Models\SwarmDocker' THEN (SELECT d.server_id FROM swarm_dockers d WHERE d.id=r.destination_id) END`)
+		live := func(server sqltext.SQL) sqltext.SQL {
 			return "(SELECT s.id FROM servers s WHERE s.id=" + server + " AND s.deleted_at IS NULL)"
 		}
 		host := live(server)
@@ -72,13 +73,13 @@ func List(c *webauth.Context, team int64, access *webauth.Access) ([]*Resource, 
 			server = "r.server_id"
 			host = "COALESCE(" + live(server) + "," + host + ")"
 		}
-		selects[i] = `SELECT '` + table + `' AS source,r.id,r.uuid,COALESCE(r.name,'') AS name,p.id AS project_id,p.uuid AS project,p.name AS project_name,
+		selects[i] = `SELECT '` + sqltext.Name(table) + `' AS source,r.id,r.uuid,COALESCE(r.name,'') AS name,p.id AS project_id,p.uuid AS project,p.name AS project_name,
  e.id AS environment_id,e.uuid AS environment,e.name AS environment_name,` + key + ` IS NOT NULL AND EXISTS(SELECT 1 FROM environment_config_links l
  WHERE l.environment_id=e.id AND l.suspended_at IS NULL) AS managed,` + live(server) + ` AS server,` + host + ` AS host
- FROM ` + table + ` r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1 AND r.deleted_at IS NULL`
+ FROM ` + sqltext.Name(table) + ` r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1 AND r.deleted_at IS NULL`
 	}
 	var out []*Resource
-	err := webshell.Rows(c, strings.Join(selects, " UNION ALL "), func(rows *sql.Rows) error {
+	err := webshell.Rows(c, sqltext.Join(selects, " UNION ALL "), func(rows *sql.Rows) error {
 		r := &Resource{}
 		if err := rows.Scan(&r.Table, &r.ID, &r.UUID, &r.Name, &r.ProjectID, &r.Project, &r.ProjectName, &r.EnvironmentID, &r.Environment, &r.EnvironmentName, &r.managed, &r.Server, &r.Host); err != nil {
 			return err
@@ -185,7 +186,7 @@ func Logos(c *webauth.Context, resources []*Resource) (map[string]any, error) {
 		for _, r := range group {
 			wanted, keys[r.ID] = append(wanted, r.ID), r.Key()
 		}
-		rows, err := Rows(c, table, "r.id=ANY($1)", wanted)
+		rows, err := Rows(c, sqltext.Name(table), "r.id=ANY($1)", wanted)
 		if err == nil && table == "services" && catalog == nil {
 			catalog, err = logos.Templates(c)
 		}

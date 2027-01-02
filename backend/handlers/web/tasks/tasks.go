@@ -17,6 +17,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/internal/webshell"
 	"app/models"
@@ -54,7 +55,7 @@ func TaskAction(ability string, run func(p *resources.Page, task *models.Schedul
 }
 
 func findTask(p *resources.Page, uuid string) (*models.ScheduledTask, error) {
-	task, err := models.First[models.ScheduledTask](p.Unit.Ctx, "name", p.Type+"_id=$1 AND uuid=$2", p.Record.ID(), uuid)
+	task, err := models.First[models.ScheduledTask](p.Unit.Ctx, "name", sqltext.Name(p.Type)+"_id=$1 AND uuid=$2", p.Record.ID(), uuid)
 	if err == nil && task == nil {
 		err = webauth.Missing("ScheduledTask")
 	}
@@ -81,7 +82,7 @@ func tasksProps(p *resources.Page) (inertia.Props, error) {
 		}
 		open = task.UUID
 	}
-	list, err := models.List[models.ScheduledTask](p.Unit.Ctx, "name", p.Type+"_id=$1", p.Record.ID())
+	list, err := models.List[models.ScheduledTask](p.Unit.Ctx, "name", sqltext.Name(p.Type)+"_id=$1", p.Record.ID())
 	if err != nil {
 		return nil, err
 	}

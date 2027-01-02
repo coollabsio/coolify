@@ -21,6 +21,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webplace"
@@ -66,17 +67,20 @@ func viewed(c *webauth.Context, u *apiwrite.Unit, kind string) (*resources.Page,
 	return nil, webauth.NotFound
 }
 
-const currentScan = ` FROM image_scans s WHERE s.resource_type=$1 AND s.resource_id=$2 AND s.status='completed'
+// currentScan needs the class and the ID of the resource.
+func currentScan(class, id sqltext.SQL) sqltext.SQL {
+	return ` FROM image_scans s WHERE s.resource_type=` + class + ` AND s.resource_id=` + id + ` AND s.status='completed'
  AND (s.deployment_queue_id IS NULL OR EXISTS(SELECT 1 FROM application_deployment_queues q WHERE q.id=s.deployment_queue_id AND q.pull_request_id=0))`
+}
 
 // currentSBOM reads the packages of a scan in ResourceScans::current(). found is false for an older scan.
 func currentSBOM(p *resources.Page, uuid string) (image string, packages []softwarePackage, found bool, err error) {
 	var raw []byte
 	err = p.Unit.Tx.QueryRowContext(p.Unit.Ctx, `SELECT s.image_ref,b.packages FROM image_scans s JOIN image_sboms b ON b.id=s.image_sbom_id AND b.server_id=s.server_id
- WHERE s.uuid=$3 AND s.id IN (SELECT current.id FROM (`+owners+`) o CROSS JOIN LATERAL (`+strings.NewReplacer("$1", "o.kind", "$2", "o.id").Replace(
-		`WITH latest AS (SELECT s.id,s.deployment_queue_id`+currentScan+` ORDER BY CASE WHEN s.deployment_queue_id IS NULL THEN 1 WHEN (SELECT status FROM application_deployment_queues WHERE id=s.deployment_queue_id)='finished' THEN 0 ELSE 2 END,
+ WHERE s.uuid=$3 AND s.id IN (SELECT current.id FROM (`+owners+`) o CROSS JOIN LATERAL (`+
+		`WITH latest AS (SELECT s.id,s.deployment_queue_id`+currentScan("o.kind", "o.id")+` ORDER BY CASE WHEN s.deployment_queue_id IS NULL THEN 1 WHEN (SELECT status FROM application_deployment_queues WHERE id=s.deployment_queue_id)='finished' THEN 0 ELSE 2 END,
  s.deployment_queue_id DESC,s.scanned_at DESC,s.id DESC LIMIT 1)
- SELECT s.id`+currentScan+` AND (s.id=(SELECT id FROM latest) OR s.deployment_queue_id=(SELECT deployment_queue_id FROM latest))`)+`) current)`,
+ SELECT s.id`+currentScan("o.kind", "o.id")+` AND (s.id=(SELECT id FROM latest) OR s.deployment_queue_id=(SELECT deployment_queue_id FROM latest))`+`) current)`,
 		p.Record.Model.Class, p.Record.ID(), uuid).Scan(&image, &raw)
 	if webaction.IsMissing(err) {
 		return "", nil, false, nil

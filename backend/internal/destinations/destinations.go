@@ -4,10 +4,10 @@ package destinations
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 )
 
@@ -16,14 +16,14 @@ var NetworkRules = []any{"required", "string", "max:255", "regex:/^[a-zA-Z0-9][a
 
 // Attached is $destination->attachedTo(). It also counts the applications that use the destination as an additional one.
 func Attached(u *apiwrite.Unit, destination *apiwrite.Record) (bool, error) {
-	parts := []string{}
+	parts := []sqltext.SQL{}
 	for _, kind := range append([]string{"application", "service"}, apiwrite.Databases...) {
-		parts = append(parts, "SELECT 1 FROM "+apiwrite.ModelOf(kind).Table+" WHERE destination_type=$1 AND destination_id=$2 AND deleted_at IS NULL")
+		parts = append(parts, "SELECT 1 FROM "+sqltext.Name(apiwrite.ModelOf(kind).Table)+" WHERE destination_type=$1 AND destination_id=$2 AND deleted_at IS NULL")
 	}
 	if destination.Model.Type == "standalone_docker" {
 		parts = append(parts, "SELECT 1 FROM additional_destinations d JOIN applications a ON a.id=d.application_id WHERE d.standalone_docker_id=$2 AND a.deleted_at IS NULL")
 	}
-	return u.Exists("("+strings.Join(parts, " UNION ALL ")+") r", destination.Model.Class, destination.ID())
+	return u.Exists("("+sqltext.Join(parts, " UNION ALL ")+") r", destination.Model.Class, destination.ID())
 }
 
 // ErrAttached is the answer for a destination that still has resources.

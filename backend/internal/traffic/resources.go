@@ -12,6 +12,7 @@ import (
 	"app/internal/compose"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/internal/webshell"
 )
@@ -53,7 +54,7 @@ func resourcesOf(c *webauth.Context) (*resources, error) { return resourcesIn(c,
 func resourcesIn(c *webauth.Context, team int64, uuid string) (*resources, error) {
 	out := &resources{c: c, byUUID: map[string]*resource{}, found: map[string]owned{}}
 	services := map[int64]*resource{}
-	for _, query := range []string{
+	for _, query := range []sqltext.SQL{
 		"SELECT false,r.id,r.uuid,r.name,p.uuid,p.name,e.uuid,COALESCE(ds.uuid,''),COALESCE(r.fqdn,''),COALESCE(r.docker_compose_domains,'') FROM applications r" + placed,
 		"SELECT true,r.id,r.uuid,r.name,p.uuid,p.name,e.uuid,COALESCE(s.uuid,ds.uuid,''),'','' FROM services r" + placed +
 			" LEFT JOIN servers s ON s.id=r.server_id AND s.deleted_at IS NULL",

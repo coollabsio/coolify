@@ -19,6 +19,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/secretmanager"
+	"app/internal/sqltext"
 	"app/internal/storages"
 	"app/models"
 )
@@ -305,7 +306,7 @@ func (f *Files) skipped(ctx context.Context, action string, mount *models.LocalF
 	return ctx.Err()
 }
 
-func (f *Files) mounts(ctx context.Context, part *apiwrite.Record, where string) (mounts []*models.LocalFileVolume, err error) {
+func (f *Files) mounts(ctx context.Context, part *apiwrite.Record, where sqltext.SQL) (mounts []*models.LocalFileVolume, err error) {
 	err = f.inTx(ctx, func(u *apiwrite.Unit) error {
 		mounts, err = models.List[models.LocalFileVolume](u.Ctx, "id", "resource_type=$1 AND resource_id=$2"+where, part.Model.Class, part.ID())
 		return err

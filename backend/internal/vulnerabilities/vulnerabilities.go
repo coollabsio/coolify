@@ -12,6 +12,7 @@ import (
 	"app/internal/access"
 	"app/internal/cryptreader"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 var (
@@ -31,7 +32,7 @@ func Paginate[T any](items []T, offset, limit int64) []T {
 }
 
 // List gives the security status of every resource of the team that the principal can read.
-func List(r *http.Request, db *sql.DB, p access.Principal, statuses []string) ([]map[string]any, error) {
+func List(r *http.Request, db *sqltext.DB, p access.Principal, statuses []string) ([]map[string]any, error) {
 	l, err := begin(r, db, p.TeamID)
 	if err != nil {
 		return nil, err
@@ -42,7 +43,7 @@ func List(r *http.Request, db *sql.DB, p access.Principal, statuses []string) ([
 
 // Show gives the scans and findings of a resource, and the number of findings before pagination.
 // The body is nil for a resource that does not exist or that the principal cannot read.
-func Show(r *http.Request, db *sql.DB, p access.Principal, kind, uuid string, filter Filters) (map[string]any, int, error) {
+func Show(r *http.Request, db *sqltext.DB, p access.Principal, kind, uuid string, filter Filters) (map[string]any, int, error) {
 	l, err := begin(r, db, p.TeamID)
 	if err != nil {
 		return nil, 0, err
@@ -55,7 +56,7 @@ func Show(r *http.Request, db *sql.DB, p access.Principal, kind, uuid string, fi
 	return l.show(found[0], filter)
 }
 
-func begin(r *http.Request, db *sql.DB, team int64) (*loader, error) {
+func begin(r *http.Request, db *sqltext.DB, team int64) (*loader, error) {
 	enc, err := cryptreader.New()
 	if err != nil {
 		return nil, err

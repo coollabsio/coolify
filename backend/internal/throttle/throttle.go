@@ -6,13 +6,14 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"strings"
 	"time"
+
+	"app/internal/sqltext"
 )
 
-// Execer is a *sql.DB or *sql.Tx.
+// Execer is a *sqltext.DB or *sqltext.Tx.
 type Execer interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	ExecContext(ctx context.Context, query sqltext.SQL, args ...any) (sql.Result, error)
 }
 
 // Subject is the record that a notification is about. Model is its class below App\Models.
@@ -73,19 +74,19 @@ func affected(result sql.Result, err error) (int64, error) {
 }
 
 // isEnabled() of each notification settings model.
-var channels = map[string]string{
+var channels = map[string]sqltext.SQL{
 	"email": "resend_enabled OR smtp_enabled OR use_instance_email_settings", "discord": "discord_enabled", "telegram": "telegram_enabled",
 	"slack": "slack_enabled", "pushover": "pushover_enabled", "webhook": "webhook_enabled", "ntfy": "ntfy_enabled", "gotify": "gotify_enabled",
 }
 
 // HasChannel tells whether getEnabledChannels($event) of a team is not empty.
 func HasChannel(ctx context.Context, db interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryRowContext(ctx context.Context, query sqltext.SQL, args ...any) *sql.Row
 }, team int64, event string) (found bool, err error) {
-	var parts []string
+	var parts []sqltext.SQL
 	for channel, enabled := range channels {
-		parts = append(parts, fmt.Sprintf(`EXISTS (SELECT 1 FROM %s_notification_settings WHERE team_id = $1 AND (%s) AND %s_%[1]s_notifications)`, channel, enabled, event))
+		parts = append(parts, `EXISTS (SELECT 1 FROM `+sqltext.Name(channel)+`_notification_settings WHERE team_id = $1 AND (`+enabled+`) AND `+sqltext.Name(event)+`_`+sqltext.Name(channel)+`_notifications)`)
 	}
-	err = db.QueryRowContext(ctx, "SELECT "+strings.Join(parts, " OR "), team).Scan(&found)
+	err = db.QueryRowContext(ctx, "SELECT "+sqltext.Join(parts, " OR "), team).Scan(&found)
 	return found, err
 }

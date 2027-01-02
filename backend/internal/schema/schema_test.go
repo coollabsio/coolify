@@ -20,6 +20,7 @@ import (
 	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
+	"app/internal/sqltext"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"go.laravel.com/crypt"
 	"go.laravel.com/db"
@@ -73,7 +74,7 @@ func TestEveryFileIsInTheList(t *testing.T) {
 
 // testDatabase is an empty database on the server of TEST_DATABASE_URL.
 type testDatabase struct {
-	*sql.DB
+	*sqltext.DB
 	conn *db.DB
 	t    *testing.T
 	key  *crypt.Encrypter
@@ -117,7 +118,7 @@ func newDatabase(t *testing.T) *testDatabase {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &testDatabase{DB: conn.Pool(), conn: conn, t: t, key: key}
+	return &testDatabase{DB: sqltext.New(conn.Pool()), conn: conn, t: t, key: key}
 }
 
 // migrate runs the migrations up to one, or all, and returns the log.
@@ -142,14 +143,14 @@ func (d *testDatabase) mustMigrate(until string) {
 	}
 }
 
-func (d *testDatabase) exec(query string, args ...any) {
+func (d *testDatabase) exec(query sqltext.SQL, args ...any) {
 	d.t.Helper()
 	if _, err := d.Exec(query, args...); err != nil {
 		d.t.Fatalf("%s: %v", query, err)
 	}
 }
 
-func (d *testDatabase) text(query string, args ...any) string {
+func (d *testDatabase) text(query sqltext.SQL, args ...any) string {
 	d.t.Helper()
 	var value sql.NullString
 	if err := d.QueryRow(query, args...).Scan(&value); err != nil {
@@ -158,7 +159,7 @@ func (d *testDatabase) text(query string, args ...any) string {
 	return value.String
 }
 
-func (d *testDatabase) want(want, query string, args ...any) {
+func (d *testDatabase) want(want string, query sqltext.SQL, args ...any) {
 	d.t.Helper()
 	if got := d.text(query, args...); got != want {
 		d.t.Errorf("%s gives %q, want %q", query, got, want)
@@ -227,7 +228,7 @@ func TestOptionalIndexIsLeftOut(t *testing.T) {
 // PHP of today cannot upgrade the rows of these releases, so scripts/test-laravel-go-schema cannot compare them.
 func TestRowsOfTheFirstReleases(t *testing.T) {
 	d := newDatabase(t)
-	plain := func(want, query string) {
+	plain := func(want string, query sqltext.SQL) {
 		t.Helper()
 		if got, err := d.key.DecryptString(d.text(query)); err != nil || got != want {
 			t.Errorf("%s gives %q (%v), want %q", query, got, err, want)

@@ -8,10 +8,11 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/compose"
+	"app/internal/sqltext"
 )
 
 // The morph discriminator matters because every engine has its own ID space.
-var databaseTypes = []struct{ table, model string }{
+var databaseTypes = []struct{ table, model sqltext.SQL }{
 	{"standalone_postgresqls", "StandalonePostgresql"},
 	{"standalone_redis", "StandaloneRedis"},
 	{"standalone_mongodbs", "StandaloneMongodb"},
@@ -24,8 +25,8 @@ var databaseTypes = []struct{ table, model string }{
 	{"standalone_sqlites", "StandaloneSqlite"},
 }
 
-func databaseParents() string {
-	var selects []string
+func databaseParents() sqltext.SQL {
+	var selects []sqltext.SQL
 	for _, db := range databaseTypes {
 		query := `SELECT id,environment_id,'App\Models\` + db.model + `' AS model,destination_type,destination_id,NULL::bigint AS server_id,false AS archive,NULL::text AS compose
    FROM ` + db.table + ` WHERE uuid=$1 AND deleted_at IS NULL`
@@ -34,10 +35,10 @@ func databaseParents() string {
 		}
 		selects = append(selects, query)
 	}
-	return strings.Join(selects, " UNION ALL ")
+	return sqltext.Join(selects, " UNION ALL ")
 }
 
-var parents = map[string]string{
+var parents = map[string]sqltext.SQL{
 	"application": `SELECT id,environment_id,'App\Models\Application' AS model,destination_type,destination_id,NULL::bigint AS server_id,is_archive_source AS archive,
  CASE WHEN build_pack='dockercompose' AND NOT EXISTS(SELECT 1 FROM application_settings WHERE application_id=applications.id AND is_raw_compose_deployment_enabled) THEN docker_compose_raw END AS compose
  FROM applications WHERE uuid=$1 AND deleted_at IS NULL`,
@@ -201,7 +202,7 @@ func (q *reader) resolve(t parent, text string, cache map[string]*string) (strin
 			var encrypted *string
 			var locked bool
 			err := q.tx.QueryRowContext(q.ctx, `SELECT is_shown_once,CASE WHEN NOT is_shown_once THEN value END FROM shared_environment_variables
-    WHERE team_id=$1 AND type=$2 AND key=$3 AND `+kind+`_id=$4 ORDER BY id LIMIT 1`, q.user.TeamID, kind, key, id).Scan(&locked, &encrypted)
+    WHERE team_id=$1 AND type=$2 AND key=$3 AND `+sqltext.Name(kind)+`_id=$4 ORDER BY id LIMIT 1`, q.user.TeamID, kind, key, id).Scan(&locked, &encrypted)
 			if err == sql.ErrNoRows || (err == nil && locked) {
 				cache[ref] = nil
 				continue

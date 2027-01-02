@@ -7,6 +7,7 @@ import (
 	"app/internal/deployqueue"
 	"app/internal/handoff"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -84,7 +85,7 @@ func recordFailed(u *apiwrite.Unit, app *models.Application, commit any, message
 	if commit == nil {
 		commit = "HEAD"
 	}
-	table := "standalone_dockers"
+	table := sqltext.SQL("standalone_dockers")
 	if phpvalue.OrEmpty(app.DestinationType) == `App\Models\SwarmDocker` {
 		table = "swarm_dockers"
 	}

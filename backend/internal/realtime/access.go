@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"app/internal/sqltext"
 	"app/internal/webauth"
 
 	"github.com/gorilla/websocket"
@@ -23,13 +24,13 @@ var numberedChannel = regexp.MustCompile(`\Aprivate-(team|user)\.(\d+)\z`)
 var deploymentLog = regexp.MustCompile(`\Aprivate-deployment\.([^.]+)\z`)
 
 // Allowed checks the same current permissions at authorization and delivery.
-func Allowed(ctx context.Context, db *sql.DB, user int64, channel string) (bool, error) {
+func Allowed(ctx context.Context, db *sqltext.DB, user int64, channel string) (bool, error) {
 	allowed, err := confirmed(ctx, db, []int64{user}, channel)
 	return allowed[user], err
 }
 
 // confirmed is listeners with one retry.
-func confirmed(ctx context.Context, db *sql.DB, users []int64, channel string) (map[int64]bool, error) {
+func confirmed(ctx context.Context, db *sqltext.DB, users []int64, channel string) (map[int64]bool, error) {
 	allowed, err := listeners(ctx, db, users, channel)
 	if err == nil {
 		return allowed, nil
@@ -43,7 +44,7 @@ func confirmed(ctx context.Context, db *sql.DB, users []int64, channel string) (
 }
 
 // Resolve a team or deployment once for all subscribers of an event.
-func listeners(ctx context.Context, db *sql.DB, users []int64, channel string) (map[int64]bool, error) {
+func listeners(ctx context.Context, db *sqltext.DB, users []int64, channel string) (map[int64]bool, error) {
 	allowed := map[int64]bool{}
 	var team int64
 	var project, environment, resource string

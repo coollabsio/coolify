@@ -9,6 +9,7 @@ import (
 	"app/internal/accounts"
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/sqltext"
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webshell"
@@ -38,7 +39,11 @@ func RefreshDangerZone(c *webauth.Context) (*webauth.Response, error) {
 }
 
 // blockers are the records that a team must not have when it is deleted. Deleted servers do not count.
-var blockers = []struct{ label, count, route string }{
+var blockers = []struct {
+	label string
+	count sqltext.SQL
+	route string
+}{
 	{"project", `SELECT COUNT(*) FROM projects WHERE team_id=$1`, "project.index"},
 	{"server", `SELECT COUNT(*) FROM servers WHERE team_id=$1 AND deleted_at IS NULL`, "server.index"},
 	{"Git source", `SELECT (SELECT COUNT(*) FROM github_apps WHERE team_id=$1 AND NOT is_system_wide)+(SELECT COUNT(*) FROM gitlab_apps WHERE team_id=$1 AND NOT is_system_wide)

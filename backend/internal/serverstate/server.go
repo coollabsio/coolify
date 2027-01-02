@@ -9,18 +9,18 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/models"
 )
 
 // Env is what the functions of this package share.
 type Env struct {
-	DB     *sql.DB
+	DB     *sqltext.DB
 	Cache  remote.RedisCache // Laravel's cache store.
 	Remote *remote.Runner
 	Queue  apiwrite.Dispatcher
@@ -172,7 +172,7 @@ func (e *Env) Save(ctx context.Context, db remote.Querier, s *Server, columns, p
 	for _, key := range proxy.Keys() {
 		s.Proxy.Set(key, proxy.Get(key))
 	}
-	sets, args := []string{"proxy = CASE WHEN proxy::jsonb = " + proxyWithDefault + " || $2::jsonb THEN proxy ELSE (" + proxyWithDefault + " || $2::jsonb)::json END", "updated_at = $3"}, []any{s.ID, string(patch), e.stamp()}
+	sets, args := []sqltext.SQL{"proxy = CASE WHEN proxy::jsonb = " + proxyWithDefault + " || $2::jsonb THEN proxy ELSE (" + proxyWithDefault + " || $2::jsonb)::json END", "updated_at = $3"}, []any{s.ID, string(patch), e.stamp()}
 	for _, name := range columns.Keys() {
 		value := columns.Get(name)
 		switch v := value.(type) {
@@ -186,9 +186,9 @@ func (e *Env) Save(ctx context.Context, db remote.Querier, s *Server, columns, p
 			value = v.UTC().Format(time.DateTime)
 		}
 		args = append(args, value)
-		sets = append(sets, fmt.Sprintf(`"%s" = $%d`, name, len(args)))
+		sets = append(sets, sqltext.Ident(name)+" = "+sqltext.Param(len(args)))
 	}
-	_, err = db.ExecContext(ctx, "UPDATE servers SET "+strings.Join(sets, ", ")+" WHERE id = $1", args...)
+	_, err = db.ExecContext(ctx, "UPDATE servers SET "+sqltext.Join(sets, ", ")+" WHERE id = $1", args...)
 	return err
 }
 

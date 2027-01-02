@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 )
 
 // up are the resources that ran before a status check, by table.
@@ -33,7 +34,7 @@ func upResources(lists ...[]*Resource) up {
 // notifyStopped is NotifyResourceStoppedJob::dispatchForStopped(). The job checks the resource again after a delay.
 func (u up) notifyStopped(ctx context.Context, env *serverstate.Env) error {
 	for _, kind := range u.tables {
-		stopped, err := apiwrite.Column[int64](ctx, env.DB, "SELECT id FROM "+kind.Table+" WHERE deleted_at IS NULL AND id = ANY($1) AND status LIKE 'exited%' ORDER BY id", u.ids[kind.Table])
+		stopped, err := apiwrite.Column[int64](ctx, env.DB, "SELECT id FROM "+sqltext.Name(kind.Table)+" WHERE deleted_at IS NULL AND id = ANY($1) AND status LIKE 'exited%' ORDER BY id", u.ids[kind.Table])
 		if err != nil {
 			return err
 		}

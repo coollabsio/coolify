@@ -12,19 +12,21 @@ import (
 	"app/internal/access"
 	"app/internal/api"
 	"app/internal/scopes"
+	"app/internal/sqltext"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
-func testDB(t *testing.T, schema string) *sql.DB {
+func testDB(t *testing.T, schema sqltext.SQL) *sqltext.DB {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}
-	db, err := sql.Open("pgx", dsn)
+	pool, err := sql.Open("pgx", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
+	db := sqltext.New(pool)
 	t.Cleanup(func() { db.Close() })
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(schema); err != nil {

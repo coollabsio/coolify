@@ -10,10 +10,11 @@ import (
 	"app/internal/apiview"
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 // query gives the rows of a statement in the order of its columns. A timestamp has the format of Carbon in JSON.
-func (c *call) query(statement string, args ...any) ([]any, error) {
+func (c *call) query(statement sqltext.SQL, args ...any) ([]any, error) {
 	rows, err := c.s.DB.QueryContext(c.ctx, statement, args...)
 	if err != nil {
 		return nil, err
@@ -52,7 +53,7 @@ func (c *call) query(statement string, args ...any) ([]any, error) {
 }
 
 // one is the first row, or nil.
-func (c *call) one(statement string, args ...any) (fields, error) {
+func (c *call) one(statement sqltext.SQL, args ...any) (fields, error) {
 	rows, err := c.query(statement, args...)
 	if err != nil || len(rows) == 0 {
 		return nil, err
@@ -60,13 +61,13 @@ func (c *call) one(statement string, args ...any) (fields, error) {
 	return rows[0].(fields), nil
 }
 
-func (c *call) count(statement string, args ...any) (total int, err error) {
+func (c *call) count(statement sqltext.SQL, args ...any) (total int, err error) {
 	err = c.s.DB.QueryRowContext(c.ctx, "SELECT count(*) FROM ("+statement+") counted", args...).Scan(&total)
 	return total, err
 }
 
 // paged is a list tool that shows the rows of one statement.
-func (c *call) paged(statement string, extra fields, args ...any) (*response, error) {
+func (c *call) paged(statement sqltext.SQL, extra fields, args ...any) (*response, error) {
 	total, err := c.count(statement, args...)
 	if err != nil {
 		return nil, err
@@ -79,8 +80,8 @@ func (c *call) paged(statement string, extra fields, args ...any) (*response, er
 	return c.success(c.respond(rows, nil, c.pagination(p, total, extra)))
 }
 
-func limit(p page) string {
-	return " LIMIT " + apiwrite.String(p.size) + " OFFSET " + apiwrite.String(p.offset)
+func limit(p page) sqltext.SQL {
+	return " LIMIT " + sqltext.Int(p.size) + " OFFSET " + sqltext.Int(p.offset)
 }
 
 func (c *call) missing(label, uuid string) (*response, error) {
@@ -367,7 +368,7 @@ func getProject(c *call) (*response, error) {
 	}, nil), "resource_uuid", uuid)
 }
 
-func listServiceParts(table, key, extra string) tool {
+func listServiceParts(table sqltext.SQL, key string, extra sqltext.SQL) tool {
 	return func(c *call) (*response, error) {
 		service, refused, err := c.resource("service")
 		if refused != nil || err != nil {
@@ -382,7 +383,7 @@ func listServiceParts(table, key, extra string) tool {
 }
 
 // part finds an application or database of a service that the client sees.
-func (c *call) part(table, columns, uuid, service string) (fields, error) {
+func (c *call) part(table, columns sqltext.SQL, uuid, service string) (fields, error) {
 	rows, err := c.query("SELECT "+columns+`,p.uuid AS p,e.uuid AS e,s.uuid AS s FROM `+table+` x JOIN services s ON s.id=x.service_id JOIN environments e ON e.id=s.environment_id
  JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1 AND x.uuid=$2 AND ($3='' OR s.uuid=$3) AND x.deleted_at IS NULL AND s.deleted_at IS NULL ORDER BY x.name`, c.p.TeamID, uuid, service)
 	for _, item := range rows {
@@ -395,8 +396,8 @@ func (c *call) part(table, columns, uuid, service string) (fields, error) {
 	return nil, err
 }
 
-func getServicePart(kind, table, own, last string) tool {
-	fqdn := "x.fqdn"
+func getServicePart(kind string, table, own, last sqltext.SQL) tool {
+	fqdn := sqltext.SQL("x.fqdn")
 	if kind == "database" {
 		fqdn = "NULL::text AS fqdn"
 	}

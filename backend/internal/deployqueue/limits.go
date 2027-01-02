@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -152,7 +153,7 @@ func cancelSuperseded(u *apiwrite.Unit, deployment *models.ApplicationDeployment
 	if deployment.Rollback || deployment.RestartOnly {
 		return old, nil
 	}
-	mode, sources := CancelNone, "is_webhook"
+	mode, sources := CancelNone, sqltext.SQL("is_webhook")
 	switch {
 	case deployment.IsWebhook:
 		settings, err := models.List[models.ApplicationSetting](u.Ctx, "id", "application_id=$1", apiwrite.Int(deployment.ApplicationID))
@@ -167,7 +168,7 @@ func cancelSuperseded(u *apiwrite.Unit, deployment *models.ApplicationDeployment
 	case deployment.IsAPI || deployment.IsMCP:
 		mode, sources = asked, "(is_webhook OR is_api OR is_mcp)"
 	}
-	statuses := "status='queued'"
+	statuses := sqltext.SQL("status='queued'")
 	switch mode {
 	case "", CancelNone:
 		return old, nil

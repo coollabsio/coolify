@@ -12,6 +12,7 @@ import (
 	"app/internal/backupstorage"
 	"app/internal/live"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 )
 
@@ -26,13 +27,13 @@ type backupSchedule struct {
 func backupSchedules(ctx context.Context, d *live.Deps, r *stopping.Resource) ([]backupSchedule, error) {
 	var out []backupSchedule
 	for _, kind := range []backupstorage.Kind{backupstorage.Volume, backupstorage.Database} {
-		query, args := `SELECT b.id, b.timeout FROM scheduled_volume_backups b JOIN (`+storagesOf+`) s ON b.backupable_type=s.type AND b.backupable_id=s.id
- ORDER BY s.n, s.kind, s.id, b.id`, []any{r.Class, r.ID}
+		query, args := sqltext.SQL(`SELECT b.id, b.timeout FROM scheduled_volume_backups b JOIN (`+storagesOf+`) s ON b.backupable_type=s.type AND b.backupable_id=s.id
+ ORDER BY s.n, s.kind, s.id, b.id`), []any{r.Class, r.ID}
 		if kind == backupstorage.Database {
 			query = `SELECT b.id, b.timeout FROM scheduled_database_backups b WHERE b.database_type=$1 AND b.database_id=$2 ORDER BY b.id`
 			switch r.Class {
 			case `App\Models\Service`, `App\Models\Application`:
-				owner := "service_id"
+				owner := sqltext.SQL("service_id")
 				if r.Class == `App\Models\Application` {
 					owner = "application_id"
 				}

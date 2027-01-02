@@ -12,6 +12,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/cryptreader"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -111,7 +112,7 @@ func (o *Owner) Resolve(value *string, server *int64, reveal Reveal) (*string, e
 		default:
 			continue
 		}
-		found, err := models.ListOwned[models.SharedEnvironmentVariable](o.unit.Ctx, o.Team, "id", "type=$2 AND key=$3 AND "+match[1]+"_id=$4", match[1], match[2], scope)
+		found, err := models.ListOwned[models.SharedEnvironmentVariable](o.unit.Ctx, o.Team, "id", "type=$2 AND key=$3 AND "+sqltext.Name(match[1])+"_id=$4", match[1], match[2], scope)
 		if err != nil {
 			return nil, err
 		}

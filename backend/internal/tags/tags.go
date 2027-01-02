@@ -4,7 +4,6 @@ package tags
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"unicode"
@@ -12,6 +11,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -22,25 +22,25 @@ type Scope struct {
 
 // Visible returns all selectable tags, or only those with the requested names.
 func Visible(ctx context.Context, team int64, scopes []Scope, names []string) ([]*models.Tag, error) {
-	condition := "true"
+	condition := sqltext.SQL("true")
 	var args []any
 	if len(scopes) > 0 {
-		var filters []string
+		var filters []sqltext.SQL
 		for _, scope := range scopes {
 			n := len(args) + 2
-			filters = append(filters, fmt.Sprintf("(p.uuid=ANY($%d) OR e.uuid=ANY($%d) OR r.uuid=ANY($%d))", n, n+1, n+2))
+			filters = append(filters, "(p.uuid=ANY("+sqltext.Param(n)+") OR e.uuid=ANY("+sqltext.Param(n+1)+") OR r.uuid=ANY("+sqltext.Param(n+2)+"))")
 			args = append(args, scope.Projects, scope.Environments, scope.Resources)
 		}
-		var tagged []string
+		var tagged []sqltext.SQL
 		for _, name := range append([]string{"application", "service"}, apiwrite.Databases...) {
 			kind := apiwrite.ModelOf(name)
-			tagged = append(tagged, fmt.Sprintf(`SELECT t.tag_id FROM taggables t JOIN %s r ON r.id=t.taggable_id JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
- WHERE t.taggable_type='%s' AND p.team_id=$1 AND r.deleted_at IS NULL AND %s`, kind.Table, kind.Class, strings.Join(filters, " AND ")))
+			tagged = append(tagged, `SELECT t.tag_id FROM taggables t JOIN `+sqltext.Name(kind.Table)+` r ON r.id=t.taggable_id JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
+ WHERE t.taggable_type=`+sqltext.Quote(kind.Class)+` AND p.team_id=$1 AND r.deleted_at IS NULL AND `+sqltext.Join(filters, " AND "))
 		}
-		condition = "id IN (" + strings.Join(tagged, " UNION ALL ") + ")"
+		condition = "id IN (" + sqltext.Join(tagged, " UNION ALL ") + ")"
 	}
 	if names != nil {
-		condition += fmt.Sprintf(" AND name=ANY($%d)", len(args)+2)
+		condition += " AND name=ANY(" + sqltext.Param(len(args)+2) + ")"
 		args = append(args, names)
 	}
 	return models.ListOwned[models.Tag](ctx, team, "name", condition, args...)

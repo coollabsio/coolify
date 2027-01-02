@@ -10,6 +10,7 @@ import (
 	"app/internal/access"
 	"app/internal/api"
 	"app/internal/apipage"
+	"app/internal/sqltext"
 )
 
 const Ownership = ` JOIN environments e ON e.id=a.environment_id
@@ -58,7 +59,7 @@ CROSS JOIN LATERAL (
 ) item
 WHERE p.team_id=$1 `
 
-func deployments(ctx context.Context, db *sql.DB, p access.Principal, where string, args ...any) ([]json.RawMessage, error) {
+func deployments(ctx context.Context, db *sqltext.DB, p access.Principal, where sqltext.SQL, args ...any) ([]json.RawMessage, error) {
 	params := append([]any{p.TeamID, p.HasAbility("read:sensitive")}, args...)
 	rows, err := db.QueryContext(ctx, deploymentQuery+where, params...)
 	if err != nil {

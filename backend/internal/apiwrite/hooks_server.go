@@ -13,6 +13,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 )
 
 var (
@@ -315,11 +316,11 @@ func serverCreated(u *Unit, rec *Record) error {
 
 func serverForceDeleting(u *Unit, rec *Record) error {
 	id := rec.ID()
-	exec := func(query string, args ...any) error {
+	exec := func(query sqltext.SQL, args ...any) error {
 		_, err := u.Tx.ExecContext(u.Ctx, query, args...)
 		return err
 	}
-	for _, table := range []string{"standalone_dockers", "swarm_dockers"} {
+	for _, table := range []sqltext.SQL{"standalone_dockers", "swarm_dockers"} {
 		if err := exec("DELETE FROM "+table+" WHERE server_id=$1", id); err != nil {
 			return err
 		}
@@ -343,7 +344,7 @@ func serverForceDeleting(u *Unit, rec *Record) error {
 			return err
 		}
 	}
-	for _, table := range []string{"github_runner_executions", "github_runner_configs", "server_settings", "ssl_certificates"} {
+	for _, table := range []sqltext.SQL{"github_runner_executions", "github_runner_configs", "server_settings", "ssl_certificates"} {
 		if err := exec("DELETE FROM "+table+" WHERE server_id=$1", id); err != nil {
 			return err
 		}

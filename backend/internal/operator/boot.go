@@ -24,6 +24,7 @@ import (
 	"app/internal/proxy"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/models"
 )
@@ -104,7 +105,10 @@ func boot(c *Console) error {
 		}
 		return err
 	})
-	for _, table := range []struct{ name, title string }{{"scheduled_task_executions", "scheduled task"}, {"scheduled_database_backup_executions", "database backup"}} {
+	for _, table := range []struct {
+		name  sqltext.SQL
+		title string
+	}{{"scheduled_task_executions", "scheduled task"}, {"scheduled_database_backup_executions", "database backup"}} {
 		c.try("Could not cleanup stuck "+table.title+" executions", func() error {
 			result, err := c.DB.ExecContext(c, `UPDATE `+table.name+` SET status='failed',message='Marked as failed during Coolify startup - job was interrupted',finished_at=$1,updated_at=$1 WHERE status='running'`, c.stamp())
 			if err != nil {

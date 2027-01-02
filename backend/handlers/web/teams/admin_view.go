@@ -8,6 +8,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/sqltext"
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webshell"
@@ -31,7 +32,7 @@ func AdminView(c *webauth.Context) (*webauth.Response, error) {
 	}
 	users := []inertia.Props{}
 	field, direction, _ := strings.Cut(sort, "_")
-	err := webshell.Rows(c, `SELECT id,name,email`+chosen+` ORDER BY `+field+` `+direction+`,id LIMIT $5 OFFSET $6`, func(rows *sql.Rows) error {
+	err := webshell.Rows(c, `SELECT id,name,email`+chosen+` ORDER BY `+sqltext.Name(field)+` `+sqltext.Name(direction)+`,id LIMIT $5 OFFSET $6`, func(rows *sql.Rows) error {
 		var id int64
 		var name, email string
 		err := rows.Scan(&id, &name, &email)

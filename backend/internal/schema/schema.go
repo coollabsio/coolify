@@ -13,6 +13,7 @@ import (
 	"app/database/migrations"
 	"app/internal/database"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 
 	"go.laravel.com/db"
 	"go.laravel.com/db/postgres"
@@ -129,8 +130,8 @@ func Names() []string {
 }
 
 type querier interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryContext(ctx context.Context, query sqltext.SQL, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query sqltext.SQL, args ...any) *sql.Row
 }
 
 // Batches gives the batch of each migration that ran, or nil when the database has no table for them.

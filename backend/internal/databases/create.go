@@ -17,7 +17,7 @@ func (e Engine) Create(u *apiwrite.Unit, environment int64, destination *apiwrit
 	if err != nil {
 		return nil, err
 	}
-	attributes := apiwrite.M("uuid", uuid, "name", e.Name+"-database-"+uuid)
+	attributes := apiwrite.M("uuid", uuid, "name", string(e.Name)+"-database-"+uuid)
 	if e.image != "" {
 		attributes.Set("image", e.image)
 	}
@@ -31,7 +31,7 @@ func (e Engine) Create(u *apiwrite.Unit, environment int64, destination *apiwrit
 	redisPassword := fields.Get("redis_password")
 	fields.Delete("redis_password")
 
-	database := u.New(e.kind())
+	database := u.New(string(e.kind()))
 	if err := database.Fill(attributes); err != nil {
 		return nil, err
 	}

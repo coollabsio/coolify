@@ -15,6 +15,7 @@ import (
 	"app/internal/remote"
 	"app/internal/servers"
 	"app/internal/serversetup"
+	"app/internal/sqltext"
 	"app/internal/sshkeys"
 	"app/internal/webaction"
 	"app/internal/webauth"
@@ -210,7 +211,7 @@ type namedRow struct {
 	name string
 }
 
-func (o *onboarding) list(query string, args ...any) ([]namedRow, error) {
+func (o *onboarding) list(query sqltext.SQL, args ...any) ([]namedRow, error) {
 	rows, err := o.c.App.DB.QueryContext(o.c, query, args...)
 	if err != nil {
 		return nil, err

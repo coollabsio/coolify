@@ -16,6 +16,7 @@ import (
 	"app/internal/proxy"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 	"app/models"
 )
@@ -98,13 +99,13 @@ func loadTarget(ctx context.Context, d *live.Deps, model string, id int64, on *s
 		return nil, live.ErrMissingModel
 	}
 	t := &target{Resource: *r}
-	server := "NULL::bigint"
+	server := sqltext.SQL("NULL::bigint")
 	if model == "Service" {
 		server = "server_id"
 	}
 	var own *int64
 	if err := d.DB.QueryRowContext(ctx, `SELECT `+server+`, deleted_at IS NOT NULL, coalesce((to_jsonb(r)->>'is_maintenance_enabled')::boolean, false)
- FROM `+r.Table+` r WHERE id=$1`, id).Scan(&own, &t.trashed, &t.maintenance); err != nil {
+ FROM `+sqltext.Name(r.Table)+` r WHERE id=$1`, id).Scan(&own, &t.trashed, &t.maintenance); err != nil {
 		return nil, err
 	}
 	switch {

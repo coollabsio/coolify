@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 // ErrServerNotFound is returned by LoadServer for a missing or deleted server.
@@ -51,10 +52,10 @@ type Settings struct {
 	HostKeyEnforced   bool
 }
 
-// Querier is a *sql.DB, *sql.Conn or *sql.Tx.
+// Querier is a *sqltext.DB, *sql.Conn or *sqltext.Tx.
 type Querier interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryRowContext(ctx context.Context, query sqltext.SQL, args ...any) *sql.Row
+	ExecContext(ctx context.Context, query sqltext.SQL, args ...any) (sql.Result, error)
 }
 
 var (
@@ -73,7 +74,7 @@ func LoadServerWithTrashed(ctx context.Context, db Querier, id int64) (*Server, 
 	return loadServer(ctx, db, `s.id = $1`, id)
 }
 
-func loadServer(ctx context.Context, db Querier, where string, id int64) (*Server, error) {
+func loadServer(ctx context.Context, db Querier, where sqltext.SQL, id int64) (*Server, error) {
 	s := &Server{}
 	var port string
 	var metadata []byte

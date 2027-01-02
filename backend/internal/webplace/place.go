@@ -9,6 +9,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/models"
 )
@@ -91,7 +92,7 @@ func FromRoute(c *webauth.Context, u *apiwrite.Unit) (*Place, error) {
 	return nil, noModel()
 }
 
-func (p *Place) parent(into *Parent, table, column string, owner int64, uuid string) (bool, error) {
+func (p *Place) parent(into *Parent, table, column sqltext.SQL, owner int64, uuid string) (bool, error) {
 	err := p.unit.Tx.QueryRowContext(p.unit.Ctx, "SELECT id,uuid,name FROM "+table+" WHERE "+column+"=$1 AND uuid=$2", owner, uuid).
 		Scan(&into.ID, &into.UUID, &into.Name)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -146,7 +147,7 @@ func Of(c *webauth.Context, u *apiwrite.Unit, kind string, record *apiwrite.Reco
 }
 
 // First is $query->orderBy($order)->first(). Unlike Unit.Load, it takes no lock, so a page can use it.
-func First(u *apiwrite.Unit, kind, order, where string, args ...any) (*apiwrite.Record, error) {
+func First(u *apiwrite.Unit, kind string, order, where sqltext.SQL, args ...any) (*apiwrite.Record, error) {
 	records, err := u.List(kind, order, where, args...)
 	if err != nil || len(records) == 0 {
 		return nil, err

@@ -5,6 +5,7 @@ import (
 
 	"app/handlers/web/resources"
 	"app/internal/apiwrite"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/internal/webplace"
 	"app/models"
@@ -49,7 +50,7 @@ func (r *Resource) Settings(u *apiwrite.Unit) (*models.ApplicationSetting, error
 
 // Server is destination.server, or nil.
 func (r *Resource) Server(u *apiwrite.Unit) (*models.Server, error) {
-	return models.First[models.Server](u.Ctx, "id", "id=(SELECT server_id FROM "+apiwrite.Destination(r.Text("destination_type")).Table+" WHERE id=$1)", r.Raw("destination_id"))
+	return models.First[models.Server](u.Ctx, "id", "id=(SELECT server_id FROM "+sqltext.Name(apiwrite.Destination(r.Text("destination_type")).Table)+" WHERE id=$1)", r.Raw("destination_id"))
 }
 
 // Timezone is getServerTimezone(). The empty name stands for UTC.

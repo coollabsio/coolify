@@ -4,6 +4,8 @@ package scopes
 import (
 	"context"
 	"database/sql"
+
+	"app/internal/sqltext"
 )
 
 type Location struct {
@@ -14,7 +16,7 @@ type Location struct {
 
 // Resolve mirrors AccessResolver::locateScope. A server grant requires
 // team-wide privileges and does not by itself grant project access.
-func Resolve(ctx context.Context, db *sql.DB, teamID int64, kind, uuid string) (Location, error) {
+func Resolve(ctx context.Context, db *sqltext.DB, teamID int64, kind, uuid string) (Location, error) {
 	var loc Location
 	var err error
 	switch kind {

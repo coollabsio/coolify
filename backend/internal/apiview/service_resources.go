@@ -3,14 +3,14 @@ package apiview
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"slices"
 
 	"app/internal/access"
+	"app/internal/sqltext"
 )
 
 // ServiceResources uses the nested resource projection across all visible environments.
-func ServiceResources(ctx context.Context, db *sql.DB, p access.Principal) ([]map[string]any, error) {
+func ServiceResources(ctx context.Context, db *sqltext.DB, p access.Principal) ([]map[string]any, error) {
 	rows, err := ListServices(ctx, db, p, "", ServiceFilters{})
 	if err != nil {
 		return nil, err

@@ -14,6 +14,7 @@ import (
 	"app/internal/logos"
 	"app/internal/phpvalue"
 	"app/internal/resourcestatus"
+	"app/internal/sqltext"
 	"app/internal/teamresources"
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
@@ -50,7 +51,7 @@ var serverTables = []string{"applications", "standalone_postgresqls", "standalon
 const onServer = `COALESCE(d.server_id,w.server_id)=$1`
 
 // listOnServer is one kind of Server::definedResources(). An application on more than one server is after the others.
-func listOnServer(c *webauth.Context, table string, server int64) ([]*teamresources.Row, error) {
+func listOnServer(c *webauth.Context, table sqltext.SQL, server int64) ([]*teamresources.Row, error) {
 	switch table {
 	case "services":
 		return teamresources.Rows(c, table, "r.server_id=$1", server)
@@ -70,7 +71,7 @@ func listOnServer(c *webauth.Context, table string, server int64) ([]*teamresour
 // place of a resource. The strings are nil when the environment or the project is gone.
 type resourcePlace struct{ project, projectName, environment, environmentName *string }
 
-func placesOf(c *webauth.Context, table string, ids []int64) (map[int64]resourcePlace, error) {
+func placesOf(c *webauth.Context, table sqltext.SQL, ids []int64) (map[int64]resourcePlace, error) {
 	out := map[int64]resourcePlace{}
 	return out, webshell.Rows(c, `SELECT r.id,p.uuid,p.name,e.uuid,e.name FROM `+table+` r LEFT JOIN environments e ON e.id=r.environment_id
  LEFT JOIN projects p ON p.id=e.project_id WHERE r.id=ANY($1)`, func(rows *sql.Rows) error {
@@ -89,14 +90,14 @@ func serverResourceRows(c *webauth.Context, s *servers.Server) ([]inertia.Props,
 	}
 	out := []inertia.Props{}
 	for _, table := range serverTables {
-		items, err := listOnServer(c, table, s.ID)
+		items, err := listOnServer(c, sqltext.Name(table), s.ID)
 		if err != nil {
 			return nil, err
 		}
 		if len(items) == 0 {
 			continue
 		}
-		places, err := placesOf(c, table, teamresources.IDs(items))
+		places, err := placesOf(c, sqltext.Name(table), teamresources.IDs(items))
 		if err != nil {
 			return nil, err
 		}

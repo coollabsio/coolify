@@ -7,6 +7,7 @@ import (
 	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/database"
+	"app/internal/sqltext"
 )
 
 func TestBackupStorageBelongsToTokenTeam(t *testing.T) {
@@ -15,7 +16,7 @@ func TestBackupStorageBelongsToTokenTeam(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	for _, query := range []string{
+	for _, query := range []sqltext.SQL{
 		"CREATE TABLE s3_storages (uuid text, team_id integer, deleted_at timestamp)",
 		"INSERT INTO s3_storages VALUES ('mine',1,NULL),('other',2,NULL)",
 	} {

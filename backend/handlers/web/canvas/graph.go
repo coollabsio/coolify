@@ -13,6 +13,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/places"
 	"app/internal/resourcestatus"
+	"app/internal/sqltext"
 	"app/internal/teamresources"
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
@@ -102,7 +103,7 @@ func (c *canvasAPI) graph(resources []*teamresources.Resource) (*graph, error) {
 	}
 	details := map[string]*cardDetails{}
 	for table, ids := range byTable {
-		if err := c.details(table, ids, details); err != nil {
+		if err := c.details(sqltext.Name(table), ids, details); err != nil {
 			return nil, err
 		}
 	}
@@ -201,8 +202,8 @@ type cardDetails struct {
 	servers  []int64 // the additional servers of an application
 }
 
-func (c *canvasAPI) details(table string, ids []int64, out map[string]*cardDetails) error {
-	key := func(id int64) string { return (&teamresources.Resource{Table: table, ID: id}).Key() }
+func (c *canvasAPI) details(table sqltext.SQL, ids []int64, out map[string]*cardDetails) error {
+	key := func(id int64) string { return (&teamresources.Resource{Table: string(table), ID: id}).Key() }
 	add := func(id int64) *cardDetails {
 		d := &cardDetails{urls: []string{}, children: []inertia.Props{}}
 		out[key(id)] = d
@@ -286,7 +287,7 @@ func (c *canvasAPI) details(table string, ids []int64, out map[string]*cardDetai
 		}
 		return nil
 	}
-	engine := cardEngines[table]
+	engine := cardEngines[string(table)]
 	return webshell.Rows(c.Context, `SELECT id,COALESCE(status,''),COALESCE(image,'') FROM `+table+` WHERE id=ANY($1)`, func(rows *sql.Rows) error {
 		var id int64
 		var status, image string
@@ -428,7 +429,7 @@ func emptyZoneCard() inertia.Props {
 	return inertia.P("id", emptyZone, "name", "Empty environments", "icon", "service")
 }
 
-func (c *canvasAPI) environments(projects []int64, order string) ([]places.Environment, error) {
+func (c *canvasAPI) environments(projects []int64, order sqltext.SQL) ([]places.Environment, error) {
 	out := []places.Environment{}
 	err := webshell.Rows(c.Context, `SELECT e.id,e.project_id,e.uuid,e.name,e.description,p.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE p.id=ANY($1) ORDER BY `+order, func(rows *sql.Rows) error {
 		var e places.Environment

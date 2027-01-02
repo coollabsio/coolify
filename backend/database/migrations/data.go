@@ -11,6 +11,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
+	"app/internal/sqltext"
 
 	"go.laravel.com/db"
 )
@@ -162,7 +163,7 @@ func (r *run) variable(text string) (string, bool) {
 
 // unit gives the models of the write routes. Only a migration in a transaction can use it.
 func (r *run) unit() (*apiwrite.Unit, error) {
-	unit, after := r.Write.Joined(r.ctx, db.From(r.ctx))
+	unit, after := r.Write.Joined(r.ctx, sqltext.On(db.From(r.ctx)))
 	return unit, db.AfterCommit(r.ctx, func(ctx context.Context) error {
 		if err := after(ctx); err != nil {
 			r.Log("A task after a migration failed: %v", err)

@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
-	"strings"
 
 	"app/internal/access"
 	"app/internal/api"
 	"app/internal/apipage"
 	"app/internal/cryptreader"
+	"app/internal/sqltext"
 )
 
 // SQL identifiers come only from the fixed lists below. In particular, a
@@ -21,26 +21,27 @@ const (
 	mailPrivate = "smtp_from_address smtp_from_name smtp_host smtp_username smtp_password resend_api_key resend_from_address resend_from_name"
 )
 
-var eventColumns = strings.Fields(`
+var eventColumns = sqltext.Fields(`
 	deployment_success deployment_failure status_change restart_limit_reached
 	backup_success backup_failure scheduled_task_success scheduled_task_failure
 	docker_cleanup_success docker_cleanup_failure server_disk_usage server_reachable
 	server_unreachable server_patch server_auto_update traefik_outdated image_vulnerabilities`)
 
 type settings struct {
-	table             string
-	public, encrypted []string
+	table     sqltext.SQL
+	public    []sqltext.SQL
+	encrypted []sqltext.SQL
 }
 
-func channel(name, public, encrypted string) settings {
-	s := settings{table: name + "_notification_settings", public: []string{"id", "team_id"}, encrypted: strings.Fields(encrypted)}
+func channel(name, public, encrypted sqltext.SQL) settings {
+	s := settings{table: name + "_notification_settings", public: []sqltext.SQL{"id", "team_id"}, encrypted: sqltext.Fields(encrypted)}
 	if name != "ntfy" {
 		s.public = append(s.public, "failure_count")
 	}
 	if name != "email" {
 		s.public = append(s.public, name+"_enabled")
 	}
-	s.public = append(s.public, strings.Fields(public)...)
+	s.public = append(s.public, sqltext.Fields(public)...)
 	for _, event := range eventColumns {
 		s.public = append(s.public, event+"_"+name+"_notifications")
 		if name == "telegram" {
@@ -61,7 +62,7 @@ var channels = map[string]settings{
 	"webhook":  channel("webhook", "", "webhook_url webhook_authorization_header"),
 }
 
-var instanceEmail = settings{table: "instance_settings", public: strings.Fields(mailPublic), encrypted: strings.Fields(mailPrivate + " notification_from_address notification_from_name")}
+var instanceEmail = settings{table: "instance_settings", public: sqltext.Fields(mailPublic), encrypted: sqltext.Fields(mailPrivate + " notification_from_address notification_from_name")}
 
 // ShowChannel is GET /api/v1/notifications/<channel>.
 func ShowChannel(channel string) api.Handler {
@@ -99,7 +100,7 @@ func replySettings(c *api.Context, data map[string]json.RawMessage, err error) {
 
 // create stores the defaults of a team without a settings row. Like PHP, the first response then holds
 // only the new row's id and team. A concurrent request can win, and then its row has every field.
-func (s settings) create(ctx context.Context, db *sql.DB, p access.Principal) (map[string]json.RawMessage, error) {
+func (s settings) create(ctx context.Context, db *sqltext.DB, p access.Principal) (map[string]json.RawMessage, error) {
 	var id int64
 	err := db.QueryRowContext(ctx, "INSERT INTO "+s.table+" (team_id) VALUES ($1) ON CONFLICT (team_id) DO NOTHING RETURNING id", p.TeamID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -114,16 +115,16 @@ func (s settings) create(ctx context.Context, db *sql.DB, p access.Principal) (m
 
 // querier is a database or a transaction.
 type querier interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryRowContext(ctx context.Context, query sqltext.SQL, args ...any) *sql.Row
 }
 
 // read gives the settings as the GET route does. The caller checks the access.
 func (s settings) read(ctx context.Context, db querier, team int64, sensitive bool) (map[string]json.RawMessage, error) {
-	fields := strings.Join(s.public, ",")
+	fields := sqltext.Join(s.public, ",")
 	if sensitive {
-		fields += "," + strings.Join(s.encrypted, ",")
+		fields += "," + sqltext.Join(s.encrypted, ",")
 	}
-	key := "team_id"
+	key := sqltext.SQL("team_id")
 	if s.table == "instance_settings" {
 		key = "id"
 	}
@@ -149,7 +150,8 @@ func (s settings) decrypt(data map[string]json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	for _, field := range s.encrypted {
+	for _, column := range s.encrypted {
+		field := string(column)
 		value := data[field]
 		if string(value) == "null" {
 			continue

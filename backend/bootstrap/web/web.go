@@ -3,7 +3,6 @@ package web
 
 import (
 	"context"
-	"database/sql"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -19,6 +18,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/ingress"
 	"app/internal/runtimestore"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/internal/webshell"
 	routes "app/routes/web"
@@ -90,12 +90,12 @@ func Pages(run func(http.Handler) error) error {
 
 // openPool opens a part of the connections to the database. Transactions and single queries have their own part, because a request
 // with an open transaction also sends single queries. With one part, a few such requests would wait for each other forever.
-func openPool(dsn string, connections int) (*sql.DB, error) {
+func openPool(dsn string, connections int) (*sqltext.DB, error) {
 	// A page answers in 60 seconds at most. Without a limit, a few queries that wait for a lock would keep all connections.
 	return database.Open(dsn, database.Options{Connections: connections, Settings: map[string]string{"statement_timeout": "30000"}})
 }
 
-func New(config webauth.Config, db *sql.DB, client *redis.Client, dirs webshell.Files) (*webauth.App, error) {
+func New(config webauth.Config, db *sqltext.DB, client *redis.Client, dirs webshell.Files) (*webauth.App, error) {
 	table, err := webauth.ParseTable(generated, own)
 	if err != nil {
 		return nil, err

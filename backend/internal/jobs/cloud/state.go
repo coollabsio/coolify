@@ -3,7 +3,6 @@ package cloud
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 
 	"app/internal/apiwrite"
@@ -12,6 +11,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -23,7 +23,7 @@ type machine struct {
 	token    string
 }
 
-var columns = map[string][2]string{
+var columns = map[string][2]sqltext.SQL{
 	"hetzner":      {"hetzner_server_id", "hetzner_server_status"},
 	"digitalocean": {"digitalocean_droplet_id", "digitalocean_droplet_status"},
 	"vultr":        {"vultr_instance_id", "vultr_instance_status"},
@@ -44,10 +44,10 @@ func load(ctx context.Context, d *live.Deps, server int64) (*machine, error) {
 			return err
 		}
 		names, known := columns[token.Provider]
-		if !known || !apiwrite.Bool(record.Get(names[0])) {
+		if !known || !apiwrite.Bool(record.Get(string(names[0]))) {
 			return nil
 		}
-		m = &machine{provider: token.Provider, id: record.Get(names[0]), status: record.Get(names[1])}
+		m = &machine{provider: token.Provider, id: record.Get(string(names[0])), status: record.Get(string(names[1]))}
 		if m.token, err = token.Token.Open(u.Crypt); err != nil {
 			return errors.New("cannot decrypt the cloud provider token")
 		}
@@ -113,7 +113,7 @@ func refresh(ctx context.Context, d *live.Deps, s *serverstate.Server) (any, err
 	return status, d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		// Query updates, so an old copy of the address is not saved. DigitalOcean and Hostinger always write updated_at.
 		if status != m.status || m.provider == "digitalocean" || m.provider == "hostinger" {
-			if _, err := u.Tx.ExecContext(ctx, fmt.Sprintf(`UPDATE servers SET %s = $1, updated_at = $2 WHERE id = $3 AND deleted_at IS NULL`, columns[m.provider][1]),
+			if _, err := u.Tx.ExecContext(ctx, "UPDATE servers SET "+columns[m.provider][1]+" = $1, updated_at = $2 WHERE id = $3 AND deleted_at IS NULL",
 				status, u.Now(), s.ID); err != nil {
 				return err
 			}

@@ -4,13 +4,13 @@ package resources
 
 import (
 	"context"
-	"database/sql"
 	"net/http"
 
 	"app/internal/access"
 	"app/internal/api"
 	"app/internal/apipage"
 	"app/internal/apiview"
+	"app/internal/sqltext"
 )
 
 // Index lists the applications, services and databases of the team.
@@ -23,7 +23,7 @@ func Index(c *api.Context) {
 	apipage.Write(c.W, http.StatusOK, data)
 }
 
-func resources(ctx context.Context, db *sql.DB, p access.Principal) ([]map[string]any, error) {
+func resources(ctx context.Context, db *sqltext.DB, p access.Principal) ([]map[string]any, error) {
 	apps, err := apiview.ApplicationResources(ctx, db, p)
 	if err != nil {
 		return nil, err

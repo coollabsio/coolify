@@ -11,12 +11,14 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"app/internal/sqltext"
 )
 
 // Effects enables Sanctum usage tracking and the database audit channel.
 // Prefix combines the Redis connection and Laravel cache prefixes.
 type Effects struct {
-	Writer   *sql.DB
+	Writer   *sqltext.DB
 	Redis    *redis.Client
 	Prefix   string
 	LogAudit func(*http.Request, int64)
@@ -25,12 +27,12 @@ type Effects struct {
 }
 
 // AuditPolicyDenied mirrors the API authorization exception handler.
-func (e *Effects) AuditPolicyDenied(r *http.Request, db *sql.DB, cloud bool, p *Principal) {
+func (e *Effects) AuditPolicyDenied(r *http.Request, db *sqltext.DB, cloud bool, p *Principal) {
 	e.AuditPolicyDeniedReason(r, db, cloud, p, "This action is unauthorized.")
 }
 
 // AuditPolicyDeniedReason records the message that the policy gave.
-func (e *Effects) AuditPolicyDeniedReason(r *http.Request, db *sql.DB, cloud bool, p *Principal, reason string) {
+func (e *Effects) AuditPolicyDeniedReason(r *http.Request, db *sqltext.DB, cloud bool, p *Principal, reason string) {
 	if p != nil && p.TokenName != "" {
 		return // PHP records it only below /api.
 	}
@@ -39,7 +41,7 @@ func (e *Effects) AuditPolicyDeniedReason(r *http.Request, db *sql.DB, cloud boo
 	})
 }
 
-func (e *Effects) audit(r *http.Request, db *sql.DB, cloud bool, p *Principal, action, description string, metadata map[string]any) {
+func (e *Effects) audit(r *http.Request, db *sqltext.DB, cloud bool, p *Principal, action, description string, metadata map[string]any) {
 	if e == nil || e.Writer == nil {
 		return
 	}

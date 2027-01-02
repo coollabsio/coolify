@@ -119,7 +119,7 @@ func plain(value any) any {
 	return value
 }
 
-func (s Stored) Type() string  { return s.r.kind.name }
+func (s Stored) Type() string  { return string(s.r.kind.name) }
 func (s Stored) Class() string { return `App\Models\` + s.r.kind.Model }
 func (s Stored) ID() int64     { return s.r.id }
 func (s Stored) UUID() string  { return s.r.uuid }
@@ -156,7 +156,7 @@ func fieldsOf(list []field) []Field {
 
 func kindOf(name string) kind {
 	for _, k := range kinds {
-		if k.name == name {
+		if string(k.name) == name {
 			return k
 		}
 	}

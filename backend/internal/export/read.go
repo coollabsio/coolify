@@ -6,10 +6,11 @@ import (
 	"slices"
 
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 func (x Exporter) read(r resource) (*phpvalue.Map, error) {
-	result := phpvalue.New("type", r.kind.name, "name", text(r.row, "name"))
+	result := phpvalue.New("type", string(r.kind.name), "name", text(r.row, "name"))
 	rows := map[string]*phpvalue.Map{r.kind.Table: r.row}
 	if r.kind.name == "application" {
 		settings, err := x.rows(`SELECT row_to_json(s) FROM application_settings s WHERE application_id=$1 ORDER BY id LIMIT 1`, r.id)
@@ -40,7 +41,7 @@ func (x Exporter) read(r resource) (*phpvalue.Map, error) {
 	if err := x.children(r, result); err != nil {
 		return nil, err
 	}
-	order(result, r.kind.name)
+	order(result, string(r.kind.name))
 	return result, nil
 }
 
@@ -122,7 +123,7 @@ func (x Exporter) source(row *phpvalue.Map) (path, name string, err error) {
 	} else {
 		return "", "", nil
 	}
-	err = x.Tx.QueryRowContext(x.Ctx, `SELECT name FROM `+table+` WHERE id=$1`, toInt(id)).Scan(&name)
+	err = x.Tx.QueryRowContext(x.Ctx, `SELECT name FROM `+sqltext.Name(table)+` WHERE id=$1`, toInt(id)).Scan(&name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", nil
 	}
@@ -145,7 +146,7 @@ func (x Exporter) service(r resource, result *phpvalue.Map) error {
 	managed, _ := meta.Get("managed_domains").([]any)
 	services := phpvalue.New()
 	for _, part := range []struct {
-		table  string
+		table  sqltext.SQL
 		fields []field
 	}{{"service_applications", r.kind.Applications}, {"service_databases", r.kind.Databases}} {
 		rows, err := x.rows(`SELECT row_to_json(c) FROM `+part.table+` c WHERE service_id=$1 AND deleted_at IS NULL ORDER BY id`, r.id)
@@ -154,7 +155,7 @@ func (x Exporter) service(r resource, result *phpvalue.Map) error {
 		}
 		for _, row := range rows {
 			entry := phpvalue.New()
-			readFields(entry, part.fields, map[string]*phpvalue.Map{part.table: row})
+			readFields(entry, part.fields, map[string]*phpvalue.Map{string(part.table): row})
 			if domains := domainList(text(row, "fqdn")); len(domains) > 0 && slices.Contains(managed, row.Get("name")) {
 				entry.Set("domains", domains)
 			}

@@ -18,6 +18,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/places"
 	"app/internal/resourcestatus"
+	"app/internal/sqltext"
 	"app/internal/teamresources"
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
@@ -186,7 +187,7 @@ func RefreshResources(c *webauth.Context) (*webauth.Response, error) {
 	return c.JSON(http.StatusOK, inertia.P("resources", rows))
 }
 
-func listResources(c *webauth.Context, table string, p *places.Place) ([]*teamresources.Row, error) {
+func listResources(c *webauth.Context, table sqltext.SQL, p *places.Place) ([]*teamresources.Row, error) {
 	granted, inEnvironments, resources := p.Access.Scope()
 	out, err := teamresources.Rows(c, table, `r.environment_id=$1 AND ($2 OR $3::text=ANY($4) OR $5::text=ANY($6) OR r.uuid=ANY($7))`,
 		p.Environment.ID, p.Access.WholeTeam(), p.Project.UUID, granted, p.Environment.UUID, inEnvironments, resources)
@@ -195,7 +196,7 @@ func listResources(c *webauth.Context, table string, p *places.Place) ([]*teamre
 }
 
 // listOrder is ListEnvironmentResources::handle().
-var listOrder = []string{"applications", "standalone_postgresqls", "standalone_redis", "standalone_mongodbs", "standalone_mysqls", "standalone_mariadbs",
+var listOrder = []sqltext.SQL{"applications", "standalone_postgresqls", "standalone_redis", "standalone_mongodbs", "standalone_mysqls", "standalone_mariadbs",
 	"standalone_keydbs", "standalone_dragonflies", "standalone_clickhouses", "standalone_influxdbs", "standalone_sqlites", "services"}
 
 func resourceRows(c *webauth.Context, p *places.Place, config any) ([]inertia.Props, error) {
@@ -216,7 +217,7 @@ func resourceRows(c *webauth.Context, p *places.Place, config any) ([]inertia.Pr
 		if len(items) == 0 {
 			continue
 		}
-		tags, err := teamresources.Tags(c, `App\Models\`+teamresources.Models[table], teamresources.IDs(items))
+		tags, err := teamresources.Tags(c, `App\Models\`+teamresources.Models[string(table)], teamresources.IDs(items))
 		if err != nil {
 			return nil, err
 		}
@@ -252,7 +253,7 @@ func resourceRows(c *webauth.Context, p *places.Place, config any) ([]inertia.Pr
 				logo = logos.Service(c, catalog, r.ServiceType, r.Name)
 			default:
 				r.Status = resourcestatus.DestinationStatus(r.Status, nil)
-				logo = logos.File(c, logos.Databases[table].Name, logos.Databases[table].Dark, nil)
+				logo = logos.File(c, logos.Databases[string(table)].Name, logos.Databases[string(table)].Dark, nil)
 			}
 			stopped := strings.HasPrefix(r.Status, "exited") && r.LimitReached
 			restarts := r.Restarts

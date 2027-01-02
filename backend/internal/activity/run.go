@@ -15,6 +15,7 @@ import (
 	"app/internal/phptime"
 	"app/internal/redaction"
 	"app/internal/remote"
+	"app/internal/sqltext"
 )
 
 // Task holds the arguments of CoolifyTask.
@@ -249,13 +250,16 @@ func (r *row) secrets(ctx context.Context, s *apiwrite.Service) (redaction.Secre
 	of := func(model string, id int64) (redaction.Secrets, error) {
 		return redaction.LogSecrets(ctx, s, model, id, redaction.LogOptions{})
 	}
-	find := func(query string, arg any) (id int64, err error) {
+	find := func(query sqltext.SQL, arg any) (id int64, err error) {
 		if err = db.QueryRowContext(ctx, query, arg).Scan(&id); errors.Is(err, sql.ErrNoRows) {
 			return 0, nil
 		}
 		return id, err
 	}
-	subject := map[string]struct{ model, query string }{
+	subject := map[string]struct {
+		model string
+		query sqltext.SQL
+	}{
 		`App\Models\Application`:        {"Application", "SELECT id FROM applications WHERE id=$1 AND deleted_at IS NULL"},
 		`App\Models\Service`:            {"Service", "SELECT id FROM services WHERE id=$1 AND deleted_at IS NULL"},
 		`App\Models\ServiceApplication`: {"Service", "SELECT service_id FROM service_applications WHERE id=$1 AND deleted_at IS NULL"},
@@ -274,7 +278,10 @@ func (r *row) secrets(ctx context.Context, s *apiwrite.Service) (redaction.Secre
 	if uuid == "" {
 		return none, nil
 	}
-	for _, kind := range []struct{ model, table string }{{"Service", "services"}, {"Application", "applications"}} {
+	for _, kind := range []struct {
+		model string
+		table sqltext.SQL
+	}{{"Service", "services"}, {"Application", "applications"}} {
 		id, err := find("SELECT id FROM "+kind.table+" WHERE uuid=$1 AND deleted_at IS NULL", uuid)
 		if err != nil {
 			return none, err

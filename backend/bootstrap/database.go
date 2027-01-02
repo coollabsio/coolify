@@ -1,13 +1,13 @@
 package bootstrap
 
 import (
-	"database/sql"
 	"errors"
 
 	"app/internal/database"
+	"app/internal/sqltext"
 )
 
-func openDB(url string, readOnly bool) (*sql.DB, error) {
+func openDB(url string, readOnly bool) (*sqltext.DB, error) {
 	if url == "" {
 		return nil, errors.New("DATABASE_URL is required")
 	}

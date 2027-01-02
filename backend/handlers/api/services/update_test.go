@@ -13,6 +13,7 @@ import (
 	"app/internal/composestore"
 	"app/internal/database"
 	"app/internal/schema"
+	"app/internal/sqltext"
 	"github.com/redis/go-redis/v9"
 	"go.laravel.com/crypt"
 )
@@ -31,7 +32,7 @@ func serviceAPI(t *testing.T, version string) *apiwrite.Service {
 	if err := schema.CreateSQLite(t.Context(), address, db, migrations.Services{Log: t.Logf}); err != nil {
 		t.Fatal(err)
 	}
-	for _, query := range []string{
+	for _, query := range []sqltext.SQL{
 		"INSERT INTO users (id,email) VALUES (1,'owner@example.com')",
 		"INSERT INTO instance_settings (id,fqdn) VALUES (0,'https://taken.invalid')",
 		"INSERT INTO teams (id,name) VALUES (1,'team')",

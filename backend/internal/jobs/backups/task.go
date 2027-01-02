@@ -20,6 +20,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/schedule"
+	"app/internal/sqltext"
 	"app/internal/stopping"
 	"app/internal/throttle"
 	"app/models"
@@ -341,7 +342,7 @@ func splitCommand(command string) ([]string, error) {
 func (r *taskRun) containers(ctx context.Context, resource *stopping.Resource) ([]string, error) {
 	if r.model == "Service" {
 		var names []string
-		for _, table := range []string{"service_applications", "service_databases"} {
+		for _, table := range []sqltext.SQL{"service_applications", "service_databases"} {
 			rows, err := r.DB.QueryContext(ctx, `SELECT name || '-' || $2 FROM `+table+` WHERE service_id = $1 AND deleted_at IS NULL AND status LIKE '%running%' ORDER BY id`, r.resource, resource.UUID)
 			if err != nil {
 				return nil, err

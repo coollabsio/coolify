@@ -2,7 +2,6 @@ package api
 
 import (
 	"crypto/sha256"
-	"database/sql"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -14,6 +13,7 @@ import (
 	"app/internal/auditlog"
 	"app/internal/handoff"
 	"app/internal/mcp"
+	"app/internal/sqltext"
 
 	"go.laravel.com/crypt"
 )
@@ -28,7 +28,7 @@ type App struct {
 	Audit                                   *crypt.Encrypter // seals the audit rows of the project writes
 	AuditFile                               *auditlog.File
 	Root                                    string
-	DB                                      *sql.DB
+	DB                                      *sqltext.DB
 	Version                                 string
 	Migrations                              []string
 	Enabled, Cloud, ProjectWrites, Extended bool

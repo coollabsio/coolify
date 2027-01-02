@@ -6,6 +6,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -80,7 +81,7 @@ func RemoveAccess(u *apiwrite.Unit, user int64, reason, now string) (*RemovedAcc
 }
 
 // revoke is RevokeUserTeamTokens.
-func (h *RemovedAccess) revoke(u *apiwrite.Unit, reason, where string, args ...any) error {
+func (h *RemovedAccess) revoke(u *apiwrite.Unit, reason string, where sqltext.SQL, args ...any) error {
 	rows, err := u.Tx.QueryContext(u.Ctx, `DELETE FROM personal_access_tokens WHERE tokenable_type='App\Models\User' AND `+where+` RETURNING name,team_id,tokenable_id`, args...)
 	if err != nil {
 		return err

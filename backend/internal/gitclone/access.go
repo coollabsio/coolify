@@ -16,6 +16,7 @@ import (
 	"app/internal/gitsource"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -41,9 +42,9 @@ type Source struct {
 	id             int64
 }
 
-func loadSource(ctx context.Context, db *sql.DB, app *apiwrite.Record) (*Source, error) {
+func loadSource(ctx context.Context, db *sqltext.DB, app *apiwrite.Record) (*Source, error) {
 	s := &Source{Class: app.Text("source_type"), id: apiwrite.Int(app.Raw("source_id"))}
-	table := map[string]string{GithubApp: "github_apps", GitlabApp: "gitlab_apps", GiteaApp: "gitea_apps"}[s.Class]
+	table := map[string]sqltext.SQL{GithubApp: "github_apps", GitlabApp: "gitlab_apps", GiteaApp: "gitea_apps"}[s.Class]
 	if table == "" || app.Raw("source_id") == nil {
 		return nil, nil
 	}
@@ -94,7 +95,7 @@ func address(text string, deployKey bool, src *Source) (location, port string) {
 // Credentials reads the keys and tokens of one application. It keeps them for the next command, so a deployment asks
 // GitHub for one token only.
 type Credentials struct {
-	DB     *sql.DB
+	DB     *sqltext.DB
 	Write  *apiwrite.Service
 	Client *gitsource.Client
 
@@ -179,7 +180,7 @@ func (c *Credentials) ApplicationKey(ctx context.Context, app *apiwrite.Record) 
 	return c.key, err
 }
 
-func (c *Credentials) privateKey(ctx context.Context, where string, args ...any) (key *string, err error) {
+func (c *Credentials) privateKey(ctx context.Context, where sqltext.SQL, args ...any) (key *string, err error) {
 	err = c.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		rows, err := models.List[models.PrivateKey](u.Ctx, "id", where, args...)
 		if len(rows) > 0 {

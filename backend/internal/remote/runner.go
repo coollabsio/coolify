@@ -4,7 +4,6 @@ package remote
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,6 +15,7 @@ import (
 	"go.laravel.com/crypt"
 
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 const batchShell = `sh -c "if command -v bash >/dev/null 2>&1; then exec bash -se; else exec sh -se; fi"`
@@ -23,7 +23,7 @@ const batchShell = `sh -c "if command -v bash >/dev/null 2>&1; then exec bash -s
 // Options are the dependencies of a Runner. DB must be writable, because the first connection
 // pins the SSH host key of the server.
 type Options struct {
-	DB  *sql.DB
+	DB  *sqltext.DB
 	Key *crypt.Encrypter
 	// Cache must be the RedisCache that PHP uses, or multiplexing must be off: the lock in it is
 	// what keeps two processes from opening a master on the same socket. Nil turns multiplexing off.

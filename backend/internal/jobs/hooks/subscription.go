@@ -12,6 +12,7 @@ import (
 	"app/internal/live"
 	"app/internal/notify"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/stripe"
 	"app/internal/throttle"
 	"app/models"
@@ -48,7 +49,7 @@ func (b billing) verify(ctx context.Context, subscription *models.Subscription, 
 }
 
 // find is the first subscription that matches, or nil.
-func (b billing) find(ctx context.Context, where string, args ...any) (*models.Subscription, error) {
+func (b billing) find(ctx context.Context, where sqltext.SQL, args ...any) (*models.Subscription, error) {
 	return models.First[models.Subscription](b.Write.Context(ctx), "id", where, args...)
 }
 

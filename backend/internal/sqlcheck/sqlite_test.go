@@ -45,7 +45,7 @@ func TestFixedSQLRunsOnSQLite(t *testing.T) {
 			n, _ := strconv.Atoi(match[1])
 			count = max(count, n)
 		}
-		rows, err := db.QueryContext(t.Context(), "EXPLAIN "+s.text, make([]any, count)...)
+		rows, err := db.Raw().QueryContext(t.Context(), "EXPLAIN "+s.text, make([]any, count)...)
 		if err == nil {
 			for rows.Next() {
 			}

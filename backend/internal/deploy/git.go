@@ -12,6 +12,7 @@ import (
 	"app/internal/gitsource"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -190,7 +191,7 @@ func (d *deployment) reuseCommitMessage() {
 }
 
 // pastDeployment reads a column of the newest deployment of the application that matches, or "".
-func (d *deployment) pastDeployment(column, where string, args ...any) string {
+func (d *deployment) pastDeployment(column, where sqltext.SQL, args ...any) string {
 	var values []string
 	d.tx(func(u *apiwrite.Unit) (err error) {
 		values, err = models.Pluck[models.ApplicationDeploymentQueue, string](u.Ctx, column, "id DESC LIMIT 1", "application_id=$1 AND "+where, append([]any{strconv.FormatInt(d.application.ID(), 10)}, args...)...)

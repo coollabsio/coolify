@@ -16,6 +16,7 @@ import (
 	"app/internal/cryptreader"
 	"app/internal/envvars"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -578,7 +579,7 @@ func StoredSnapshot(u *apiwrite.Unit, deployment *models.ApplicationDeploymentQu
 	return nil
 }
 
-func lastFinished(u *apiwrite.Unit, app, pullRequest int64, where string, args ...any) (*models.ApplicationDeploymentQueue, error) {
+func lastFinished(u *apiwrite.Unit, app, pullRequest int64, where sqltext.SQL, args ...any) (*models.ApplicationDeploymentQueue, error) {
 	condition := "application_id=$1 AND status='finished' AND pull_request_id=$2" + where
 	rows, err := models.Select[models.ApplicationDeploymentQueue](u.Ctx,
 		"SELECT id,created_at,configuration_snapshot FROM application_deployment_queues WHERE ("+condition+") ORDER BY created_at DESC,id DESC LIMIT 1",

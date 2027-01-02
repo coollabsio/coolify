@@ -5,11 +5,12 @@ import (
 	"log"
 
 	"app/internal/handoff"
+	"app/internal/sqltext"
 	"app/internal/websession"
 )
 
 // EndSessions signs users out everywhere. The query selects their ids. Sessions in Redis end after the commit.
-func (u *Unit) EndSessions(query string, args ...any) error {
+func (u *Unit) EndSessions(query sqltext.SQL, args ...any) error {
 	users, err := Column[int64](u.Ctx, u.Tx, query, args...)
 	if err != nil || len(users) == 0 {
 		return err

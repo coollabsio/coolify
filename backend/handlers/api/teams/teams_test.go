@@ -10,6 +10,7 @@ import (
 	"app/handlers/api/teams"
 	"app/internal/access"
 	"app/internal/api"
+	"app/internal/sqltext"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -18,10 +19,11 @@ func TestMembershipRemovedAfterAuthentication(t *testing.T) {
 	if dsn == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}
-	db, err := sql.Open("pgx", dsn)
+	pool, err := sql.Open("pgx", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
+	db := sqltext.New(pool)
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(`CREATE TEMP TABLE teams(id bigint, name text, description text, personal_team bool,show_boarding bool,

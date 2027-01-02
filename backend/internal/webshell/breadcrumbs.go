@@ -6,6 +6,7 @@ import (
 	"app/internal/cryptreader"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 )
 
@@ -24,7 +25,7 @@ type pick struct {
 	route                             func(choice) string
 }
 
-func choices(c *webauth.Context, query string) ([]choice, error) {
+func choices(c *webauth.Context, query sqltext.SQL) ([]choice, error) {
 	rows, err := c.App.DB.QueryContext(c, query, c.Team.ID)
 	if err != nil {
 		return nil, err
@@ -85,7 +86,7 @@ func switchers(c *webauth.Context) ([]any, error) {
 	if access, err := c.AccessTo(c.Team.ID); err != nil || !access.Allows("read", "", "", "") {
 		return out, err
 	}
-	add := func(uuid, query string, sorted bool, p pick) error {
+	add := func(uuid string, query sqltext.SQL, sorted bool, p pick) error {
 		list, err := choices(c, query)
 		if err != nil {
 			return err

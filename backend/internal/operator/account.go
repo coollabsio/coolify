@@ -8,6 +8,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/identity"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -155,7 +156,7 @@ func allowSSOLink(c *Console) error {
 
 // resetTwoFactor replaces the tinker lines of the documentation. The password and the sessions stay.
 func resetTwoFactor(c *Console) error {
-	condition, args := "id=0", []any{}
+	condition, args := sqltext.SQL("id=0"), []any{}
 	if email := strings.ToLower(strings.TrimSpace(c.Text("email"))); email != "" {
 		condition, args = "email=$1", []any{email}
 	}

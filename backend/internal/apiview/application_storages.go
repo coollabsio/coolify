@@ -2,8 +2,8 @@ package apiview
 
 import (
 	"app/internal/cryptreader"
+	"app/internal/sqltext"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"strings"
 	"time"
@@ -12,9 +12,12 @@ import (
 )
 
 // The caller must authorize the parent resource before requesting its volumes.
-func ApplicationStorages(ctx context.Context, db *sql.DB, morph string, id int64, sensitive bool) (map[string]any, error) {
+func ApplicationStorages(ctx context.Context, db *sqltext.DB, morph string, id int64, sensitive bool) (map[string]any, error) {
 	out := map[string]any{}
-	for _, q := range []struct{ name, query string }{
+	for _, q := range []struct {
+		name  string
+		query sqltext.SQL
+	}{
 		{"persistent_storages", `SELECT row_to_json(v) FROM (SELECT id, name, mount_path, host_path, container_id, resource_type, resource_id, created_at, updated_at, is_preview_suffix_enabled, uuid, standalone_sqlite_id, ignores_compose_driver_options, is_external FROM local_persistent_volumes WHERE resource_type=$1 AND resource_id=$2 ORDER BY id) v`},
 		{"file_storages", `SELECT row_to_json(v) FROM (SELECT id, uuid, fs_path, mount_path, content, resource_type, resource_id, created_at, updated_at, is_directory, is_host_file, chown, chmod, is_based_on_git, is_preview_suffix_enabled, fs_path_hash, pending_initialization, variable_fs_path, compose_status FROM local_file_volumes WHERE resource_type=$1 AND resource_id=$2 ORDER BY id) v`},
 	} {

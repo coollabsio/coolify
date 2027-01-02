@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"app/internal/scopes"
+	"app/internal/sqltext"
 )
 
 type grant struct {
@@ -32,7 +33,7 @@ func knownLevel(level string) bool {
 	return ok
 }
 
-func (p *Principal) visibility(ctx context.Context, db *sql.DB, role string, abilities []string, tokenScopes, memberAccess []byte) ([][]scopes.Location, bool, error) {
+func (p *Principal) visibility(ctx context.Context, db *sqltext.DB, role string, abilities []string, tokenScopes, memberAccess []byte) ([][]scopes.Location, bool, error) {
 	admin := role == "owner" || role == "admin"
 	if !admin {
 		for _, ability := range abilities {
@@ -114,7 +115,7 @@ func (p *Principal) visibility(ctx context.Context, db *sql.DB, role string, abi
 }
 
 // memberLayers reads the grants of a member. An owner or an admin has no limit, so no layer.
-func (p *Principal) memberLayers(ctx context.Context, db *sql.DB, role string, stored []byte) (layers [][]scopes.Location, valid bool, err error) {
+func (p *Principal) memberLayers(ctx context.Context, db *sqltext.DB, role string, stored []byte) (layers [][]scopes.Location, valid bool, err error) {
 	if role == "owner" || role == "admin" {
 		return nil, true, nil
 	}

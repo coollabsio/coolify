@@ -9,6 +9,7 @@ import (
 
 	"app/internal/access"
 	"app/internal/handoff"
+	"app/internal/sqltext"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -24,14 +25,15 @@ func TestServersFollowTheInstanceURL(t *testing.T) {
 	if dsn == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}
-	db, err := sql.Open("pgx", dsn)
+	pool, err := sql.Open("pgx", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
+	db := sqltext.New(pool)
 	defer db.Close()
 	db.SetMaxOpenConns(1) // The temporary tables belong to one connection.
 	const old, custom = "http://203.0.113.10:8000", "https://custom.example.com"
-	for _, query := range []string{
+	for _, query := range []sqltext.SQL{
 		"CREATE TEMP TABLE instance_settings(id bigint,fqdn text,public_ipv4 text,public_ipv6 text,updated_at timestamp)",
 		"CREATE TEMP TABLE servers(id bigint,uuid text,team_id bigint,name text,deleted_at timestamp)",
 		"CREATE TEMP TABLE server_settings(id bigint,server_id bigint,sentinel_custom_url text,is_sentinel_enabled boolean,server_role text,updated_at timestamp)",

@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"app/internal/handoff"
+	"app/internal/sqltext"
 )
 
 func parseModels(raw []byte) (map[string]*Model, error) {
@@ -171,7 +171,7 @@ func (u *Unit) Create(kind string, attributes *Map) (*Record, error) {
 // Load reads one record and locks it until the commit. The result is nil when no
 // row matches. It skips soft-deleted rows. The condition starts at $1:
 // u.Load("private_key", "team_id=$1 AND uuid=$2", team, uuid).
-func (u *Unit) Load(kind, where string, args ...any) (*Record, error) {
+func (u *Unit) Load(kind string, where sqltext.SQL, args ...any) (*Record, error) {
 	list, err := u.query(ModelOf(kind), where, " LIMIT 1 FOR UPDATE", args)
 	if err != nil || len(list) == 0 {
 		return nil, err
@@ -180,16 +180,16 @@ func (u *Unit) Load(kind, where string, args ...any) (*Record, error) {
 }
 
 // List reads all matching records. order is a column list, for example "id".
-func (u *Unit) List(kind, order, where string, args ...any) ([]*Record, error) {
+func (u *Unit) List(kind string, order, where sqltext.SQL, args ...any) ([]*Record, error) {
 	return u.query(ModelOf(kind), where, " ORDER BY "+order, args)
 }
 
-func (u *Unit) query(m *Model, where, suffix string, args []any) ([]*Record, error) {
+func (u *Unit) query(m *Model, where, suffix sqltext.SQL, args []any) ([]*Record, error) {
 	where = "(" + where + ")"
 	if m.SoftDeletes {
 		where += " AND deleted_at IS NULL"
 	}
-	rows, err := u.Tx.QueryContext(u.Ctx, "SELECT * FROM "+quote(m.Table)+" WHERE "+where+suffix, args...)
+	rows, err := u.Tx.QueryContext(u.Ctx, "SELECT * FROM "+sqltext.Ident(m.Table)+" WHERE "+where+suffix, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +235,7 @@ func scanRows(rows *sql.Rows) (out []*Map, err error) {
 }
 
 // returned runs a write with RETURNING * and gives the stored row to the model of the record.
-func (u *Unit) returned(rec *Record, query string, args []any) (*Map, error) {
+func (u *Unit) returned(rec *Record, query sqltext.SQL, args []any) (*Map, error) {
 	rows, err := u.Tx.QueryContext(u.Ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -265,8 +265,6 @@ func pdo(value any) any {
 	}
 	return value
 }
-
-func quote(name string) string { return `"` + strings.ReplaceAll(name, `"`, `""`) + `"` }
 
 // bind sends each value as text, as PDO does. PostgreSQL then converts it to
 // the column type. A boolean is 1 or 0, which SQLite converts too.
@@ -394,14 +392,14 @@ func (u *Unit) insertRow(rec *Record) error {
 }
 
 func (u *Unit) insertValues(rec *Record) (id int64, err error) {
-	var columns, marks []string
+	var columns, marks []sqltext.SQL
 	var args []any
 	for i, field := range rec.raw.Keys() {
-		columns = append(columns, quote(field))
-		marks = append(marks, fmt.Sprintf("$%d", i+1))
+		columns = append(columns, sqltext.Ident(field))
+		marks = append(marks, sqltext.Param(i+1))
 		args = append(args, bind(rec.raw.Get(field)))
 	}
-	insert := "INSERT INTO " + quote(rec.Model.Table) + "(" + strings.Join(columns, ",") + ") VALUES(" + strings.Join(marks, ",") + ") RETURNING "
+	insert := "INSERT INTO " + sqltext.Ident(rec.Model.Table) + "(" + sqltext.Join(columns, ",") + ") VALUES(" + sqltext.Join(marks, ",") + ") RETURNING "
 	if rec.bound == nil {
 		err = u.Tx.QueryRowContext(u.Ctx, insert+"id", args...).Scan(&id)
 		return id, err
@@ -437,17 +435,17 @@ func (u *Unit) update(rec *Record) error {
 }
 
 func (u *Unit) write(rec *Record, fields []string) error {
-	var sets []string
+	var sets []sqltext.SQL
 	var args []any
 	for i, field := range fields {
-		sets = append(sets, fmt.Sprintf("%s=$%d", quote(field), i+1))
+		sets = append(sets, sqltext.Ident(field)+"="+sqltext.Param(i+1))
 		args = append(args, bind(rec.raw.Get(field)))
 	}
 	id := rec.original.Get("id")
 	if id == nil {
 		id = rec.raw.Get("id")
 	}
-	update := fmt.Sprintf("UPDATE %s SET %s WHERE id=$%d", quote(rec.Model.Table), strings.Join(sets, ","), len(args)+1)
+	update := "UPDATE " + sqltext.Ident(rec.Model.Table) + " SET " + sqltext.Join(sets, ",") + " WHERE id=" + sqltext.Param(len(args)+1)
 	args = append(args, id)
 	if rec.bound != nil {
 		_, err := u.returned(rec, update+" RETURNING *", args)
@@ -502,7 +500,7 @@ func (u *Unit) remove(rec *Record, soft bool) error {
 		err = u.write(rec, fields)
 	} else {
 		var result sql.Result
-		result, err = u.Tx.ExecContext(u.Ctx, "DELETE FROM "+quote(rec.Model.Table)+" WHERE id=$1", rec.ID())
+		result, err = u.Tx.ExecContext(u.Ctx, "DELETE FROM "+sqltext.Ident(rec.Model.Table)+" WHERE id=$1", rec.ID())
 		if err = oneRow(result, err); err == nil {
 			rec.Exists = false
 		}
@@ -524,7 +522,7 @@ func (u *Unit) team(rec *Record) (int64, bool, error) {
 	if id := rec.Raw("team_id"); id != nil {
 		return Int(id), true, nil
 	}
-	query := ""
+	query := sqltext.SQL("")
 	var id any
 	switch {
 	case rec.Raw("project_id") != nil:

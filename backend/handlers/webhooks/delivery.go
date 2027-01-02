@@ -20,6 +20,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/previews"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -270,7 +271,7 @@ func (d *delivery) target(app *models.Application) (*target, error) {
 	t := &target{app: app}
 	err := d.Tx.QueryRowContext(d.Ctx, `SELECT s.id,`+remote.FunctionalServer+`,
  COALESCE(a.is_auto_deploy_enabled,false),COALESCE(a.is_preview_deployments_enabled,false),COALESCE(a.is_pr_deployments_public_enabled,false)
- FROM `+apiwrite.Destination(phpvalue.OrEmpty(app.DestinationType)).Table+` x JOIN servers s ON s.id=x.server_id AND s.deleted_at IS NULL LEFT JOIN server_settings t ON t.server_id=s.id
+ FROM `+sqltext.Name(apiwrite.Destination(phpvalue.OrEmpty(app.DestinationType)).Table)+` x JOIN servers s ON s.id=x.server_id AND s.deleted_at IS NULL LEFT JOIN server_settings t ON t.server_id=s.id
  LEFT JOIN application_settings a ON a.application_id=$2 WHERE x.id=$1`, app.DestinationID, app.ID).
 		Scan(&t.server, &t.functional, &t.autoDeploy, &t.previews, &t.publicPRs)
 	return t, err

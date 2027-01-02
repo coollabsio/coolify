@@ -10,6 +10,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 	"app/internal/webauth"
 	"app/internal/webshell"
 )
@@ -173,7 +174,7 @@ func scopeOptions(c *webauth.Context, team int64) ([]scopeOption, error) {
 		id, parent int64
 		uuid, name string
 	}
-	read := func(query string, arg any) (list []record, err error) {
+	read := func(query sqltext.SQL, arg any) (list []record, err error) {
 		err = webshell.Rows(c, query, func(rows *sql.Rows) error {
 			var r record
 			err := rows.Scan(&r.id, &r.parent, &r.uuid, &r.name)
@@ -216,7 +217,7 @@ func scopeOptions(c *webauth.Context, team int64) ([]scopeOption, error) {
 	}
 	paths = names
 	resources := []record{}
-	for _, table := range []string{"applications", "services", "standalone_postgresqls", "standalone_mysqls", "standalone_mariadbs", "standalone_mongodbs", "standalone_redis",
+	for _, table := range []sqltext.SQL{"applications", "services", "standalone_postgresqls", "standalone_mysqls", "standalone_mariadbs", "standalone_mongodbs", "standalone_redis",
 		"standalone_keydbs", "standalone_dragonflies", "standalone_clickhouses", "standalone_influxdbs", "standalone_sqlites"} {
 		list, err := read(`SELECT id,environment_id,uuid,name FROM `+table+` WHERE deleted_at IS NULL AND environment_id=ANY($1)`, slices.Collect(maps.Keys(paths)))
 		if err != nil {

@@ -6,6 +6,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/pictures"
+	"app/internal/sqltext"
 	"app/internal/teamrecords"
 	"app/models"
 )
@@ -15,7 +16,7 @@ type Purged struct{ Servers, Resources, Projects int }
 
 // Rows of the team, its servers ($2), its resources with their parts ($3 has the classes, $4 the IDs), and its applications
 // ($5) and services ($6). PHP deletes them with queries before the records with model events.
-var purgedFirst = []string{
+var purgedFirst = []sqltext.SQL{
 	`DELETE FROM github_runner_executions WHERE server_id=ANY($2) OR github_app_id IN (SELECT id FROM github_apps WHERE team_id=$1 AND NOT is_system_wide)`,
 	`DELETE FROM github_runner_configs WHERE server_id=ANY($2) OR github_app_id IN (SELECT id FROM github_apps WHERE team_id=$1 AND NOT is_system_wide)`,
 	`DELETE FROM scheduled_database_backup_executions WHERE scheduled_database_backup_id IN (SELECT id FROM scheduled_database_backups WHERE team_id=$1 OR ` + owned("database") + `)`,
@@ -28,7 +29,7 @@ var purgedFirst = []string{
 }
 
 // Rows that the deleted resources leave behind.
-var purgedAfterResources = []string{
+var purgedAfterResources = []sqltext.SQL{
 	`DELETE FROM service_applications WHERE service_id=ANY($6)`,
 	`DELETE FROM service_databases WHERE service_id=ANY($6) OR application_id=ANY($5)`,
 	`DELETE FROM environment_variables WHERE ` + owned("resourceable"),
@@ -39,7 +40,7 @@ var purgedAfterResources = []string{
 }
 
 // Rows of the team itself.
-var purgedLast = []string{
+var purgedLast = []sqltext.SQL{
 	`DELETE FROM secret_manager_links WHERE integration_token_id IN (SELECT id FROM integration_tokens WHERE team_id=$1)`,
 	`DELETE FROM managed_dns_records WHERE team_id=$1`,
 	`DELETE FROM dns_provider_zones WHERE integration_token_id IN (SELECT id FROM integration_tokens WHERE team_id=$1)`,
@@ -61,7 +62,7 @@ var purgedLast = []string{
 	`DELETE FROM ntfy_notification_settings WHERE team_id=$1`,
 }
 
-func owned(morph string) string {
+func owned(morph sqltext.SQL) sqltext.SQL {
 	return `(` + morph + `_type,` + morph + `_id) IN (SELECT * FROM unnest($3::text[],$4::bigint[]))`
 }
 
@@ -102,8 +103,9 @@ func purge(u *apiwrite.Unit, team int64) (count Purged, err error) {
 	applications, services := idsOf(resources, "application"), idsOf(resources, "service")
 	owners = append(owners, resources...)
 	for _, part := range []struct {
-		kind, where string
-		args        []any
+		kind  string
+		where sqltext.SQL
+		args  []any
 	}{{"service_application", "service_id=ANY($1)", []any{services}}, {"service_database", "service_id=ANY($1) OR application_id=ANY($2)", []any{services, applications}},
 		{"application_preview", "application_id=ANY($1)", []any{applications}}} {
 		list, err := u.ListTrashed(part.kind, "id", part.where, part.args...)
@@ -116,7 +118,7 @@ func purge(u *apiwrite.Unit, team int64) (count Purged, err error) {
 	for i, owner := range owners {
 		classes[i], ids[i] = owner.Model.Class, owner.ID()
 	}
-	run := func(queries []string) error {
+	run := func(queries []sqltext.SQL) error {
 		for _, query := range queries {
 			// A query can only have the parameters that it uses, and PostgreSQL needs a type for each of them.
 			all := `WITH parameters AS (SELECT $1::bigint,$2::bigint[],$3::text[],$4::bigint[],$5::bigint[],$6::bigint[]) ` + query
@@ -229,7 +231,7 @@ func DeleteTeamless(u *apiwrite.Unit, user *models.User) error {
 	}
 	// PHP deletes the account also when the picture stays.
 	_ = pictures.Delete(u, record, "avatar", true)
-	for _, query := range []string{`DELETE FROM oauth_identities WHERE user_id=$1`, `DELETE FROM user_changelog_reads WHERE user_id=$1`,
+	for _, query := range []sqltext.SQL{`DELETE FROM oauth_identities WHERE user_id=$1`, `DELETE FROM user_changelog_reads WHERE user_id=$1`,
 		`DELETE FROM password_reset_tokens WHERE email=(SELECT email FROM users WHERE id=$1)`} {
 		if _, err := u.Tx.ExecContext(u.Ctx, query, id); err != nil {
 			return err

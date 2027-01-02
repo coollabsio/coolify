@@ -12,6 +12,7 @@ import (
 	"app/internal/outbound"
 	"app/internal/remote"
 	"app/internal/servers"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -146,7 +147,7 @@ func CheckImport(c *apiwrite.Call, uuid, ip string, port, version int64) (checks
 func MissingSystemSources(u *apiwrite.Unit, kind string, uuids []any) ([]any, error) {
 	missing := []any{}
 	for _, uuid := range uuids {
-		found, err := u.Exists(kind+" WHERE is_system_wide AND uuid=$1", apiwrite.String(uuid))
+		found, err := u.Exists(sqltext.Name(kind)+" WHERE is_system_wide AND uuid=$1", apiwrite.String(uuid))
 		if err != nil {
 			return nil, err
 		}

@@ -23,6 +23,7 @@ import (
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -91,7 +92,7 @@ const zoneColumns = `z.id,z.provider_zone_id,z.name,t.id,t.team_id,t.uuid,t.name
  t.provider='cloudflare' AND (t.metadata::jsonb->'proxied_dns') IS NOT DISTINCT FROM 'true'::jsonb
  FROM dns_provider_zones z JOIN integration_tokens t ON t.id=z.integration_token_id`
 
-func (m *Manager) loadZones(where string, args ...any) ([]*Zone, error) {
+func (m *Manager) loadZones(where sqltext.SQL, args ...any) ([]*Zone, error) {
 	rows, err := m.u.Tx.QueryContext(m.u.Ctx, "SELECT "+zoneColumns+" WHERE "+where+" ORDER BY z.id", args...)
 	if err != nil {
 		return nil, err
@@ -598,7 +599,7 @@ func (m *Manager) reference(record int64, users []*apiwrite.Record) error {
 	return nil
 }
 
-var serverQueries = map[string]string{
+var serverQueries = map[string]sqltext.SQL{
 	"server":              "SELECT id FROM servers WHERE id=$1 AND deleted_at IS NULL",
 	"application":         destinationServer + " WHERE r.id=$1",
 	"application_preview": destinationServer + " JOIN application_previews v ON v.application_id=r.id WHERE v.id=$1 AND r.deleted_at IS NULL",

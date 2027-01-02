@@ -16,6 +16,7 @@ import (
 	"app/internal/cryptreader"
 	"app/internal/outbound"
 	"app/internal/remote"
+	"app/internal/sqltext"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/redis/go-redis/v9"
@@ -64,12 +65,12 @@ func main() {
 			log.Fatal(err)
 		}
 		defer db.Close()
-		p.db = db
+		p.db = sqltext.New(db)
 		key, err := cryptreader.New()
 		if err != nil {
 			log.Fatal(err)
 		}
-		options := remote.Options{DB: db, Key: key, OnHostKeyMismatch: func(_ context.Context, id int64) { p.mismatches = append(p.mismatches, id) }}
+		options := remote.Options{DB: p.db, Key: key, OnHostKeyMismatch: func(_ context.Context, id int64) { p.mismatches = append(p.mismatches, id) }}
 		if values, locks := os.Getenv("COOLIFY_CACHE_URL"), os.Getenv("COOLIFY_QUEUE_URL"); values != "" && locks != "" {
 			options.Cache = remote.RedisCache{Values: connect(values), Locks: connect(locks), Prefix: os.Getenv("REDIS_PREFIX") + os.Getenv("CACHE_PREFIX")}
 		}
@@ -114,7 +115,7 @@ func connect(url string) *redis.Client {
 }
 
 type probe struct {
-	db         *sql.DB
+	db         *sqltext.DB
 	runner     *remote.Runner
 	http       *outbound.Client
 	mismatches []int64

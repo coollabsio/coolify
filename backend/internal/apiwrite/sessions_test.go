@@ -12,6 +12,7 @@ import (
 	"app/internal/access"
 	"app/internal/database"
 	"app/internal/phpserialize"
+	"app/internal/sqltext"
 	"app/internal/websession"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -26,10 +27,11 @@ func TestEndSessionsWaitsForTheCommit(t *testing.T) {
 	t.Setenv("SESSION_DRIVER", "redis")
 	t.Setenv("COOLIFY_QUEUE_URL", cache)
 	t.Setenv("REDIS_PREFIX", "end_sessions_")
-	db, err := sql.Open("pgx", dsn)
+	pool, err := sql.Open("pgx", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
+	db := sqltext.New(pool)
 	defer db.Close()
 	db.SetMaxOpenConns(1) // The temporary table belongs to one connection.
 	if _, err := db.Exec(`CREATE TEMPORARY TABLE sessions(id text, user_id bigint); INSERT INTO sessions VALUES('a',1),('b',2)`); err != nil {

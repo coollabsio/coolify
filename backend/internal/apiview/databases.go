@@ -2,11 +2,11 @@ package apiview
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"strings"
 
 	"app/internal/access"
+	"app/internal/sqltext"
 )
 
 // Only expose columns listed here. New columns can hold secrets and may require
@@ -20,7 +20,13 @@ redact_all_env_values_in_logs,include_coolify_default_variables`
 const databasePortColumns = "ports_mappings,public_port,public_port_timeout,"
 const databaseDefaultColumns = databasePortColumns + "is_include_timestamps,config_key,enable_ssl"
 
-type databaseEngine struct{ name, table, model, columns, secrets string }
+type databaseEngine struct {
+	name    string
+	table   sqltext.SQL
+	model   string
+	columns sqltext.SQL
+	secrets sqltext.SQL
+}
 
 var databaseEngines = []databaseEngine{
 	{"postgresql", "standalone_postgresqls", "StandalonePostgresql", databaseDefaultColumns + ",postgres_user,postgres_db,postgres_initdb_args,postgres_host_auth_method,ssl_mode", "postgres_password,init_scripts,postgres_conf"},
@@ -48,8 +54,8 @@ type DatabaseFilters struct {
 	environmentID                                    *int64
 }
 
-func QueryDatabases(ctx context.Context, db *sql.DB, p access.Principal, f DatabaseFilters) ([]DatabaseRecord, error) {
-	parts := make([]string, 0, len(databaseEngines))
+func QueryDatabases(ctx context.Context, db *sqltext.DB, p access.Principal, f DatabaseFilters) ([]DatabaseRecord, error) {
+	parts := make([]sqltext.SQL, 0, len(databaseEngines))
 	for i, e := range databaseEngines {
 		// ProjectController only includes the first five standalone engines.
 		if f.environmentID != nil && i >= 5 {
@@ -65,14 +71,14 @@ func QueryDatabases(ctx context.Context, db *sql.DB, p access.Principal, f Datab
 				fields += "," + e.secrets
 			}
 		}
-		part := "SELECT '" + e.name + "' AS engine, d.id,d.name,d.uuid,d.environment_id,d.destination_id,d.destination_type,d.status,to_jsonb(d)-'id' AS data FROM (SELECT id," + fields + " FROM " + e.table + " WHERE deleted_at IS NULL"
+		part := "SELECT " + sqltext.Quote(e.name) + " AS engine, d.id,d.name,d.uuid,d.environment_id,d.destination_id,d.destination_type,d.status,to_jsonb(d)-'id' AS data FROM (SELECT id," + fields + " FROM " + e.table + " WHERE deleted_at IS NULL"
 		if e.name == "postgresql" {
 			part += " AND id<>0"
 		}
 		parts = append(parts, part+") d")
 	}
 	rows, err := db.QueryContext(ctx, `
- WITH resources AS (`+strings.Join(parts, " UNION ALL ")+`),
+ WITH resources AS (`+sqltext.Join(parts, " UNION ALL ")+`),
  destinations AS (
  SELECT 'App\Models\StandaloneDocker' AS kind,id,uuid,name,server_id,network,created_at,updated_at FROM standalone_dockers
  UNION ALL SELECT 'App\Models\SwarmDocker',id,uuid,name,server_id,network,created_at,updated_at FROM swarm_dockers
@@ -140,7 +146,7 @@ func decodeDatabase(raw []byte, out *map[string]any) error {
 	return nil
 }
 
-func (rec DatabaseRecord) Payload(ctx context.Context, db *sql.DB, p access.Principal, nested bool, servers map[int64]map[string]any) (map[string]any, error) {
+func (rec DatabaseRecord) Payload(ctx context.Context, db *sqltext.DB, p access.Principal, nested bool, servers map[int64]map[string]any) (map[string]any, error) {
 	d := rec.data
 	d["database_type"] = "standalone-" + rec.engine.name
 	d["status"] = databaseStatus(databaseText(d, "status"))
@@ -177,14 +183,14 @@ func (rec DatabaseRecord) Payload(ctx context.Context, db *sql.DB, p access.Prin
 	} else {
 		delete(d, "custom_docker_run_options")
 		delete(d, "legacy_password_quoting")
-		for _, key := range strings.Split(rec.engine.secrets, ",") {
+		for _, key := range strings.Split(string(rec.engine.secrets), ",") {
 			delete(d, key)
 		}
 	}
 	return d, nil
 }
 
-func EnvironmentDatabases(ctx context.Context, db *sql.DB, p access.Principal, environmentID int64) ([]map[string]any, error) {
+func EnvironmentDatabases(ctx context.Context, db *sqltext.DB, p access.Principal, environmentID int64) ([]map[string]any, error) {
 	records, err := QueryDatabases(ctx, db, p, DatabaseFilters{environmentID: &environmentID})
 	if err != nil {
 		return nil, err

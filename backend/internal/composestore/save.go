@@ -10,6 +10,7 @@ import (
 	"app/internal/envvars"
 	"app/internal/handoff"
 	"app/internal/phpvalue"
+	"app/internal/sqltext"
 )
 
 // Workdir is $service->workdir().
@@ -275,7 +276,7 @@ func (s *store) forget(generated *string) error {
 	if generated != nil || s.owner.Raw("docker_compose") == nil {
 		return nil
 	}
-	table := s.owner.Model.Table
+	table := sqltext.Name(s.owner.Model.Table)
 	_, err := s.unit.Tx.ExecContext(s.unit.Ctx, "UPDATE "+table+" SET docker_compose=NULL,updated_at=$1 WHERE id=$2", s.unit.Now(), s.owner.ID())
 	return err
 }

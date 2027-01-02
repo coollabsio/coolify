@@ -16,6 +16,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/storages"
 	"app/internal/webplace"
 	"app/models"
@@ -26,8 +27,8 @@ const (
 	maxFileContent = 5_242_880 // LocalFileVolume::MAX_CONTENT_SIZE
 	configuration  = "/data/coolify/"
 
-	directoryBackups = `scheduled_volume_backups WHERE backupable_type='App\Models\LocalFileVolume' AND backupable_id=$1`
-	volumeBackups    = `scheduled_volume_backups WHERE backupable_type='App\Models\LocalPersistentVolume' AND backupable_id=$1`
+	directoryBackups = `backupable_type='App\Models\LocalFileVolume' AND backupable_id=$1`
+	volumeBackups    = `backupable_type='App\Models\LocalPersistentVolume' AND backupable_id=$1`
 )
 
 // PersistentStorage is PersistentStorageSection.
@@ -323,8 +324,7 @@ func (m *mounts) countBackups() (count int64, err error) {
 	return count, err
 }
 
-func (m *mounts) schedule(where string, storage int64) (*models.ScheduledVolumeBackup, error) {
-	_, where, _ = strings.Cut(where, " WHERE ")
+func (m *mounts) schedule(where sqltext.SQL, storage int64) (*models.ScheduledVolumeBackup, error) {
 	return models.First[models.ScheduledVolumeBackup](m.Unit.Ctx, "id", where, storage)
 }
 

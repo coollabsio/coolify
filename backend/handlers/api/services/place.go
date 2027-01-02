@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"app/internal/apiwrite"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -21,8 +22,8 @@ func findPlace(c *apiwrite.Call, in apiwrite.Input) (p place, err error) {
 	if err != nil {
 		return p, err
 	}
-	for _, by := range []string{"name", "uuid"} {
-		value := in.Get("environment_" + by)
+	for _, by := range []sqltext.SQL{"name", "uuid"} {
+		value := in.Get(string("environment_" + by))
 		if value == nil || p.environment != nil {
 			continue
 		}

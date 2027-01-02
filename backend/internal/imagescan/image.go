@@ -18,6 +18,7 @@ import (
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/sqltext"
 	"app/internal/vulnerabilities"
 	"app/models"
 )
@@ -31,7 +32,7 @@ const (
 // Images scans images on a server and stores the results. PHP names it ScanImage.
 type Images struct {
 	*Scanner
-	DB     *sql.DB
+	DB     *sqltext.DB
 	Write  *apiwrite.Service
 	Values remote.RedisCache
 	Queue  *handoff.Queue

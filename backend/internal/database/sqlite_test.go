@@ -10,9 +10,11 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"app/internal/sqltext"
 )
 
-func opened(t *testing.T) (*sql.DB, context.Context) {
+func opened(t *testing.T) (*sqltext.DB, context.Context) {
 	db, err := Open("sqlite:"+filepath.Join(t.TempDir(), "test.sqlite"), Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -26,12 +28,12 @@ func opened(t *testing.T) (*sql.DB, context.Context) {
 }
 
 type runner interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	ExecContext(ctx context.Context, query sqltext.SQL, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query sqltext.SQL, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query sqltext.SQL, args ...any) *sql.Row
 }
 
-func must(t *testing.T, db runner, ctx context.Context, query string, args ...any) {
+func must(t *testing.T, db runner, ctx context.Context, query sqltext.SQL, args ...any) {
 	t.Helper()
 	if _, err := db.ExecContext(ctx, query, args...); err != nil {
 		t.Fatal(err)
@@ -163,7 +165,7 @@ func TestValuesComeBackAsFromPostgreSQL(t *testing.T) {
 
 func TestExpressionsAnswerAsPostgreSQL(t *testing.T) {
 	db, ctx := opened(t)
-	for text, want := range map[string]string{ // The answers are those of PostgreSQL 15.
+	for text, want := range map[sqltext.SQL]string{ // The answers are those of PostgreSQL 15.
 		`SELECT CASE WHEN 'ABC' LIKE 'abc' THEN 'yes' ELSE 'no' END`:                                    "no",
 		`SELECT CASE WHEN 'ABC' ILIKE 'a_c' THEN 'yes' ELSE 'no' END`:                                   "yes",
 		`SELECT CASE WHEN 'a_c' LIKE 'a\_c' AND 'abc' NOT LIKE 'a\_c' THEN 'yes' ELSE 'no' END`:         "yes",

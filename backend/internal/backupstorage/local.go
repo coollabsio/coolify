@@ -12,6 +12,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/live"
 	"app/internal/remote"
+	"app/internal/sqltext"
 )
 
 // Root is backup_dir().
@@ -70,9 +71,9 @@ func Compressor(percentage int64) string {
 // Kind names the tables of a backup execution and its copies.
 type Kind struct {
 	Execution, Replica          string // Models of apiwrite.
-	Executions, Replicas        string
-	Schedules, ScheduleKey      string
-	Destinations, DestinationID string
+	Executions, Replicas        sqltext.SQL
+	Schedules, ScheduleKey      sqltext.SQL
+	Destinations, DestinationID sqltext.SQL
 }
 
 // The two kinds of backup schedules.
@@ -88,7 +89,7 @@ const LiveCopy = "r.s3_uploaded AND NOT r.s3_storage_deleted"
 
 // Selected is selectedS3Storages(): the destinations of a schedule by name, the primary one first.
 func (k Kind) Selected(ctx context.Context, d *live.Deps, schedule int64) ([]*Storage, error) {
-	list, err := Load(ctx, d, "(id = (SELECT s3_storage_id FROM "+k.Schedules+" WHERE id = "+fmt.Sprint(schedule)+")) DESC NULLS LAST, name, id",
+	list, err := Load(ctx, d, "(id = (SELECT s3_storage_id FROM "+k.Schedules+" WHERE id = "+sqltext.Int(schedule)+")) DESC NULLS LAST, name, id",
 		"id IN (SELECT s3_storage_id FROM "+k.Destinations+" WHERE "+k.DestinationID+" = $1)", schedule)
 	if err != nil || len(list) > 0 {
 		return list, err

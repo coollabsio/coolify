@@ -8,6 +8,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
 	"app/internal/servers"
+	"app/internal/sqltext"
 	"app/models"
 )
 
@@ -61,14 +62,14 @@ func (s *source) note() string {
 // other servers, because the transfer splits it.
 func sharedProjectNotes(u *apiwrite.Unit, resources []servers.Resource) ([]string, error) {
 	kinds := slices.Concat([]string{"application", "service"}, apiwrite.Databases)
-	parts, keys := []string{}, []string{}
+	parts, keys := []sqltext.SQL{}, []string{}
 	for _, kind := range kinds {
-		parts = append(parts, fmt.Sprintf("SELECT '%s|'||id AS key,environment_id FROM %s WHERE deleted_at IS NULL", kind, apiwrite.ModelOf(kind).Table))
+		parts = append(parts, "SELECT '"+sqltext.Name(kind)+"|'||id AS key,environment_id FROM "+sqltext.Name(apiwrite.ModelOf(kind).Table)+" WHERE deleted_at IS NULL")
 	}
 	for _, resource := range resources {
 		keys = append(keys, fmt.Sprintf("%s|%d", resource.Kind, resource.ID))
 	}
-	rows, err := u.Tx.QueryContext(u.Ctx, `WITH resources AS (`+strings.Join(parts, " UNION ALL ")+`)
+	rows, err := u.Tx.QueryContext(u.Ctx, `WITH resources AS (`+sqltext.Join(parts, " UNION ALL ")+`)
  SELECT p.name,COUNT(*) FROM resources r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
  WHERE NOT r.key=ANY($1) AND p.id IN (SELECT e.project_id FROM resources r JOIN environments e ON e.id=r.environment_id WHERE r.key=ANY($1))
  GROUP BY p.id,p.name ORDER BY p.name`, keys)

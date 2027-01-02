@@ -14,6 +14,7 @@ import (
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/serverupdates"
+	"app/internal/sqltext"
 	"app/internal/teamresources"
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
@@ -185,14 +186,14 @@ func publicDatabases(c *webauth.Context, resources []*teamresources.Resource) ([
 		}
 		out = append(out, finding{"resource-public-port-" + uuid, severityMedium, 1, "The database is configured with a public port", detail, subject, url, "Review", url})
 	}
-	keys, queries, services := teamresources.ByKey(resources), []string{}, map[int64]*teamresources.Resource{}
+	keys, queries, services := teamresources.ByKey(resources), []sqltext.SQL{}, map[int64]*teamresources.Resource{}
 	for _, table := range teamresources.Tables[2:] {
 		if table == "standalone_sqlites" {
 			continue // They have no port.
 		}
-		queries = append(queries, `SELECT '`+table+`' AS source,id,public_port::text FROM `+table+` WHERE is_public AND deleted_at IS NULL`)
+		queries = append(queries, `SELECT '`+sqltext.Name(table)+`' AS source,id,public_port::text FROM `+sqltext.Name(table)+` WHERE is_public AND deleted_at IS NULL`)
 	}
-	if err := webshell.Rows(c, strings.Join(queries, " UNION ALL "), func(rows *sql.Rows) error {
+	if err := webshell.Rows(c, sqltext.Join(queries, " UNION ALL "), func(rows *sql.Rows) error {
 		var table string
 		var id int64
 		var port *string
