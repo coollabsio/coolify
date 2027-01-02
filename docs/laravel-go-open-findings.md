@@ -47,7 +47,6 @@ First decide which rule is correct. Then move it into one package that both use,
 | F3 | A deployment fails when its SSH connection stops during a command. Only some error texts of SSH start the command again, as in PHP, and then also a command that already ran in part. | `internal/deploy/execute.go`, `internal/remote/runner.go` (`Retryable`) | Decide on the design: run long commands on the server under a wrapper that stores the exit code, and read it after a new connection. This changes the commands that the comparisons check. | Confirmed |
 | F14 | The page `Workers` shows IDs for failed jobs, and has no button to move the jobs of a node. | `resources/js/inertia/pages/Settings/Workers.svelte` | Decide if users need this. | Reported |
 | F15 | A local backup file that Coolify could not delete stays forever when the schedule has no local retention limit. PHP and volume backups have the same problem. | `internal/jobs/backups/retention.go` | Decide if the cleanup deletes such a file without a limit. | Confirmed |
-| F16 | When a bulk update of variables refuses an item, the items before it stay changed, and the audit event of the bulk update is missing. PHP does the same. | `api/variables/resource.go:279`, `create_bulk_envs()` in `app/Http/Controllers/Api/` | Decide if a refused request changes nothing, then change PHP and Go together. | Confirmed |
 
 ## Speed
 

@@ -115,3 +115,34 @@ func TestCanDeleteDuplicateComposeVariable(t *testing.T) {
 		t.Fatalf("status %d, remaining variable %q: %v", w.Code, uuid, err)
 	}
 }
+
+func TestRefusedBulkUpdateChangesNothing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		refused string
+		status  int
+		want    string
+	}{
+		"invalid key":          {`,{"key":"1A","value":"x"}`, 422, "TOKEN:"},
+		"empty required value": {`,{"key":"TOKEN","value":""}`, 422, "TOKEN:"},
+		"accepted":             {"", 201, "TOKEN:changed,CREATED:"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := testAPI(t)
+			req := httptest.NewRequest("PATCH", "/api/v1/services/svc/envs/bulk", strings.NewReader(`{"data":[{"key":"TOKEN","comment":"changed"},{"key":"CREATED","value":"x"}`+tc.refused+`]}`))
+			req.SetPathValue("uuid", "svc")
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			api.Handle(Bulk("service"))(w, req, access.Principal{TeamID: 1, UserID: 1, Admin: true})
+			if w.Code != tc.status {
+				t.Errorf("status %d: %s", w.Code, w.Body.String())
+			}
+			var got string
+			if err := api.DB.QueryRow("SELECT string_agg(key||':'||COALESCE(comment,''),',' ORDER BY id) FROM environment_variables").Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Errorf("variables %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

@@ -38,6 +38,7 @@ use App\Services\DockerImageParser;
 use App\Support\DomainPortOverrides;
 use App\Support\ValidationPatterns;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
@@ -5003,74 +5004,79 @@ class ApplicationsController extends Controller
 
             return $item;
         });
-        $returnedEnvs = collect();
-        foreach ($bulk_data as $item) {
-            $validator = customApiValidator($item, [
-                'key' => ValidationPatterns::environmentVariableKeyRules(),
-                'value' => 'string|nullable',
-                'is_preview' => 'boolean',
-                'is_literal' => 'boolean',
-                'is_multiline' => 'boolean',
-                'is_shown_once' => 'boolean',
-                'is_runtime' => 'boolean',
-                'is_buildtime' => 'boolean',
-                'comment' => 'string|nullable|max:256',
-                'copy_value_to_preview' => 'boolean|nullable',
-                ...composeServicesValidationRules($application),
-            ]);
-            if ($validator->fails()) {
-                return response()->json([
-                    'message' => 'Validation failed.',
-                    'errors' => $validator->errors(),
-                ], 422);
-            }
-            $is_preview = $item->get('is_preview') ?? false;
-            $is_literal = $item->get('is_literal') ?? false;
-            $is_multi_line = $item->get('is_multiline') ?? false;
-            $is_shown_once = $item->get('is_shown_once') ?? false;
-            $key = str($item->get('key'))->trim()->replace(' ', '_')->value;
-            $findVariable = fn () => ($is_preview ? $application->environment_variables_preview() : $application->environment_variables())
-                ->where('key', $key)
-                ->first();
-            $env = $findVariable();
-            if (! $env) {
-                $env = $application->environment_variables()->make([
-                    'key' => $item->get('key'),
-                    'value' => $item->get('value'),
-                    'is_preview' => $is_preview,
-                    'is_literal' => $is_literal,
-                    'is_multiline' => $is_multi_line,
-                    'is_shown_once' => $is_shown_once,
-                    'is_runtime' => $item->get('is_runtime', true),
-                    'is_buildtime' => $item->get('is_buildtime', true),
-                    'comment' => $item->get('comment'),
-                    'compose_services' => $item->get('compose_services'),
-                    'resourceable_type' => get_class($application),
-                    'resourceable_id' => $application->id,
+        // A refused item changes none of the variables.
+        $returnedEnvs = DB::transaction(function () use ($application, $bulk_data): Collection {
+            $returnedEnvs = collect();
+            foreach ($bulk_data as $item) {
+                $validator = customApiValidator($item, [
+                    'key' => ValidationPatterns::environmentVariableKeyRules(),
+                    'value' => 'string|nullable',
+                    'is_preview' => 'boolean',
+                    'is_literal' => 'boolean',
+                    'is_multiline' => 'boolean',
+                    'is_shown_once' => 'boolean',
+                    'is_runtime' => 'boolean',
+                    'is_buildtime' => 'boolean',
+                    'comment' => 'string|nullable|max:256',
+                    'copy_value_to_preview' => 'boolean|nullable',
+                    ...composeServicesValidationRules($application),
                 ]);
-                if (! $is_preview) {
-                    $env->copyValueToPreview = is_null($item->get('copy_value_to_preview'))
-                        ? null
-                        : (bool) $item->get('copy_value_to_preview');
+                if ($validator->fails()) {
+                    throw new HttpResponseException(response()->json([
+                        'message' => 'Validation failed.',
+                        'errors' => $validator->errors(),
+                    ], 422));
                 }
-                try {
-                    $env->save();
-                    $returnedEnvs->push($this->removeSensitiveData($env));
+                $is_preview = $item->get('is_preview') ?? false;
+                $is_literal = $item->get('is_literal') ?? false;
+                $is_multi_line = $item->get('is_multiline') ?? false;
+                $is_shown_once = $item->get('is_shown_once') ?? false;
+                $key = str($item->get('key'))->trim()->replace(' ', '_')->value;
+                $findVariable = fn () => ($is_preview ? $application->environment_variables_preview() : $application->environment_variables())
+                    ->where('key', $key)
+                    ->first();
+                $env = $findVariable();
+                if (! $env) {
+                    $env = $application->environment_variables()->make([
+                        'key' => $item->get('key'),
+                        'value' => $item->get('value'),
+                        'is_preview' => $is_preview,
+                        'is_literal' => $is_literal,
+                        'is_multiline' => $is_multi_line,
+                        'is_shown_once' => $is_shown_once,
+                        'is_runtime' => $item->get('is_runtime', true),
+                        'is_buildtime' => $item->get('is_buildtime', true),
+                        'comment' => $item->get('comment'),
+                        'compose_services' => $item->get('compose_services'),
+                        'resourceable_type' => get_class($application),
+                        'resourceable_id' => $application->id,
+                    ]);
+                    if (! $is_preview) {
+                        $env->copyValueToPreview = is_null($item->get('copy_value_to_preview'))
+                            ? null
+                            : (bool) $item->get('copy_value_to_preview');
+                    }
+                    try {
+                        $env->save();
+                        $returnedEnvs->push($this->removeSensitiveData($env));
 
-                    continue;
-                } catch (UniqueConstraintViolationException) {
-                    // Another request added the key after the check above, so update its variable.
-                    $env = $findVariable();
+                        continue;
+                    } catch (UniqueConstraintViolationException) {
+                        // Another request added the key after the check above, so update its variable.
+                        $env = $findVariable();
+                    }
                 }
+                if ($item->has('value')) {
+                    $this->validateVariableValue($env, $item->get('value'));
+                    $env->value = $item->get('value');
+                }
+                $env->fill($item->only(['is_literal', 'is_multiline', 'is_shown_once', 'is_runtime', 'is_buildtime', 'comment', 'compose_services'])->all());
+                $env->save();
+                $returnedEnvs->push($this->removeSensitiveData($env));
             }
-            if ($item->has('value')) {
-                $this->validateVariableValue($env, $item->get('value'));
-                $env->value = $item->get('value');
-            }
-            $env->fill($item->only(['is_literal', 'is_multiline', 'is_shown_once', 'is_runtime', 'is_buildtime', 'comment', 'compose_services'])->all());
-            $env->save();
-            $returnedEnvs->push($this->removeSensitiveData($env));
-        }
+
+            return $returnedEnvs;
+        });
 
         auditLog('api.application.env_bulk_upserted', [
             'team_id' => $teamId,

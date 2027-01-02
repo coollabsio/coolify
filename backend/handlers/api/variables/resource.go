@@ -276,7 +276,7 @@ func Update(kind string) apiwrite.Handler {
 	}
 }
 
-// Bulk is create_bulk_envs(). PHP saves each item on its own, so an invalid item keeps the ones before it.
+// Bulk is create_bulk_envs(). A refused item changes none of the variables.
 func Bulk(kind string) apiwrite.Handler {
 	return func(c *apiwrite.Call) (*apiwrite.Response, error) {
 		read := c.All
@@ -313,9 +313,6 @@ func Bulk(kind string) apiwrite.Handler {
 				return nil, err
 			}
 			body = append(body, env)
-			if err := c.Commit(); err != nil {
-				return nil, err
-			}
 		}
 		if err := t.audit(c, "bulk_upserted", "env_count", len(body)); err != nil {
 			return nil, err

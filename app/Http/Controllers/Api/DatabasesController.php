@@ -36,6 +36,7 @@ use App\Support\ValidationPatterns;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -4361,39 +4362,44 @@ class DatabasesController extends Controller
             return response()->json(['message' => 'Bulk data is required.'], 400);
         }
 
-        $updatedEnvs = collect();
-        foreach ($bulk_data as $item) {
-            $item = Arr::only($item, ['key', 'value', 'is_literal', 'is_multiline', 'is_shown_once', 'comment']);
-            if (array_key_exists('key', $item)) {
-                $item['key'] = ValidationPatterns::normalizeEnvironmentVariableKey((string) $item['key']);
-            }
-
-            $validator = customApiValidator($item, [
-                'key' => ValidationPatterns::environmentVariableKeyRules(),
-                'value' => 'string|nullable',
-                'is_literal' => 'boolean',
-                'is_multiline' => 'boolean',
-                'is_shown_once' => 'boolean',
-                'comment' => 'string|nullable|max:256',
-            ]);
-
-            if ($validator->fails()) {
-                return response()->json([
-                    'message' => 'Validation failed.',
-                    'errors' => $validator->errors(),
-                ], 422);
-            }
-            $key = str($item['key'])->trim()->replace(' ', '_')->value;
-            $env = $database->environment_variables()->firstOrCreate(['key' => $key, 'is_preview' => false], $item);
-            if (! $env->wasRecentlyCreated) {
-                if (array_key_exists('value', $item)) {
-                    $this->validateVariableValue($env, $item['value']);
+        // A refused item changes none of the variables.
+        $updatedEnvs = DB::transaction(function () use ($database, $bulk_data): Collection {
+            $updatedEnvs = collect();
+            foreach ($bulk_data as $item) {
+                $item = Arr::only($item, ['key', 'value', 'is_literal', 'is_multiline', 'is_shown_once', 'comment']);
+                if (array_key_exists('key', $item)) {
+                    $item['key'] = ValidationPatterns::normalizeEnvironmentVariableKey((string) $item['key']);
                 }
-                $env->update($item);
+
+                $validator = customApiValidator($item, [
+                    'key' => ValidationPatterns::environmentVariableKeyRules(),
+                    'value' => 'string|nullable',
+                    'is_literal' => 'boolean',
+                    'is_multiline' => 'boolean',
+                    'is_shown_once' => 'boolean',
+                    'comment' => 'string|nullable|max:256',
+                ]);
+
+                if ($validator->fails()) {
+                    throw new HttpResponseException(response()->json([
+                        'message' => 'Validation failed.',
+                        'errors' => $validator->errors(),
+                    ], 422));
+                }
+                $key = str($item['key'])->trim()->replace(' ', '_')->value;
+                $env = $database->environment_variables()->firstOrCreate(['key' => $key, 'is_preview' => false], $item);
+                if (! $env->wasRecentlyCreated) {
+                    if (array_key_exists('value', $item)) {
+                        $this->validateVariableValue($env, $item['value']);
+                    }
+                    $env->update($item);
+                }
+
+                $updatedEnvs->push($this->removeSensitiveEnvData($env));
             }
 
-            $updatedEnvs->push($this->removeSensitiveEnvData($env));
-        }
+            return $updatedEnvs;
+        });
 
         auditLog('api.database.env_bulk_upserted', [
             'team_id' => $teamId,
