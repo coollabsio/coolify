@@ -182,7 +182,6 @@ describe('PATCH /api/v1/notifications/*', function () {
         $response = $this->withHeaders(authHeaders($this->bearerToken))
             ->patchJson('/api/v1/notifications/email', [
                 'smtp_enabled' => true,
-                'smtp_from_name' => 'Alerts',
                 'smtp_from_address' => 'alerts@example.com',
                 'smtp_host' => 'smtp.example.com',
                 'smtp_ehlo_domain' => 'coolify.example.com',
@@ -530,10 +529,6 @@ describe('PATCH /api/v1/notifications/*', function () {
         $this->withHeaders(authHeaders($otherToken))
             ->patchJson('/api/v1/notifications/email', [
                 'smtp_enabled' => true,
-                'smtp_from_name' => 'Other',
-                'smtp_host' => 'smtp.example.com',
-                'smtp_port' => 587,
-                'smtp_encryption' => 'starttls',
                 'smtp_from_address' => 'other@example.com',
             ])
             ->assertSuccessful();
@@ -547,28 +542,6 @@ describe('PATCH /api/v1/notifications/*', function () {
     });
 });
 
-test('enabling an incomplete channel reports the missing connection field', function (string $channel, string $field, string $message) {
-    $this->withToken($this->bearerToken)->patchJson("/api/v1/notifications/$channel", [$channel.'_enabled' => true])
-        ->assertUnprocessable()->assertJsonPath("errors.$field.0", $message);
-})->with([
-    ['discord', 'discord_webhook_url', 'Discord Webhook URL is required.'],
-    ['telegram', 'telegram_chat_id', 'Telegram Chat ID is required.'],
-    ['slack', 'slack_webhook_url', 'Slack Webhook URL is required.'],
-    ['pushover', 'pushover_api_token', 'Pushover API Token is required.'],
-    ['ntfy', 'ntfy_topic', 'Ntfy Topic is required.'],
-    ['gotify', 'gotify_token', 'Gotify Application Token is required.'],
-    ['webhook', 'webhook_url', 'Webhook URL is required.'],
-]);
-
-test('telegram uses the saved token and refuses to clear it while enabled', function () {
-    $url = '/api/v1/notifications/telegram';
-    $this->withToken($this->bearerToken)->patchJson($url, ['telegram_token' => 'saved'])->assertOk();
-    $this->patchJson($url, ['telegram_enabled' => true, 'telegram_chat_id' => '123'])->assertOk();
-    $this->patchJson($url, ['telegram_token' => null])->assertUnprocessable()
-        ->assertJsonPath('errors.telegram_token.0', 'Telegram Token is required.');
-    expect($this->team->telegramNotificationSettings->fresh()->telegram_token)->toBe('saved');
-});
-
 test('ntfy keeps only credentials for the selected method', function () {
     $url = '/api/v1/notifications/ntfy';
     $this->withToken($this->bearerToken)->patchJson($url, ['ntfy_auth_method' => 'token', 'ntfy_token' => 'saved', 'ntfy_username' => 'unused'])->assertOk();
@@ -578,36 +551,4 @@ test('ntfy keeps only credentials for the selected method', function () {
     expect($settings->refresh()->ntfy_token)->toBeNull()->and($settings->ntfy_password)->toBe('pass');
     $this->patchJson($url, ['ntfy_auth_method' => 'none'])->assertOk();
     expect($settings->refresh()->ntfy_username)->toBeNull()->and($settings->ntfy_password)->toBeNull();
-});
-
-test('email validates team connections but permits event changes on incomplete settings', function (string $provider, string $field, string $message) {
-    $url = '/api/v1/notifications/email';
-    $this->withToken($this->bearerToken)->patchJson($url, ['use_instance_email_settings' => true, $provider.'_enabled' => true])->assertOk();
-    $this->patchJson($url, ['use_instance_email_settings' => false])->assertUnprocessable()->assertJsonPath("errors.$field.0", $message);
-    $this->team->emailNotificationSettings->update(['use_instance_email_settings' => false]);
-    $this->patchJson($url, ['deployment_success_email_notifications' => true])->assertOk()->assertJsonPath('deployment_success_email_notifications', true);
-})->with([['smtp', 'smtp_host', 'SMTP Host is required.'], ['resend', 'resend_api_key', 'Resend API Key is required.']]);
-
-test('SMTP requires login for preset hosts and a password for a saved username', function () {
-    $url = '/api/v1/notifications/email';
-    $this->withToken($this->bearerToken)->patchJson($url, [
-        'smtp_host' => 'smtp.gmail.com', 'smtp_port' => 587, 'smtp_encryption' => 'starttls',
-        'smtp_from_name' => 'Alerts', 'smtp_from_address' => 'alerts@example.com',
-    ])->assertOk();
-    $this->patchJson($url, ['smtp_enabled' => true])->assertUnprocessable()
-        ->assertJsonPath('errors.smtp_username.0', 'This provider needs a username.')
-        ->assertJsonPath('errors.smtp_password.0', 'This provider needs a password.');
-    $this->patchJson($url, ['smtp_host' => 'smtp.example.com', 'smtp_username' => 'user'])->assertOk();
-    $this->patchJson($url, ['smtp_enabled' => true])->assertUnprocessable()
-        ->assertJsonPath('errors.smtp_password.0', 'Enter the password for this username.');
-});
-
-test('Resend refuses to clear the saved sender', function () {
-    $url = '/api/v1/notifications/email';
-    $this->withToken($this->bearerToken)->patchJson($url, [
-        'resend_enabled' => true, 'resend_api_key' => 'key',
-        'resend_from_address' => 'alerts@example.com', 'resend_from_name' => 'Alerts',
-    ])->assertOk();
-    $this->patchJson($url, ['resend_from_name' => null])->assertUnprocessable()
-        ->assertJsonPath('errors.resend_from_name.0', 'From Name is required.');
 });

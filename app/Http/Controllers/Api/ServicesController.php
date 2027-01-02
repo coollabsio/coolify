@@ -38,7 +38,6 @@ use Spatie\Activitylog\Models\Activity;
 class ServicesController extends Controller
 {
     use Concerns\HandlesTagsApi;
-    use Concerns\ProtectsEnvironmentVariables;
     use Concerns\RequiresDeployAbility;
     use Concerns\RequiresDeployForOutsideHostPaths;
 
@@ -1631,7 +1630,6 @@ class ServicesController extends Controller
         }
 
         if ($request->has('value')) {
-            $this->validateVariableValue($env, $request->value);
             $env->value = $request->value;
         }
         if ($request->has('is_literal')) {
@@ -1766,45 +1764,37 @@ class ServicesController extends Controller
             return response()->json(['message' => 'Bulk data is required.'], 400);
         }
 
-        // A refused item changes none of the variables.
-        $updatedEnvs = DB::transaction(function () use ($service, $bulk_data): Collection {
-            $updatedEnvs = collect();
-            foreach ($bulk_data as $item) {
-                $item = Arr::only($item, ['key', 'value', 'is_literal', 'is_multiline', 'is_shown_once', 'comment', 'compose_services']);
-                if (array_key_exists('key', $item)) {
-                    $item['key'] = ValidationPatterns::normalizeEnvironmentVariableKey((string) $item['key']);
-                }
-
-                $validator = customApiValidator($item, [
-                    'key' => ValidationPatterns::environmentVariableKeyRules(),
-                    'value' => 'string|nullable',
-                    'is_literal' => 'boolean',
-                    'is_multiline' => 'boolean',
-                    'is_shown_once' => 'boolean',
-                    'comment' => 'string|nullable|max:256',
-                    ...composeServicesValidationRules($service),
-                ]);
-
-                if ($validator->fails()) {
-                    throw new HttpResponseException(response()->json([
-                        'message' => 'Validation failed.',
-                        'errors' => $validator->errors(),
-                    ], 422));
-                }
-                $key = str($item['key'])->trim()->replace(' ', '_')->value;
-                $env = $service->environment_variables()->firstOrCreate(['key' => $key, 'is_preview' => false], $item);
-                if (! $env->wasRecentlyCreated) {
-                    if (array_key_exists('value', $item)) {
-                        $this->validateVariableValue($env, $item['value']);
-                    }
-                    $env->update($item);
-                }
-
-                $updatedEnvs->push($this->removeSensitiveData($env));
+        $updatedEnvs = collect();
+        foreach ($bulk_data as $item) {
+            $item = Arr::only($item, ['key', 'value', 'is_literal', 'is_multiline', 'is_shown_once', 'comment', 'compose_services']);
+            if (array_key_exists('key', $item)) {
+                $item['key'] = ValidationPatterns::normalizeEnvironmentVariableKey((string) $item['key']);
             }
 
-            return $updatedEnvs;
-        });
+            $validator = customApiValidator($item, [
+                'key' => ValidationPatterns::environmentVariableKeyRules(),
+                'value' => 'string|nullable',
+                'is_literal' => 'boolean',
+                'is_multiline' => 'boolean',
+                'is_shown_once' => 'boolean',
+                'comment' => 'string|nullable|max:256',
+                ...composeServicesValidationRules($service),
+            ]);
+
+            if ($validator->fails()) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => $validator->errors(),
+                ], 422);
+            }
+            $key = str($item['key'])->trim()->replace(' ', '_')->value;
+            $env = $service->environment_variables()->updateOrCreate(
+                ['key' => $key],
+                $item
+            );
+
+            $updatedEnvs->push($this->removeSensitiveData($env));
+        }
 
         auditLog('api.service.env_bulk_upserted', [
             'team_id' => $teamId,
@@ -2010,7 +2000,6 @@ class ServicesController extends Controller
                 response: 404,
                 ref: '#/components/responses/404',
             ),
-            new OA\Response(response: 422, ref: '#/components/responses/422'),
         ]
     )]
     public function delete_env_by_uuid(Request $request)
@@ -2036,7 +2025,6 @@ class ServicesController extends Controller
             return response()->json(['message' => 'Environment variable not found.'], 404);
         }
 
-        $this->validateVariableDeletion($env, $service->docker_compose);
         $envKey = $env->key;
         $envUuid = $env->uuid;
         $env->forceDelete();

@@ -36,7 +36,6 @@ use App\Support\ValidationPatterns;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
-use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -50,7 +49,6 @@ class DatabasesController extends Controller
 {
     use Concerns\HandlesDatabaseImportsApi;
     use Concerns\HandlesTagsApi;
-    use Concerns\ProtectsEnvironmentVariables;
     use Concerns\RequiresDeployAbility;
     use Concerns\RequiresDeployForOutsideHostPaths;
 
@@ -167,22 +165,6 @@ class DatabasesController extends Controller
                 $request->offsetSet($field, (string) $value);
             }
         }
-    }
-
-    private const BACKUP_NOT_STARTED = ' The backup did not start, because the database is not running.';
-
-    /**
-     * Queues a backup now. DatabaseBackupJob skips a database that is not running, so this returns false for it. The
-     * database of Coolify, with the ID 0, always counts as running.
-     */
-    private function startBackup(Model $database, ScheduledDatabaseBackup $backup): bool
-    {
-        if ($database->id !== 0 && ! str($database->status)->startsWith('running')) {
-            return false;
-        }
-        dispatch(new DatabaseBackupJob($backup));
-
-        return true;
     }
 
     /**
@@ -1140,7 +1122,7 @@ class DatabasesController extends Controller
                         's3_storage_uuids' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'UUIDs of every S3 storage the backup is uploaded to. Replaces the current destinations. When s3_storage_uuid is also sent, it must be in this list and becomes the primary destination; otherwise the first entry is the primary destination.'],
                         'databases_to_backup' => ['type' => 'string', 'description' => 'Comma separated list of databases to backup'],
                         'dump_all' => ['type' => 'boolean', 'description' => 'Whether to dump all databases', 'default' => false],
-                        'backup_now' => ['type' => 'boolean', 'description' => 'Whether to trigger backup immediately after creation. The message of the answer tells when the backup did not start because the database is not running. Needs a token with the deploy permission.'],
+                        'backup_now' => ['type' => 'boolean', 'description' => 'Whether to trigger backup immediately after creation. Needs a token with the deploy permission.'],
                         'database_backup_retention_amount_locally' => ['type' => 'integer', 'description' => 'Number of backups to retain locally'],
                         'database_backup_retention_days_locally' => ['type' => 'integer', 'description' => 'Number of days to retain backups locally'],
                         'database_backup_retention_max_storage_locally' => ['type' => 'number', 'description' => 'Max storage (GB) for local backups'],
@@ -1344,7 +1326,10 @@ class DatabasesController extends Controller
             $backupConfig->syncS3Storages($s3Storages->pluck('id')->all());
         }
 
-        $backupStarted = $request->backup_now && $this->startBackup($database, $backupConfig);
+        // Trigger immediate backup if requested
+        if ($request->backup_now) {
+            dispatch(new DatabaseBackupJob($backupConfig));
+        }
 
         auditLog('api.database.backup_created', [
             'team_id' => $teamId,
@@ -1352,12 +1337,12 @@ class DatabasesController extends Controller
             'backup_uuid' => $backupConfig->uuid,
             'frequency' => $backupConfig->frequency,
             'save_s3' => (bool) $backupConfig->save_s3,
-            'backup_now' => $backupStarted,
+            'backup_now' => (bool) $request->backup_now,
         ]);
 
         return response()->json([
             'uuid' => $backupConfig->uuid,
-            'message' => 'Backup configuration created successfully.'.($request->backup_now && ! $backupStarted ? self::BACKUP_NOT_STARTED : ''),
+            'message' => 'Backup configuration created successfully.',
         ], 201);
     }
 
@@ -1402,7 +1387,7 @@ class DatabasesController extends Controller
                         'disable_local_backup' => ['type' => 'boolean', 'description' => 'Delete the local backup file after the upload to S3. Only allowed when save_s3 is true. Turning save_s3 off also turns this off.'],
                         's3_storage_uuid' => ['type' => 'string', 'description' => 'Primary S3 storage UUID. Sent without s3_storage_uuids, it selects this storage as the only destination; when it is already a destination, it becomes the primary destination and the other destinations stay.'],
                         's3_storage_uuids' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'UUIDs of every S3 storage the backup is uploaded to. Replaces the current destinations. When s3_storage_uuid is also sent, it must be in this list and becomes the primary destination; otherwise the first entry is the primary destination.'],
-                        'backup_now' => ['type' => 'boolean', 'description' => 'Whether to take a backup now or not. The message of the answer tells when the backup did not start because the database is not running. Needs a token with the deploy permission.'],
+                        'backup_now' => ['type' => 'boolean', 'description' => 'Whether to take a backup now or not. Needs a token with the deploy permission.'],
                         'enabled' => ['type' => 'boolean', 'description' => 'Whether the backup is enabled or not'],
                         'databases_to_backup' => ['type' => 'string', 'description' => 'Comma separated list of databases to backup'],
                         'dump_all' => ['type' => 'boolean', 'description' => 'Whether all databases are dumped or not'],
@@ -1597,18 +1582,20 @@ class DatabasesController extends Controller
             $backupConfig->syncS3Storages($storageIds->all());
         }
 
-        $backupStarted = $request->backup_now && $this->startBackup($database, $backupConfig);
+        if ($request->backup_now) {
+            dispatch(new DatabaseBackupJob($backupConfig));
+        }
 
         auditLog('api.database.backup_updated', [
             'team_id' => $teamId,
             'backup_uuid' => $backupConfig->uuid,
             'database_id' => $backupConfig->database_id,
             'changed_fields' => array_values(array_intersect($backupConfigFields, array_keys($request->all()))),
-            'backup_now' => $backupStarted,
+            'backup_now' => (bool) $request->backup_now,
         ]);
 
         return response()->json([
-            'message' => 'Database backup configuration updated'.($request->backup_now && ! $backupStarted ? '.'.self::BACKUP_NOT_STARTED : ''),
+            'message' => 'Database backup configuration updated',
         ]);
     }
 
@@ -4231,7 +4218,6 @@ class DatabasesController extends Controller
         }
 
         if ($request->has('value')) {
-            $this->validateVariableValue($env, $request->value);
             $env->value = $request->value;
         }
         if ($request->has('is_literal')) {
@@ -4362,44 +4348,36 @@ class DatabasesController extends Controller
             return response()->json(['message' => 'Bulk data is required.'], 400);
         }
 
-        // A refused item changes none of the variables.
-        $updatedEnvs = DB::transaction(function () use ($database, $bulk_data): Collection {
-            $updatedEnvs = collect();
-            foreach ($bulk_data as $item) {
-                $item = Arr::only($item, ['key', 'value', 'is_literal', 'is_multiline', 'is_shown_once', 'comment']);
-                if (array_key_exists('key', $item)) {
-                    $item['key'] = ValidationPatterns::normalizeEnvironmentVariableKey((string) $item['key']);
-                }
-
-                $validator = customApiValidator($item, [
-                    'key' => ValidationPatterns::environmentVariableKeyRules(),
-                    'value' => 'string|nullable',
-                    'is_literal' => 'boolean',
-                    'is_multiline' => 'boolean',
-                    'is_shown_once' => 'boolean',
-                    'comment' => 'string|nullable|max:256',
-                ]);
-
-                if ($validator->fails()) {
-                    throw new HttpResponseException(response()->json([
-                        'message' => 'Validation failed.',
-                        'errors' => $validator->errors(),
-                    ], 422));
-                }
-                $key = str($item['key'])->trim()->replace(' ', '_')->value;
-                $env = $database->environment_variables()->firstOrCreate(['key' => $key, 'is_preview' => false], $item);
-                if (! $env->wasRecentlyCreated) {
-                    if (array_key_exists('value', $item)) {
-                        $this->validateVariableValue($env, $item['value']);
-                    }
-                    $env->update($item);
-                }
-
-                $updatedEnvs->push($this->removeSensitiveEnvData($env));
+        $updatedEnvs = collect();
+        foreach ($bulk_data as $item) {
+            $item = Arr::only($item, ['key', 'value', 'is_literal', 'is_multiline', 'is_shown_once', 'comment']);
+            if (array_key_exists('key', $item)) {
+                $item['key'] = ValidationPatterns::normalizeEnvironmentVariableKey((string) $item['key']);
             }
 
-            return $updatedEnvs;
-        });
+            $validator = customApiValidator($item, [
+                'key' => ValidationPatterns::environmentVariableKeyRules(),
+                'value' => 'string|nullable',
+                'is_literal' => 'boolean',
+                'is_multiline' => 'boolean',
+                'is_shown_once' => 'boolean',
+                'comment' => 'string|nullable|max:256',
+            ]);
+
+            if ($validator->fails()) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => $validator->errors(),
+                ], 422);
+            }
+            $key = str($item['key'])->trim()->replace(' ', '_')->value;
+            $env = $database->environment_variables()->updateOrCreate(
+                ['key' => $key],
+                $item
+            );
+
+            $updatedEnvs->push($this->removeSensitiveEnvData($env));
+        }
 
         auditLog('api.database.env_bulk_upserted', [
             'team_id' => $teamId,

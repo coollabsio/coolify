@@ -1,6 +1,4 @@
 ---
 type: fixed
 ---
-Notification channels that the API turned on without their required fields
-
-- The API answers `422` and names the missing field. It also removes the ntfy login that the selected method does not use
+Unused ntfy login that the API kept after a change of the authentication method

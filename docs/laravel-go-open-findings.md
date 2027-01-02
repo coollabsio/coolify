@@ -12,6 +12,7 @@ These are known problems, copied code and missing proof in `backend/` and in the
 | ID | Finding | Location | Fix | State |
 | --- | --- | --- | --- | --- |
 | M2 | The comparisons have never run on GitHub. The workflow runs them each night on `next` or by hand, and GitHub knows both only when the file is on the default branch. A pull request checks only Go. | `.github/workflows/laravel-go.yaml` | Move the workflow to `main`, or run the scripts on a developer computer before a Go release. | Confirmed |
+| M3 | Go and PHP give different answers until `next` is merged and Go has its API checks. This branch no longer has its own PHP version of these checks: a bulk update of variables that saves all or nothing, required variables and variables of the Compose file, required fields of notification channels, and `backup_now` on a stopped database. | [#13113](https://github.com/coollabsio/coolify/pull/13113), `api/variables/`, `api/notifications/`, `api/databases/backups.go` | Merge `next`. In conflicts, use the code of `next`, but keep the team check of `s3_storage_uuid`, the removal of the unused ntfy login, and the model as the third argument of `isPublicPortAlreadyUsed()`. Then give Go the same status codes and messages. | Confirmed |
 
 ## Security
 
