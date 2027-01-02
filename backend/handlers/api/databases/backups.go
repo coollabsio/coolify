@@ -30,7 +30,7 @@ func validateBackup(c *apiwrite.Call, in apiwrite.Input, frequency string) *apiw
 		if !ok {
 			return nil // Laravel skips "exists" after another rule failed.
 		}
-		if found, err := models.Exists[models.S3Storage](c.Ctx, "uuid=$1", uuid); err != nil || !found {
+		if found, err := models.ExistsOwned[models.S3Storage](c.Ctx, c.P.TeamID, "uuid=$2", uuid); err != nil || !found {
 			return []string{"The selected :attribute is invalid."}
 		}
 		return nil

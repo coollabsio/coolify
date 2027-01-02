@@ -42,6 +42,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use OpenApi\Attributes as OA;
 
 class DatabasesController extends Controller
@@ -1207,7 +1208,7 @@ class DatabasesController extends Controller
             'disable_local_backup' => 'boolean',
             'dump_all' => 'boolean',
             'backup_now' => 'boolean|nullable',
-            's3_storage_uuid' => 'string|exists:s3_storages,uuid|nullable',
+            's3_storage_uuid' => ['string', Rule::exists('s3_storages', 'uuid')->where('team_id', $teamId), 'nullable'],
             's3_storage_uuids' => 'array',
             's3_storage_uuids.*' => 'string|distinct',
             'databases_to_backup' => 'string|nullable',
@@ -1463,7 +1464,7 @@ class DatabasesController extends Controller
             'backup_now' => 'boolean|nullable',
             'enabled' => 'boolean',
             'dump_all' => 'boolean',
-            's3_storage_uuid' => 'string|exists:s3_storages,uuid|nullable',
+            's3_storage_uuid' => ['string', Rule::exists('s3_storages', 'uuid')->where('team_id', $teamId), 'nullable'],
             's3_storage_uuids' => 'array',
             's3_storage_uuids.*' => 'string|distinct',
             'databases_to_backup' => 'string|nullable',
