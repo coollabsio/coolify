@@ -18,6 +18,7 @@ import (
 	"app/internal/access"
 	"app/internal/contain"
 	"app/internal/inertia"
+	"app/internal/outbound"
 	"app/internal/phpvalue"
 )
 
@@ -106,24 +107,37 @@ func (h Hop) Props() inertia.Props {
 
 // Check is PostQuantum::checkDomains(): the TLS connections to each domain, through its DNS records and at the address of the
 // proxy. proxy can be empty.
-func Check(ctx context.Context, domains []string, proxy string) (map[string][]Hop, error) {
+func Check(ctx context.Context, client *outbound.Client, domains []string, proxy string) (map[string][]Hop, error) {
 	type result struct {
 		visitors, proxy Hop
 		errs            [2]error
 	}
 	ctx, cancel := context.WithTimeout(ctx, checkTime)
 	defer cancel()
+	proxy = strings.Trim(proxy, "[]")
+	if len(domains) > 0 && proxy != "" && client.Cloud {
+		proxy = checkedAddress(ctx, client, proxy)
+	}
 	results := make([]result, len(domains))
 	var wait sync.WaitGroup
 	for i, domain := range domains {
 		wait.Go(func() {
-			results[i].errs[0] = contain.Panic(func() (err error) { results[i].visitors, err = connect(ctx, domain, domain); return err })
-		})
-		if proxy != "" {
-			wait.Go(func() {
-				results[i].errs[1] = contain.Panic(func() (err error) { results[i].proxy, err = connect(ctx, domain, proxy); return err })
+			results[i].errs[0] = contain.Panic(func() (err error) {
+				address := checkedAddress(ctx, client, domain)
+				if address == "" {
+					results[i].visitors.Error = "Not checked. Address blocked or unresolved."
+					results[i].proxy = results[i].visitors
+					return nil
+				}
+				if proxy != "" {
+					wait.Go(func() {
+						results[i].errs[1] = contain.Panic(func() (err error) { results[i].proxy, err = connect(ctx, domain, proxy); return err })
+					})
+				}
+				results[i].visitors, err = connect(ctx, domain, address)
+				return err
 			})
-		}
+		})
 	}
 	wait.Wait()
 	checked := map[string][]Hop{}
@@ -138,6 +152,26 @@ func Check(ctx context.Context, domains []string, proxy string) (map[string][]Ho
 		checked[domain] = hops(r.visitors, r.proxy)
 	}
 	return checked, nil
+}
+
+func checkedAddress(ctx context.Context, client *outbound.Client, host string) string {
+	if ip, ok := outbound.ParseIP(host); ok && ip.Is6() {
+		host = "[" + host + "]"
+	}
+	target, err := client.Resolve(ctx, outbound.Rule{}, "https://"+host)
+	if err != nil {
+		return ""
+	}
+	address := target.Host
+	for i, ip := range target.IPs {
+		if i == 0 || ip.Is4() {
+			address = ip.String()
+		}
+		if ip.Is4() {
+			break
+		}
+	}
+	return address
 }
 
 // hops adds the service in front of the proxy, for example Cloudflare.

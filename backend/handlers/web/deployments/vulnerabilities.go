@@ -101,7 +101,7 @@ func CheckPostQuantum(p *resources.Page) (*webauth.Response, error) {
 	if err := p.Unit.Commit(); err != nil {
 		return nil, err
 	}
-	checked, err := postquantum.Check(p.Context, secure, address)
+	checked, err := postquantum.Check(p.Context, p.Unit.HTTP, secure, address)
 	if err != nil {
 		return nil, err
 	}

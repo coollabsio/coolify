@@ -5,12 +5,16 @@ namespace App\Support;
 use App\Enums\ProxyTypes;
 use App\Models\Application;
 use App\Models\Server;
+use App\Rules\SafeWebhookUrl;
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Process\Pool;
 use Illuminate\Support\Facades\Process;
+use RuntimeException;
 
 class PostQuantum
 {
+    private const EMPTY_TLS = ['error' => null, 'key_exchange' => null, 'certificate' => null, 'ca' => null, 'old_tls' => null, 'rsa_key_exchange' => false, 'address' => null, 'leaf' => null];
+
     private const CURVES = ['prime256v1' => 'P-256', 'secp384r1' => 'P-384', 'secp521r1' => 'P-521'];
 
     public static function isPostQuantum(?string $algorithm): ?bool
@@ -84,9 +88,18 @@ class PostQuantum
      */
     public static function checkDomains(array $domains, ?string $proxyAddress): array
     {
+        $proxyAddress = trim((string) $proxyAddress, ' []');
+        if ($domains !== [] && $proxyAddress !== '' && isCloud()) {
+            $proxyAddress = self::checkedAddress($proxyAddress);
+        }
+
         $connections = [];
         foreach ($domains as $domain) {
-            $connections["{$domain} visitors"] = [$domain, $domain];
+            $address = self::checkedAddress($domain);
+            if ($address === null) {
+                continue;
+            }
+            $connections["{$domain} visitors"] = [$domain, $address];
             if (filled($proxyAddress)) {
                 $connections["{$domain} proxy"] = [$domain, $proxyAddress];
             }
@@ -95,7 +108,9 @@ class PostQuantum
 
         $checked = [];
         foreach ($domains as $domain) {
-            $visitors = $results["{$domain} visitors"];
+            $visitors = $results["{$domain} visitors"] ?? [
+                ...self::EMPTY_TLS, 'error' => 'Not checked. Address blocked or unresolved.',
+            ];
             $proxy = $results["{$domain} proxy"] ?? $visitors;
             $inFront = match (true) {
                 isCloudflareIp((string) $visitors['address']) => 'Cloudflare',
@@ -108,6 +123,19 @@ class PostQuantum
         }
 
         return $checked;
+    }
+
+    private static function checkedAddress(string $host): ?string
+    {
+        if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+            $host = "[{$host}]";
+        }
+
+        try {
+            return SafeWebhookUrl::pinnedAddress("https://{$host}", ['https']);
+        } catch (RuntimeException) {
+            return null;
+        }
     }
 
     /**
@@ -135,7 +163,7 @@ class PostQuantum
     {
         $output = $current->output();
         preg_match('/^Connecting to (\S+)/m', $current->errorOutput(), $connected);
-        $tls = ['error' => null, 'key_exchange' => null, 'certificate' => null, 'ca' => null, 'old_tls' => null, 'rsa_key_exchange' => false, 'address' => $connected[1] ?? null, 'leaf' => null];
+        $tls = [...self::EMPTY_TLS, 'address' => $connected[1] ?? null];
         if (! str_contains($output, 'CONNECTED(')) {
             return [...$tls, 'error' => 'Could not connect from Coolify'];
         }
