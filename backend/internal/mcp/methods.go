@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"encoding/base64"
+	"errors"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -180,6 +181,9 @@ func callTool(c *call, q message) (*methodResult, error) {
 // attempt is callHandler() for prompts and resources, which reply with a JSON-RPC error.
 func (c *call) attempt(fn func(*call) (*response, error)) (*response, error) {
 	reply, err := c.guard(fn)
+	if refused, ok := errors.AsType[*rpcError](err); ok {
+		return nil, refused
+	}
 	if err != nil {
 		c.s.report(err)
 		return nil, &rpcError{code: internalError, message: "An internal server error occurred."}

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Enums\AccessLevel;
+use App\Exceptions\GithubAppException;
 use App\Http\Controllers\Controller;
 use App\Models\GithubApp;
 use App\Models\PrivateKey;
@@ -28,6 +29,14 @@ class GithubController extends Controller
         if (! app(AccessResolver::class)->allowsTeamWide(auth()->user(), AccessLevel::Write, $teamId)) {
             throw new AuthorizationException('You need write access on the whole team to use team credentials, such as private keys, git sources, and S3 storages.');
         }
+    }
+
+    /** The answer when Coolify cannot use the GitHub App, or when GitHub does not answer. */
+    private function githubFailure(\Throwable $e): JsonResponse|string
+    {
+        $failure = GithubAppException::from($e);
+
+        return $failure ? response()->json(['message' => $failure->getMessage()], $failure->getCode()) : handleError($e);
     }
 
     private function findTeamGithubApp(mixed $id, int|string $teamId): GithubApp
@@ -372,6 +381,8 @@ class GithubController extends Controller
                 response: 404,
                 ref: '#/components/responses/404',
             ),
+            new OA\Response(response: 422, description: 'The private key of the GitHub App is missing or not valid.'),
+            new OA\Response(response: 502, description: 'GitHub gave no installation token or did not answer.'),
         ]
     )]
     public function load_repositories($github_app_id)
@@ -422,7 +433,7 @@ class GithubController extends Controller
         } catch (ModelNotFoundException $e) {
             return response()->json(['message' => 'GitHub app not found.'], 404);
         } catch (\Throwable $e) {
-            return handleError($e);
+            return $this->githubFailure($e);
         }
     }
 
@@ -488,6 +499,8 @@ class GithubController extends Controller
                 response: 404,
                 ref: '#/components/responses/404',
             ),
+            new OA\Response(response: 422, description: 'The private key of the GitHub App is missing or not valid.'),
+            new OA\Response(response: 502, description: 'GitHub gave no installation token or did not answer.'),
         ]
     )]
     public function load_branches($github_app_id, $owner, $repo)
@@ -535,7 +548,7 @@ class GithubController extends Controller
         } catch (ModelNotFoundException $e) {
             return response()->json(['message' => 'GitHub app not found.'], 404);
         } catch (\Throwable $e) {
-            return handleError($e);
+            return $this->githubFailure($e);
         }
     }
 

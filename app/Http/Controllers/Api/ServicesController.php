@@ -8,6 +8,7 @@ use App\Actions\Service\RestartService;
 use App\Actions\Service\StartService;
 use App\Actions\Service\StopService;
 use App\Exceptions\ComposeRejectedException;
+use App\Exceptions\RemoteCommandException;
 use App\Http\Controllers\Controller;
 use App\Jobs\DeleteResourceJob;
 use App\Jobs\ServerStorageSaveJob;
@@ -2225,6 +2226,7 @@ class ServicesController extends Controller
                 response: 400,
                 ref: '#/components/responses/400',
             ),
+            new OA\Response(response: 502, description: 'The server did not answer, or a command on it failed.'),
             new OA\Response(
                 response: 404,
                 ref: '#/components/responses/404',
@@ -2254,7 +2256,11 @@ class ServicesController extends Controller
         if ($service->isStarting()) {
             return response()->json(['message' => 'There is a deployment in progress.'], 400);
         }
-        $activity = StartService::run($service, true);
+        try {
+            $activity = StartService::run($service, true);
+        } catch (RemoteCommandException $e) {
+            return response()->json(['message' => $e->getMessage()], 502);
+        }
 
         auditLog('api.service.deployed', [
             'team_id' => $teamId,
@@ -2424,6 +2430,7 @@ class ServicesController extends Controller
                 response: 400,
                 ref: '#/components/responses/400',
             ),
+            new OA\Response(response: 502, description: 'The server did not answer, or a command on it failed.'),
             new OA\Response(
                 response: 404,
                 ref: '#/components/responses/404',
@@ -2451,7 +2458,11 @@ class ServicesController extends Controller
             return response()->json(['message' => 'There is a deployment in progress.'], 400);
         }
         $pullLatest = $request->boolean('latest');
-        $activity = RestartService::run($service, $pullLatest);
+        try {
+            $activity = RestartService::run($service, $pullLatest);
+        } catch (RemoteCommandException $e) {
+            return response()->json(['message' => $e->getMessage()], 502);
+        }
 
         auditLog('api.service.restarted', [
             'team_id' => $teamId,

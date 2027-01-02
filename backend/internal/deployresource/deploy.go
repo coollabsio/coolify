@@ -54,7 +54,7 @@ func Deploy(c *apiwrite.Call, target *apiwrite.Resource, o Options) (result outc
 	kind := target.Model.Type
 	if o.PullRequest != 0 {
 		if kind != "application" {
-			return result, errors.New("only an application has previews")
+			return outcome{Message: fmt.Sprintf("Pull request %d not found for this resource.", o.PullRequest)}, nil
 		}
 		if target.Text("build_pack") == "dockerimage" && !allowed {
 			return outcome{Message: "Unauthorized to deploy this application."}, nil
@@ -174,7 +174,7 @@ func startService(c *apiwrite.Call, resource *apiwrite.Resource) (outcome, error
 		return outcome{Message: refusal.Message}, nil
 	}
 	if err != nil {
-		return outcome{}, err
+		return outcome{}, lifecycle.ServerFailure(err)
 	}
 	return outcome{Message: "Service " + service.Name + " started. It could take a while, be patient.", Activity: activity},
 		c.Audit("api.service.deployed", apiwrite.M("team_id", c.P.TeamID, "service_uuid", service.UUID, "service_name", service.Name, "activity_id", activity))

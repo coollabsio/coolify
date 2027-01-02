@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -92,31 +93,44 @@ func TestCheckOrigin(t *testing.T) {
 	}
 }
 
-func TestSearchResources(t *testing.T) {
+// testCall is a call of team 1 on a new SQLite database with the given rows.
+func testCall(t *testing.T, tool string, rows ...sqltext.SQL) *call {
+	t.Helper()
 	t.Setenv("COOLIFY_VERSION", "4.7.13")
-	address := "sqlite:" + filepath.Join(t.TempDir(), "search.sqlite")
+	address := "sqlite:" + filepath.Join(t.TempDir(), "mcp.sqlite")
 	db, err := database.Open(address, database.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 	if err := schema.CreateSQLite(t.Context(), address, db, migrations.Services{Log: t.Logf}); err != nil {
 		t.Fatal(err)
 	}
-	for _, query := range []sqltext.SQL{
-		"INSERT INTO instance_settings (id) VALUES (0)",
-		"INSERT INTO teams (id,name) VALUES (1,'team')",
-		"INSERT INTO projects (id,uuid,name,team_id) VALUES (1,'first','App!12',1),(2,'second','App!_%',1)",
-	} {
+	for _, query := range append([]sqltext.SQL{"INSERT INTO instance_settings (id) VALUES (0)", "INSERT INTO teams (id,name) VALUES (1,'team')"}, rows...) {
 		if _, err := db.Exec(query); err != nil {
 			t.Fatal(err)
 		}
 	}
 	c := &call{
 		s:   &Server{DB: db, Write: &apiwrite.Service{DB: db, Effects: &access.Effects{Writer: db}}},
-		ctx: t.Context(), r: httptest.NewRequest(http.MethodPost, "/mcp", nil), name: "search_resources",
+		ctx: t.Context(), r: httptest.NewRequest(http.MethodPost, "/mcp", nil), name: tool,
 	}
-	c.p.TeamID = 1
+	c.p = access.Member(1, 1, "owner", nil)
+	return c
+}
+
+func TestResourceOfAnUnknownApplicationIsNoInternalError(t *testing.T) {
+	c := testCall(t, "")
+	c.args = m()
+	_, err := readResource(c, message{params: m("uri", "coolify://application/unknown")})
+	var refused *rpcError
+	if !errors.As(err, &refused) || refused.code != invalidParams || refused.message != "Application [unknown] not found." {
+		t.Errorf("got %#v", err)
+	}
+}
+
+func TestSearchResources(t *testing.T) {
+	c := testCall(t, "search_resources", "INSERT INTO projects (id,uuid,name,team_id) VALUES (1,'first','App!12',1),(2,'second','App!_%',1)")
 	search := func(query string, limit int) *response {
 		t.Helper()
 		c.args = m("query", query, "limit", limit)

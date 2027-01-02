@@ -316,6 +316,9 @@ func githubSource(c *apiwrite.Call, uuid, repository string) (*apiwrite.Map, err
 		}
 		return nil, apiwrite.FailMessage(status, known.Message)
 	}
+	if status, message, ok := gitsource.AppFailure(err); ok {
+		return nil, apiwrite.FailMessage(status, message)
+	}
 	if err != nil {
 		return nil, err
 	}

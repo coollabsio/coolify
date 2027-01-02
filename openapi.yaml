@@ -8402,6 +8402,8 @@ paths:
           $ref: '#/components/responses/401'
         '400':
           $ref: '#/components/responses/400'
+        '502':
+          description: 'The server did not answer, or a command on it failed.'
       security:
         -
           bearerAuth: []
@@ -9381,6 +9383,10 @@ paths:
           $ref: '#/components/responses/401'
         '404':
           $ref: '#/components/responses/404'
+        '422':
+          description: 'The private key of the GitHub App is missing or not valid.'
+        '502':
+          description: 'GitHub gave no installation token or did not answer.'
       security:
         -
           bearerAuth: []
@@ -9428,6 +9434,10 @@ paths:
           $ref: '#/components/responses/401'
         '404':
           $ref: '#/components/responses/404'
+        '422':
+          description: 'The private key of the GitHub App is missing or not valid.'
+        '502':
+          description: 'GitHub gave no installation token or did not answer.'
       security:
         -
           bearerAuth: []
@@ -17184,6 +17194,8 @@ paths:
           $ref: '#/components/responses/401'
         '400':
           $ref: '#/components/responses/400'
+        '502':
+          description: 'The server did not answer, or a command on it failed.'
         '404':
           $ref: '#/components/responses/404'
       security:
@@ -17265,6 +17277,8 @@ paths:
           $ref: '#/components/responses/401'
         '400':
           $ref: '#/components/responses/400'
+        '502':
+          description: 'The server did not answer, or a command on it failed.'
         '404':
           $ref: '#/components/responses/404'
       security:

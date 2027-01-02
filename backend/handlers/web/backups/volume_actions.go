@@ -9,6 +9,7 @@ import (
 	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/backupschedules"
+	"app/internal/backupstorage"
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
@@ -240,7 +241,14 @@ func DeleteVolumeSchedule(c *webauth.Context) (*webauth.Response, error) {
 	}
 	local, copies := chosen(c, "delete_associated_backups_locally"), chosen(c, "delete_associated_backups_s3")
 	if err := files.DeleteVolumeSchedule(c, v.Volume, local, copies); err != nil {
-		return c.JSON(http.StatusInternalServerError, inertia.P("message", "Could not delete the backup schedule: "+err.Error()))
+		// As in the API: a backup still runs, or its archives cannot be deleted now.
+		status := http.StatusInternalServerError
+		_, busy := errors.AsType[backupschedules.Refusal](err)
+		_, failed := errors.AsType[*remote.Error](err)
+		if _, known := backupstorage.Reason(err); busy || failed || known {
+			status = http.StatusConflict
+		}
+		return c.JSON(status, inertia.P("message", "Could not delete the backup schedule: "+err.Error()))
 	}
 	if err := c.Write(func(u *apiwrite.Unit) error {
 		return u.Audit("ui.volume_backup.schedule_deleted", v.AuditContext("delete_local_archives", local, "delete_s3_archives", copies))

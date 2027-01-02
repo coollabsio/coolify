@@ -5,6 +5,7 @@ package lifecycle
 
 import (
 	"errors"
+	"net/http"
 	"strings"
 
 	"app/internal/apiwrite"
@@ -200,6 +201,14 @@ func ServiceStatus(u *apiwrite.Unit, service *models.Service) (string, error) {
 		parts = append(parts, part)
 	}
 	return resourcestatus.ServiceStatus(parts), rows.Err()
+}
+
+// ServerFailure is the 502 of the API when the server does not answer or a command on it failed. Other errors stay.
+func ServerFailure(err error) error {
+	if failed, ok := errors.AsType[*remote.Error](err); ok {
+		return apiwrite.FailMessage(http.StatusBadGateway, failed.Message)
+	}
+	return err
 }
 
 // Message is the text of an error that the user can solve, for example in the Compose file, the secret manager or on the server.

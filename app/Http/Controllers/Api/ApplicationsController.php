@@ -10,6 +10,7 @@ use App\Actions\Application\StopApplication;
 use App\Enums\BuildPackTypes;
 use App\Enums\HttpBasicAuthHashAlgorithm;
 use App\Enums\LoadBalancerStrategy;
+use App\Exceptions\GithubAppException;
 use App\Http\Controllers\Api\Concerns\HandlesTerminalApi;
 use App\Http\Controllers\Controller;
 use App\Jobs\DeleteResourceJob;
@@ -37,6 +38,7 @@ use App\Services\Dns\ResourceDnsRecords;
 use App\Services\DockerImageParser;
 use App\Support\DomainPortOverrides;
 use App\Support\ValidationPatterns;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -5843,7 +5845,12 @@ class ApplicationsController extends Controller
 
         try {
             return app(LookupGitAppRepository::class)->github($githubApp, $gitRepository);
-        } catch (\RuntimeException $e) {
+        } catch (\Throwable $e) {
+            $e = GithubAppException::from($e) ?? $e;
+            if (! $e instanceof \RuntimeException || $e instanceof QueryException) {
+                throw $e;
+            }
+
             return response()->json(['message' => $e->getMessage()], $e->getCode() ?: 400);
         }
     }

@@ -330,6 +330,12 @@ func githubMessage(err error) (string, bool) {
 	if refused, ok := errors.AsType[*outbound.ConnectionError](err); ok {
 		return refused.Message, true
 	}
+	if app, ok := errors.AsType[*gitsource.AppError](err); ok {
+		return app.Message, true
+	}
+	if refused, ok := errors.AsType[outbound.RefusedURL](err); ok {
+		return refused.Error(), true
+	}
 	return resourcepage.Shown(err)
 }
 

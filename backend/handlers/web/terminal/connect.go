@@ -263,6 +263,9 @@ func Containers(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	found, err := resource.choices(c)
+	if failed, ok := errors.AsType[*remote.Error](err); ok {
+		return c.JSON(http.StatusBadGateway, inertia.P("message", failed.Message))
+	}
 	if err != nil {
 		return nil, err
 	}

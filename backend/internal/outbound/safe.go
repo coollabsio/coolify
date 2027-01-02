@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -192,25 +191,30 @@ func (t Target) addresses() []netip.Addr {
 	return out
 }
 
+// RefusedURL tells why a request cannot go to an address.
+type RefusedURL string
+
+func (r RefusedURL) Error() string { return string(r) }
+
 // Resolve is SafeWebhookUrl::resolveUrlForRequest(). The connection must use the returned addresses,
 // so a DNS change after the check cannot send it elsewhere.
 func (c *Client) Resolve(ctx context.Context, rule Rule, url string) (Target, error) {
 	parsed, ok := parseURL(url)
 	if !ok || strings.ContainsAny(url, "{}") {
-		return Target{}, errors.New("Webhook URL is invalid.")
+		return Target{}, RefusedURL("Webhook URL is invalid.")
 	}
 	if parsed.host == "" {
-		return Target{}, errors.New("Webhook URL host could not be resolved.")
+		return Target{}, RefusedURL("Webhook URL host could not be resolved.")
 	}
 	if strings.HasSuffix(parsed.host, ".") {
-		return Target{}, errors.New("Webhook URL host must not end with a trailing dot.")
+		return Target{}, RefusedURL("Webhook URL host must not end with a trailing dot.")
 	}
 	if !slices.Contains(rule.schemes(), parsed.scheme) {
-		return Target{}, errors.New("Webhook URL scheme is unsafe.")
+		return Target{}, RefusedURL("Webhook URL scheme is unsafe.")
 	}
 	host := normalizeHost(parsed.host)
 	if !validHost(host) {
-		return Target{}, errors.New("Webhook URL host is invalid.")
+		return Target{}, RefusedURL("Webhook URL host is invalid.")
 	}
 	port := parsed.port
 	if port == 0 {
@@ -219,21 +223,21 @@ func (c *Client) Resolve(ctx context.Context, rule Rule, url string) (Target, er
 	s := c.loadSettings(ctx)
 	if ip, ok := ParseIP(host); ok {
 		if !s.allowedIP(rule, ip, host) {
-			return Target{}, errors.New("Webhook URL resolved to an unsafe IP address.")
+			return Target{}, RefusedURL("Webhook URL resolved to an unsafe IP address.")
 		}
 		return Target{Host: host, Port: port}, nil
 	}
 	ips := c.lookup(ctx, s, rule, host)
 	if len(ips) == 0 {
-		return Target{}, errors.New("Webhook URL host could not be resolved.")
+		return Target{}, RefusedURL("Webhook URL host could not be resolved.")
 	}
 	for _, ip := range ips {
 		if !s.allowedIP(rule, ip, host) {
-			return Target{}, errors.New("Webhook URL resolved to an unsafe IP address.")
+			return Target{}, RefusedURL("Webhook URL resolved to an unsafe IP address.")
 		}
 	}
 	if blockedHost(rule, host) && !s.allowedHost(rule, host) {
-		return Target{}, errors.New("Webhook URL host is unsafe.")
+		return Target{}, RefusedURL("Webhook URL host is unsafe.")
 	}
 	return Target{host, port, ips}, nil
 }

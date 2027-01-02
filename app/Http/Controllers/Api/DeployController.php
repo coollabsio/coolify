@@ -7,6 +7,7 @@ use App\Actions\Database\StartDatabase;
 use App\Actions\Service\StartService;
 use App\Enums\ApplicationDeploymentStatus;
 use App\Enums\CancelPreviousDeployments;
+use App\Exceptions\RemoteCommandException;
 use App\Http\Controllers\Controller;
 use App\Jobs\SyncGithubDeploymentJob;
 use App\Models\Application;
@@ -385,6 +386,7 @@ class DeployController extends Controller
                 response: 400,
                 ref: '#/components/responses/400',
             ),
+            new OA\Response(response: 502, description: 'The server did not answer, or a command on it failed.'),
 
         ]
     )]
@@ -425,10 +427,14 @@ class DeployController extends Controller
         if ($dockerTag && $tags) {
             return response()->json(['message' => 'You can only use tag or docker_tag, not both.'], 400);
         }
-        if ($tags) {
-            return $this->by_tags($tags, $teamId, $force, $cancelPrevious);
-        } elseif ($uuids) {
-            return $this->by_uuids($uuids, $teamId, $force, $pr, $dockerTag, $cancelPrevious);
+        try {
+            if ($tags) {
+                return $this->by_tags($tags, $teamId, $force, $cancelPrevious);
+            } elseif ($uuids) {
+                return $this->by_uuids($uuids, $teamId, $force, $pr, $dockerTag, $cancelPrevious);
+            }
+        } catch (RemoteCommandException $e) {
+            return response()->json(['message' => $e->getMessage()], 502);
         }
 
         return response()->json(['message' => 'You must provide uuid or tag.'], 400);
@@ -469,7 +475,7 @@ class DeployController extends Controller
                         $preview = $this->upsertDockerImagePreview($resource, $pr, $dockerTag, $preview);
                         $dockerTagForResource = $preview?->docker_registry_image_tag;
                     } else {
-                        $preview = $resource->previews()->where('pull_request_id', $pr)->first();
+                        $preview = $resource instanceof Application ? $resource->previews()->where('pull_request_id', $pr)->first() : null;
                     }
                     if (! $preview) {
                         $deployments->push(['message' => "Pull request {$pr} not found for this resource.", 'resource_uuid' => $uuid]);

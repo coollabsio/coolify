@@ -27,7 +27,7 @@ func applicationResource(c *call) (*response, error) {
 		return nil, err
 	}
 	if app == nil {
-		return &response{text: "Application [" + uuid + "] not found.", failed: true}, nil
+		return nil, &rpcError{code: invalidParams, message: "Application [" + uuid + "] not found."}
 	}
 	more, err := c.one("SELECT git_branch,build_pack FROM applications WHERE id=$1", app.id)
 	if err != nil {

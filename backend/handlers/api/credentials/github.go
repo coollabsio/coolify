@@ -240,6 +240,13 @@ func githubGet(query url.Values) gitsource.GithubRequest {
 	return gitsource.GithubRequest{Query: query, Timeout: 20 * time.Second, Retry: gitsource.GithubRetryShort()}
 }
 
+func githubFailure(err error) error {
+	if status, message, ok := gitsource.AppFailure(err); ok {
+		return apiwrite.FailMessage(status, message)
+	}
+	return err
+}
+
 // Repositories is GithubController::load_repositories().
 func Repositories(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.AuthorizeTeam("write", useTeamCredentials); err != nil {
@@ -254,7 +261,7 @@ func Repositories(c *apiwrite.Call) (*apiwrite.Response, error) {
 	for page := 1; page <= maxPages; page++ {
 		response, err := client.GithubDo(c.Ctx, github, "/installation/repositories", githubGet(url.Values{"per_page": {"100"}, "page": {strconv.Itoa(page)}}))
 		if err != nil {
-			return nil, err
+			return nil, githubFailure(err)
 		}
 		body := object(response)
 		if response.Status != 200 {
@@ -316,7 +323,7 @@ func Branches(c *apiwrite.Call) (*apiwrite.Response, error) {
 	c.SlowReply(5 * time.Minute)
 	response, err := client.GithubDo(c.Ctx, github, path+"/branches", githubGet(nil))
 	if err != nil {
-		return nil, err
+		return nil, githubFailure(err)
 	}
 	if response.Status != 200 {
 		return apiwrite.JSON(response.Status, apiwrite.M("message", "Error loading branches from GitHub.", "error", object(response).Get("message")))

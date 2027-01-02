@@ -54,7 +54,7 @@ func refused(err error) error {
 	if refusal, ok := errors.AsType[*lifecycle.Refusal](err); ok {
 		return apiwrite.FailMessage(400, refusal.Message)
 	}
-	return err
+	return lifecycle.ServerFailure(err)
 }
 
 // Stop queues the stop of all containers of a service.

@@ -2862,6 +2862,14 @@ it('shows the repository address of an application without its credentials', fun
     'no credentials' => ['git@git.example.com:acme/shop.git', 'git@git.example.com:acme/shop.git'],
 ]);
 
+it('answers invalid params for the resource of an unknown application', function () {
+    $this->withToken(mcpReadToken())->postJson('/mcp', [
+        'jsonrpc' => '2.0', 'id' => 1, 'method' => 'resources/read', 'params' => ['uri' => 'coolify://application/unknown'],
+    ])->assertStatus(400)->assertExactJson([
+        'jsonrpc' => '2.0', 'id' => 1, 'error' => ['code' => -32602, 'message' => 'Application [unknown] not found.'],
+    ]);
+});
+
 it('finds an application by its repository address, not by the credentials in it', function (string $query, int $count) {
     $this->application->update(['name' => 'web', 'git_repository' => 'https://ci:Canary-token@git.example.com/Acme/shop']);
 

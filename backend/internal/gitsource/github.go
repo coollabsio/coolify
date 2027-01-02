@@ -67,7 +67,7 @@ func (c *Client) Github(ctx context.Context, id int64) (*Github, error) {
 // GithubJWT is generateGithubToken($source, 'jwt').
 func (c *Client) GithubJWT(g *Github) (string, error) {
 	if !g.privateKey.Valid {
-		return "", errors.New("Private key not found for this GitHub App.")
+		return "", &AppError{http.StatusUnprocessableEntity, "Private key not found for this GitHub App."}
 	}
 	key := g.privateKey
 	if err := c.decrypt(&key); err != nil {
@@ -92,13 +92,13 @@ func SignGithubJWT(pemKey, appID string, now time.Time) (string, error) {
 	digest := sha256.Sum256([]byte(signed))
 	signature, err := rsa.SignPKCS1v15(nil, key, crypto.SHA256, digest[:])
 	if err != nil {
-		return "", errors.New("The private key of this GitHub App cannot sign.")
+		return "", &AppError{http.StatusUnprocessableEntity, "The private key of this GitHub App cannot sign."}
 	}
 	return signed + "." + encode(signature), nil
 }
 
 func rsaKey(pemKey string) (*rsa.PrivateKey, error) {
-	invalid := errors.New("The private key of this GitHub App is not valid.")
+	invalid := &AppError{http.StatusUnprocessableEntity, "The private key of this GitHub App is not valid."}
 	block, _ := pem.Decode([]byte(pemKey))
 	if block == nil {
 		return nil, invalid
@@ -112,6 +112,29 @@ func rsaKey(pemKey string) (*rsa.PrivateKey, error) {
 		return nil, invalid
 	}
 	return key, nil
+}
+
+// AppError tells why Coolify cannot use a GitHub App. Status is the answer of the API: 422 for the settings of the app, and
+// 502 when GitHub gives no token. It is GithubAppException.
+type AppError struct {
+	Status  int
+	Message string
+}
+
+func (e *AppError) Error() string { return e.Message }
+
+// AppFailure is GithubController::githubFailure(): the answer for a GitHub App that Coolify cannot use, or for a GitHub that does
+// not answer. ok is false for another error.
+func AppFailure(err error) (status int, message string, ok bool) {
+	if app, ok := errors.AsType[*AppError](err); ok {
+		return app.Status, app.Message, true
+	}
+	if clock, ok := errors.AsType[*ClockError](err); ok {
+		return http.StatusBadGateway, strings.ReplaceAll(clock.Message, "<br>", " "), true
+	}
+	_, lost := errors.AsType[*outbound.ConnectionError](err)
+	_, refused := errors.AsType[outbound.RefusedURL](err)
+	return http.StatusBadGateway, "Could not connect to the GitHub API. Check the API URL of the GitHub App and the network connection of Coolify.", lost || refused
 }
 
 // ClockError tells that the clocks of Coolify and GitHub differ. PHP throws a plain Exception for it, so code that
@@ -195,11 +218,11 @@ func (c *Client) installationToken(ctx context.Context, g *Github, timeout time.
 		if text == "Not Found" {
 			text = "GitHub App installation " + installation + " was not found. Install the GitHub App again or update its installation ID."
 		}
-		return "", errors.New("Failed to get installation token for " + g.Name + " with error: " + text)
+		return "", &AppError{http.StatusBadGateway, "Failed to get installation token for " + g.Name + " with error: " + text}
 	}
 	token, _ := field(decode(response), "token", nil).(string)
 	if token == "" {
-		return "", errors.New("GitHub did not return an installation token.")
+		return "", &AppError{http.StatusBadGateway, "GitHub did not return an installation token."}
 	}
 	*kept = keptToken{token, c.Now().Add(50 * time.Minute)}
 	return token, nil

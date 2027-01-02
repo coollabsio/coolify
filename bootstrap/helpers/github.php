@@ -1,5 +1,7 @@
 <?php
 
+use App\Exceptions\GithubAppException;
+use App\Exceptions\GithubClockException;
 use App\Models\GithubApp;
 use App\Models\PrivateKey;
 use Carbon\Carbon;
@@ -13,6 +15,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Lcobucci\JWT\Encoding\ChainedFormatter;
 use Lcobucci\JWT\Encoding\JoseEncoder;
+use Lcobucci\JWT\Exception as JwtException;
 use Lcobucci\JWT\Signer\Key\InMemory;
 use Lcobucci\JWT\Signer\Rsa\Sha256;
 use Lcobucci\JWT\Token\Builder;
@@ -191,7 +194,7 @@ function assertGithubClockInSync(Response $response): void
     $timeDiff = abs($serverTime->diffInSeconds($githubTime));
 
     if ($timeDiff > 50) {
-        throw new Exception(
+        throw new GithubClockException(
             'System time is out of sync with GitHub API time:<br>'.
             '- System time: '.$serverTime->format('Y-m-d H:i:s').' UTC<br>'.
             '- GitHub time: '.$githubTime->format('Y-m-d H:i:s').' UTC<br>'.
@@ -255,20 +258,13 @@ function githubAppPrivateKey(GithubApp $source): ?PrivateKey
  */
 function generateGithubToken(GithubApp $source, string $type, ?int $timeout = null, array $permissions = [])
 {
-    $privateKey = githubAppPrivateKey($source) ?? throw new RuntimeException('Private key not found for this GitHub App.');
+    $privateKey = githubAppPrivateKey($source) ?? throw new GithubAppException('Private key not found for this GitHub App.', 422);
 
-    $signingKey = InMemory::plainText($privateKey->private_key);
-    $algorithm = new Sha256;
-    $tokenBuilder = (new Builder(new JoseEncoder, ChainedFormatter::default()));
-    $now = CarbonImmutable::now()->setTimezone('UTC');
-    $now = $now->setTime($now->format('H'), $now->format('i'), $now->format('s'));
-
-    $jwt = $tokenBuilder
-        ->issuedBy($source->app_id)
-        ->issuedAt($now->modify('-1 minute'))
-        ->expiresAt($now->modify('+8 minutes'))
-        ->getToken($algorithm, $signingKey)
-        ->toString();
+    try {
+        $jwt = generateGithubAppJwt($privateKey->private_key, (string) $source->app_id);
+    } catch (JwtException $e) {
+        throw new GithubAppException(GithubAppException::INVALID_KEY, 422, $e);
+    }
 
     return match ($type) {
         'jwt' => $jwt,
@@ -284,10 +280,10 @@ function generateGithubToken(GithubApp $source, string $type, ?int $timeout = nu
                 if ($error === 'Not Found') {
                     $error = "GitHub App installation {$source->installation_id} was not found. Install the GitHub App again or update its installation ID.";
                 }
-                throw new RuntimeException("Failed to get installation token for {$source->name} with error: ".$error);
+                throw new GithubAppException("Failed to get installation token for {$source->name} with error: ".$error, 502);
             }
 
-            return $response->json()['token'];
+            return $response->json('token') ?: throw new GithubAppException('GitHub did not return an installation token.', 502);
         })(),
         default => throw new InvalidArgumentException("Unsupported token type: {$type}")
     };
