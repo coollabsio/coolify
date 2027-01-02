@@ -1832,8 +1832,8 @@ class ServicesController extends Controller
             $items[] = $item;
         }
 
-        $updatedEnvs = collect();
-        DB::transaction(function () use ($service, $items, $updatedEnvs): void {
+        $updatedEnvs = DB::transaction(function () use ($service, $items): Collection {
+            $updatedEnvs = collect();
             foreach ($items as $item) {
                 $key = str($item['key'])->trim()->replace(' ', '_')->value;
                 $env = $service->environment_variables()->updateOrCreate(
@@ -1843,7 +1843,9 @@ class ServicesController extends Controller
 
                 $updatedEnvs->push($this->removeSensitiveData($env));
             }
-        });
+
+            return $updatedEnvs;
+        }, attempts: 3);
 
         auditLog('api.service.env_bulk_upserted', [
             'team_id' => $teamId,

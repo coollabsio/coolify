@@ -152,17 +152,16 @@ it('keeps the resource containers on Hostinger when remove_resources_from_server
     Http::assertSent(fn ($request) => $request->method() === 'DELETE' && str_contains($request->url(), '/auto-renewal/disable'));
 });
 
-it('removes the SSH key through the API when Hostinger only disables auto-renewal', function () {
+it('stops Sentinel before removing the SSH key through the API for Hostinger', function () {
     $server = hostingerDeletionServer($this);
-    $server->settings()->update(['is_reachable' => true]);
+    $server->settings()->update(['is_reachable' => true, 'is_usable' => true, 'is_sentinel_enabled' => true]);
     fakeHostingerDeletionApi($this);
 
     $this->withHeaders(['Authorization' => 'Bearer '.$this->bearerToken])
         ->deleteJson("/api/v1/servers/{$server->uuid}?delete_from_provider=true&remove_ssh_key=true")
         ->assertOk();
 
-    expect($this->events)->toContain('ssh-key', 'hostinger-vm');
-    expect(array_search('ssh-key', $this->events, true))->toBeLessThan(array_search('hostinger-vm', $this->events, true));
+    expect($this->events)->toBe(['sentinel', 'ssh-key', 'hostinger-vm', 'hostinger-disable']);
     Http::assertSent(fn ($request) => $request->method() === 'DELETE' && str_contains($request->url(), '/auto-renewal/disable'));
     expect(Server::withTrashed()->find($server->id))->toBeNull();
 });
@@ -243,9 +242,9 @@ it('keeps the resource containers on Hostinger when remove_resources_from_server
     Http::assertSent(fn ($request) => $request->method() === 'DELETE' && str_contains($request->url(), '/auto-renewal/disable'));
 });
 
-it('removes the SSH key when the delete dialog also disables Hostinger auto-renewal', function () {
+it('stops Sentinel before removing the SSH key through the delete dialog for Hostinger', function () {
     $server = hostingerDeletionServer($this);
-    $server->settings()->update(['is_reachable' => true]);
+    $server->settings()->update(['is_reachable' => true, 'is_usable' => true, 'is_sentinel_enabled' => true]);
     $server = Server::query()->with('settings')->findOrFail($server->id);
     fakeHostingerDeletionApi($this);
 
@@ -255,7 +254,7 @@ it('removes the SSH key when the delete dialog also disables Hostinger auto-rene
     ]);
 
     expect($error)->toBeNull()
-        ->and($this->events)->toContain('ssh-key');
+        ->and($this->events)->toBe(['sentinel', 'ssh-key', 'hostinger-vm', 'hostinger-disable']);
     Http::assertSent(fn ($request) => $request->method() === 'DELETE' && str_contains($request->url(), '/auto-renewal/disable'));
     expect(Server::withTrashed()->find($server->id))->toBeNull();
 });

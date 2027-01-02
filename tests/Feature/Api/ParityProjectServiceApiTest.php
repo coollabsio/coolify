@@ -5,6 +5,7 @@ use App\Models\Application;
 use App\Models\Environment;
 use App\Models\GitlabApp;
 use App\Models\InstanceSettings;
+use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\Service;
@@ -14,6 +15,7 @@ use App\Models\User;
 use App\Rules\SafeWebhookUrl;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 
 uses(RefreshDatabase::class);
@@ -332,3 +334,44 @@ test('removing a destination of a server that does not respond returns a warning
 
     expect($application->additional_networks()->count())->toBe(0);
 });
+
+test('removing a destination handles a server that Coolify still has as reachable', function (array $handlers, int $status, array $body, int $attached) {
+    $otherServer = Server::factory()->create([
+        'team_id' => $this->team->id,
+        'name' => 'par-g-down',
+        'private_key_id' => PrivateKey::factory()->create(['team_id' => $this->team->id])->id,
+    ]);
+    $otherServer->settings()->update(['is_reachable' => true, 'is_usable' => true]);
+    $otherDestination = StandaloneDocker::where('server_id', $otherServer->id)->firstOrFail();
+    $application = Application::factory()->create([
+        'uuid' => 'par-g-down-app',
+        'environment_id' => $this->environment->id,
+        'destination_id' => $this->destination->id,
+        'destination_type' => StandaloneDocker::class,
+    ]);
+    $application->additional_networks()->attach($otherDestination->id, ['server_id' => $otherServer->id]);
+    fakeRemoteProcesses(array_map(fn (array $result) => Process::result(...$result), $handlers));
+
+    $this->withHeaders(parGHeaders($this->bearerToken))
+        ->deleteJson("/api/v1/applications/{$application->uuid}/destinations/{$otherDestination->uuid}")
+        ->assertStatus($status)
+        ->assertExactJson($body);
+
+    expect($application->additional_networks()->count())->toBe($attached);
+})->with([
+    'the connection fails: detached with a warning' => [
+        ['*docker ps*' => ['errorOutput' => 'ssh: Could not resolve hostname par-g-down: Name does not resolve', 'exitCode' => 255]],
+        200,
+        ['message' => 'Destination detached.', 'warnings' => ['Server par-g-down does not respond, so the containers of this application may still run there.']],
+        0,
+    ],
+    'the container does not stop: still attached with the reason' => [
+        [
+            '*docker ps*' => ['output' => '{"Names":"par-g-down-app-abc","State":"running","Labels":"coolify.applicationUuid=par-g-down-app"}'],
+            '*docker stop*' => ['errorOutput' => 'permission denied', 'exitCode' => 1],
+        ],
+        422,
+        ['message' => 'permission denied'],
+        1,
+    ],
+]);

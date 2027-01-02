@@ -65,7 +65,8 @@ class RemoveServer
             $options['delete_from_vultr'],
             $options['delete_from_digitalocean'],
         );
-        if ($options['remove_ssh_key'] && ! $deletesCloudServer && ($error = $this->removeSshKey($server)) !== null) {
+        $shouldRemoveSshKey = $options['remove_ssh_key'] && ! $deletesCloudServer;
+        if ($shouldRemoveSshKey && ($error = $this->removeSshKey($server)) !== null) {
             return $error;
         }
 
@@ -90,6 +91,7 @@ class RemoveServer
             $options['delete_from_hostinger'],
             $server->hostinger_virtual_machine_id,
             $options['remove_resources_from_server'],
+            $shouldRemoveSshKey,
         );
 
         return null;
@@ -117,7 +119,7 @@ class RemoveServer
             'private_key_uuid' => $server->privateKey?->uuid,
         ];
         try {
-            $removed = AuthorizedKeys::remove($server, $server->privateKey);
+            $removed = DeleteServer::stopSentinelAndRemoveSshKey($server);
         } catch (\Throwable $e) {
             auditLog('ui.server.ssh_key_removed', [...$context, 'result' => 'failed'], 'warning');
 

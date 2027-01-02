@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools;
 
+use App\Models\Application;
 use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
@@ -23,6 +24,22 @@ class ManageApplication extends RestActionTool
             'add_server' => ['method' => 'POST', 'path' => 'applications/{uuid}/destinations', 'ability' => 'write', 'description' => 'attach an additional destination on another server (data: destination_uuid)'],
             'remove_server' => ['method' => 'DELETE', 'path' => 'applications/{uuid}/destinations/{destination_uuid}', 'ability' => 'delete', 'confirm' => true, 'description' => 'stop the application on an additional server and detach its destination; needs delete and deploy ability'],
         ];
+    }
+
+    protected function callRestApi(string $method, string $path, array $pathParams = [], array $body = []): array
+    {
+        // MCP hides embedded credentials even from tokens that can read them through REST.
+        if ($method === 'PATCH' && isset($pathParams['uuid']) && is_string($body['git_repository'] ?? null)) {
+            $stored = Application::ownedByCurrentTeamAPI(request()->user()->currentAccessToken()->team_id)
+                ->where('uuid', $pathParams['uuid'])
+                ->value('git_repository');
+
+            if ($body['git_repository'] !== $stored && $body['git_repository'] === gitUrlWithoutCredentials($stored)) {
+                unset($body['git_repository']);
+            }
+        }
+
+        return parent::callRestApi($method, $path, $pathParams, $body);
     }
 
     protected function pathParams(): array

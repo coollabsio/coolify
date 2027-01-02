@@ -26,7 +26,7 @@ class DeleteServer
         return $deleteFromHetzner || $deleteFromVultr || $deleteFromDigitalOcean;
     }
 
-    public function handle(int $serverId, bool $deleteFromHetzner = false, ?int $hetznerServerId = null, ?int $cloudProviderTokenId = null, ?int $teamId = null, bool $deleteFromVultr = false, ?string $vultrInstanceId = null, bool $deleteFromDigitalOcean = false, ?int $digitalOceanDropletId = null, bool $deleteFromHostinger = false, ?int $hostingerVirtualMachineId = null, bool $removeResourcesFromServer = true)
+    public function handle(int $serverId, bool $deleteFromHetzner = false, ?int $hetznerServerId = null, ?int $cloudProviderTokenId = null, ?int $teamId = null, bool $deleteFromVultr = false, ?string $vultrInstanceId = null, bool $deleteFromDigitalOcean = false, ?int $digitalOceanDropletId = null, bool $deleteFromHostinger = false, ?int $hostingerVirtualMachineId = null, bool $removeResourcesFromServer = true, bool $sentinelStopAttempted = false)
     {
         $server = Server::withTrashed()->find($serverId);
         // Another Coolify instance manages the cloud server of a transferred server.
@@ -44,8 +44,8 @@ class DeleteServer
         );
 
         // A Sentinel that keeps running would push to Coolify for a server that no longer exists.
-        if ($server && ! $server->isTransferredAway() && ! $deletesCloudServer) {
-            $this->stopSentinel($server);
+        if ($server && ! $server->isTransferredAway() && ! $deletesCloudServer && ! $sentinelStopAttempted) {
+            self::stopSentinel($server);
         }
 
         // Delete from Hetzner even if server is already gone from Coolify
@@ -132,7 +132,15 @@ class DeleteServer
         return $deleted;
     }
 
-    private function stopSentinel(Server $server): void
+    public static function stopSentinelAndRemoveSshKey(Server $server): bool
+    {
+        // Sentinel must stop while Coolify still has SSH access.
+        self::stopSentinel($server);
+
+        return AuthorizedKeys::remove($server, $server->privateKey);
+    }
+
+    private static function stopSentinel(Server $server): void
     {
         if (! $server->settings?->is_sentinel_enabled || ! $server->isFunctional()) {
             return;

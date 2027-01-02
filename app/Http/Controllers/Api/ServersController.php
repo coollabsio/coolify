@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Actions\Server\AuthorizedKeys;
 use App\Actions\Server\DeleteServer;
 use App\Actions\Server\SetServerPrivateKey;
 use App\Actions\Server\ValidateServer;
@@ -1128,7 +1127,8 @@ class ServersController extends Controller
         $deleteFromHostinger = $deleteFromProvider && (bool) $server->hostinger_virtual_machine_id;
 
         // The key is removed before the server record, while the connection still works.
-        if ($removeSshKey && ! DeleteServer::deletesCloudServerNow($deleteFromHetzner, $deleteFromVultr, $deleteFromDigitalOcean)) {
+        $shouldRemoveSshKey = $removeSshKey && ! DeleteServer::deletesCloudServerNow($deleteFromHetzner, $deleteFromVultr, $deleteFromDigitalOcean);
+        if ($shouldRemoveSshKey) {
             if ($server->definedResources()->count() > 0) {
                 return response()->json(['message' => 'Delete the resources of the server first, then delete the server with remove_ssh_key.'], 422);
             }
@@ -1137,7 +1137,7 @@ class ServersController extends Controller
             }
             $context = ['team_id' => $teamId, 'server_uuid' => $server->uuid, 'server_name' => $server->name, 'private_key_uuid' => $server->privateKey?->uuid];
             try {
-                $removed = AuthorizedKeys::remove($server, $server->privateKey);
+                $removed = DeleteServer::stopSentinelAndRemoveSshKey($server);
             } catch (\Throwable $e) {
                 auditLog('api.server.ssh_key_removed', [...$context, 'result' => 'failed'], 'warning');
 
@@ -1166,6 +1166,7 @@ class ServersController extends Controller
             $deleteFromHostinger,
             $server->hostinger_virtual_machine_id,
             $removeResourcesFromServer,
+            $shouldRemoveSshKey,
         );
 
         auditLog('api.server.deleted', [

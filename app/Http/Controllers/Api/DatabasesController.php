@@ -4427,8 +4427,8 @@ class DatabasesController extends Controller
             $items[] = $item;
         }
 
-        $updatedEnvs = collect();
-        DB::transaction(function () use ($database, $items, $updatedEnvs): void {
+        $updatedEnvs = DB::transaction(function () use ($database, $items): Collection {
+            $updatedEnvs = collect();
             foreach ($items as $item) {
                 $key = str($item['key'])->trim()->replace(' ', '_')->value;
                 $env = $database->environment_variables()->updateOrCreate(
@@ -4438,7 +4438,9 @@ class DatabasesController extends Controller
 
                 $updatedEnvs->push($this->removeSensitiveEnvData($env));
             }
-        });
+
+            return $updatedEnvs;
+        }, attempts: 3);
 
         auditLog('api.database.env_bulk_upserted', [
             'team_id' => $teamId,
