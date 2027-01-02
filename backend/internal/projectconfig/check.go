@@ -381,6 +381,21 @@ func (v *checker) columns(destination *apiwrite.Record) error {
 	values.Delete("docker_compose_domains")
 	if list := get(v.Entry, "compose", "domains"); list != nil {
 		values.Set("docker_compose_domains", list)
+		for _, e := range entries(list) {
+			value := get(e.value, "domain")
+			if apiwrite.Blank(value) {
+				continue
+			}
+			path := "compose.domains." + e.key + ".domain"
+			domain, ok := value.(string)
+			if !ok {
+				v.add(path, "The domains field must be a string.")
+				continue
+			}
+			for _, message := range compose.DomainErrors(domain) {
+				v.add(path, "%s", message)
+			}
+		}
 	}
 	wanted := texts(cast(v.Entry.Get("domains")))
 	if len(wanted) > 0 {
@@ -762,6 +777,13 @@ func (v *checker) service() error {
 		if len(wanted) == 0 {
 			continue
 		}
+		path := "services." + e.key + ".domains"
+		if messages := compose.DomainErrors(strings.Join(wanted, ",")); len(messages) > 0 {
+			for _, message := range messages {
+				v.add(path, "%s", message)
+			}
+			continue
+		}
 		except := ""
 		if v.current != nil && v.current.Type() == "service" {
 			part, err := models.Load[models.ServiceApplication](v.Ctx, "service_id=$1 AND name=$2", v.current.ID(), e.key)
@@ -772,7 +794,7 @@ func (v *checker) service() error {
 				except = part.UUID
 			}
 		}
-		if err := v.conflicts("services."+e.key+".domains", wanted, except); err != nil {
+		if err := v.conflicts(path, wanted, except); err != nil {
 			return err
 		}
 	}

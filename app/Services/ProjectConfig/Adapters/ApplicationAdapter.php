@@ -31,6 +31,7 @@ use App\Services\ProjectConfig\Field;
 use App\Services\ProjectConfig\FieldMap;
 use App\Services\ProjectConfig\FieldValues;
 use App\Services\ProjectConfig\NamedCredentials;
+use App\Support\ValidationPatterns;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Validator;
@@ -464,6 +465,11 @@ class ApplicationAdapter implements ResourceAdapter
         $columns = $this->columnsFromFile($desired);
         $values = [...$columns['applications'], ...$columns[self::SETTINGS]];
         $values['docker_compose_domains'] = data_get($desired, 'compose.domains');
+        foreach ((array) $values['docker_compose_domains'] as $name => $config) {
+            foreach (ValidationPatterns::validateApplicationDomains(data_get($config, 'domain')) as $message) {
+                $errors[] = new ConfigError("{$base}.compose.domains.{$name}.domain", $message);
+            }
+        }
         $domains = array_values((array) ($desired['domains'] ?? []));
         if ($domains !== []) {
             $values['domains'] = implode(',', $domains);

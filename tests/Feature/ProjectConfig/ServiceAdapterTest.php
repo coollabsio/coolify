@@ -158,3 +158,15 @@ it('rejects a resource reference to a service at plan time', function () {
 
     expect(array_map(fn ($e) => $e->path, $plan->errors))->toContain('resources.api.env.URL');
 });
+
+it('checks all service domains at their configuration path', function () {
+    $plan = fn (string $last) => servicePlan(['stack' => [
+        'type' => 'service', 'server' => 'prod-1', 'compose' => SERVICE_TEST_COMPOSE,
+        'services' => ['web' => ['domains' => ['https://web.example.com', $last]]],
+    ]]);
+
+    expect($plan('https://api.example.com:8080/path/*')->errors)->toBe([])
+        ->and(array_map(fn ($error) => $error->toArray(), $plan('invalid')->errors))->toBe([
+            ['path' => 'resources.stack.services.web.domains', 'message' => 'Invalid URL: invalid'],
+        ]);
+});
