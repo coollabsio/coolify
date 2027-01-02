@@ -2,7 +2,7 @@ name: Go image
 
 on:
   push:
-    branches: [laravel-go]
+    branches: [laravel-go, next]
 
 permissions: {}
 

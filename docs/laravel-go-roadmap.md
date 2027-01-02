@@ -4,7 +4,7 @@ The goal is to replace the PHP backend with Go in small steps, with the same beh
 
 ## Pilot status
 
-Coolify has two images. The published image has only PHP. The [`go` image](../backend/README.md#the-image-without-php) has no PHP and no Node, and serves everything except the Classic interface. It is not released: each push to `laravel-go` only publishes it [for tests](../RELEASE.md#go-images). Users who need the Classic interface stay on the PHP image. An installation changes the runtime with the image, not for a part of Coolify. An image with both runtimes existed until commit `de38fd45b8`.
+Coolify has two images. The published image has only PHP. The [`go` image](../backend/README.md#the-image-without-php) has no PHP and no Node, and serves everything except the Classic interface. It is not released: each push to `laravel-go` or `next` only publishes it [for tests](../RELEASE.md#go-images). Users who need the Classic interface stay on the PHP image. An installation changes the runtime with the image, not for a part of Coolify. An image with both runtimes existed until commit `de38fd45b8`.
 
 | Part | In Go | Only in PHP |
 | --- | --- | --- |

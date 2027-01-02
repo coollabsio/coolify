@@ -50,7 +50,7 @@ Only Go has `Settings` > `Workers`, the API routes under `/api/v1/workers` and t
 
 ## The image without PHP
 
-The `go` target of `docker/production/Dockerfile` replaces the production image: the same container name, port 8080, volumes, user (`www-data`, 9999), health check and `.env` file. No release has it yet. Each push to `laravel-go` publishes it [for tests](../RELEASE.md#go-images) as `ghcr.io/coollabsio/coolify:go-<commit>`.
+The `go` target of `docker/production/Dockerfile` replaces the production image: the same container name, port 8080, volumes, user (`www-data`, 9999), health check and `.env` file. No release has it yet. Each push to `laravel-go` or `next` publishes it [for tests](../RELEASE.md#go-images) as `ghcr.io/coollabsio/coolify:go-<commit>`.
 
 `tini` starts `coolify start`, which runs these steps and then supervises the services:
 

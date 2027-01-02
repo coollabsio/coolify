@@ -175,7 +175,7 @@ Print what the next run builds with `scripts/plan-version.sh --main`.
 
 ## Go images
 
-The Go image workflow builds the image without PHP for each push to `laravel-go`. It publishes the last commit of the push as `ghcr.io/coollabsio/coolify:go-<full commit hash>` and moves `ghcr.io/coollabsio/coolify:go` to the newest commit of the branch.
+The Go image workflow builds the image without PHP for each push to `laravel-go` or `next`. It publishes the last commit of the push as `ghcr.io/coollabsio/coolify:go-<full commit hash>` and moves `ghcr.io/coollabsio/coolify:go` to it when it is still the newest commit of its branch. While both branches exist, `go` follows the branch whose build ended last.
 
 - ghcr.io only, no version tag, no git tag, no GitHub release and no channel of the CDN, an instance installs it through the custom channel with one of these tags
 - The version is the one of `release.json`, so read the commit from the tag or from the label `org.opencontainers.image.revision`
