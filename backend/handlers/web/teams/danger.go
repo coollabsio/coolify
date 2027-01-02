@@ -170,7 +170,7 @@ func DeleteEmptyTeam(u *apiwrite.Unit, id, user int64) error {
 	if err := accounts.ForgetTeamOfMembers(u, id); err != nil {
 		return err
 	}
-	if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM team_user WHERE team_id=$1 AND user_id<>$2`, id, user); err != nil {
+	if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM team_user WHERE team_id=$1`, id); err != nil {
 		return err
 	}
 	return models.Delete(u.Ctx, team)

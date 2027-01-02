@@ -58,6 +58,7 @@ class DeleteTeam
             // The deleting owner is excluded from the loop above; clear their
             // stored team too so the deleted id is not restored on next login.
             $user->clearStoredTeamIfMatches($team->id);
+            $team->members()->detach($user->id);
 
             $team->delete();
 
