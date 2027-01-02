@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,18 +34,19 @@ func TestFixedSQLMatchesTheSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := collect(root)
+	c, err := collect()
 	if err != nil {
 		t.Fatal(err)
 	}
+	found := slices.Clone(c.found)
 	// Also check the team conditions that no call uses yet.
 	for model, table := range c.tables {
 		if condition := c.teamConditions[model]; condition != "" {
-			c.found = append(c.found, statement{token.Position{Filename: model}, "SELECT 1 FROM " + table + " WHERE " + condition, 1})
+			found = append(found, statement{token.Position{Filename: model}, "SELECT 1 FROM " + table + " WHERE " + condition, 1})
 		}
 	}
 	uncounted := 0
-	for _, s := range c.found {
+	for _, s := range found {
 		at, _ := filepath.Rel(root, s.at.String())
 		// PostgreSQL never gets the statements of these files.
 		if strings.HasPrefix(at, "internal/schema/sqlite.go:") || strings.HasPrefix(at, "internal/database/copy.go:") || strings.HasPrefix(at, "internal/runtimestore/") {
@@ -68,12 +70,12 @@ func TestFixedSQLMatchesTheSchema(t *testing.T) {
 		t.Errorf("no call of %s found: update modelSinks", name)
 	}
 	t.Logf("%d statements checked, %d of them without the number of arguments. %d calls skipped: they build the SQL at run time.",
-		len(c.found), uncounted, c.skipped)
+		len(found), uncounted, len(c.skipped))
 }
 
 // *Server has the methods of Server, so models.Update(ctx, &list[0], …) also builds for a list of pointers, and then panics.
 func TestModelsAreNotPointers(t *testing.T) {
-	c, err := collect("../..")
+	c, err := collect()
 	if err != nil {
 		t.Fatal(err)
 	}

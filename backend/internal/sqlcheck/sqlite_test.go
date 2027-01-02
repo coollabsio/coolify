@@ -29,7 +29,7 @@ func TestFixedSQLRunsOnSQLite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := collect(root)
+	c, err := collect()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"app/internal/apiwrite"
 )
@@ -106,17 +107,17 @@ type collector struct {
 	teamConditions map[string]string
 	sinks          map[any][]sink // By full name, or by variable for a local function.
 	found          []statement
-	skipped        int             // Calls with SQL that is built at run time.
+	skipped        []dynamicCall   // Calls with SQL that is built at run time.
 	unused         map[string]bool // The functions of modelSinks without a call.
 }
 
 // collect reads the Go files of the module that become part of a program, without the migrations.
-func collect(root string) (*collector, error) {
+var collect = sync.OnceValues(func() (*collector, error) {
 	c := &collector{files: token.NewFileSet(), tables: map[string]string{}, teams: map[string]string{}, teamConditions: map[string]string{}, sinks: map[any][]sink{}, unused: map[string]bool{}}
 	for name := range modelSinks {
 		c.unused[name] = true
 	}
-	if err := c.load(root); err != nil {
+	if err := c.load("../.."); err != nil {
 		return nil, err
 	}
 	for _, p := range c.packages {
@@ -133,14 +134,14 @@ func collect(root string) (*collector, error) {
 	for added := true; added; { // A function can pass its SQL to another one that does.
 		added = false
 		for _, p := range c.packages {
-			p.calls(func(call *ast.CallExpr) { added = c.addSink(p, call) || added })
+			p.calls(func(_ string, call *ast.CallExpr) { added = c.addSink(p, call) || added })
 		}
 	}
 	for _, p := range c.packages {
-		p.calls(func(call *ast.CallExpr) { c.addStatement(p, call) })
+		p.calls(func(fn string, call *ast.CallExpr) { c.addStatement(p, fn, call) })
 	}
 	return c, nil
-}
+})
 
 // load checks the types from the source, and takes the imports from the build cache.
 func (c *collector) load(root string) error {
@@ -193,14 +194,20 @@ func (c *collector) load(root string) error {
 	return nil
 }
 
-func (p *source) calls(visit func(*ast.CallExpr)) {
+func (p *source) calls(visit func(string, *ast.CallExpr)) {
 	for _, file := range p.files {
-		ast.Inspect(file, func(n ast.Node) bool {
-			if call, ok := n.(*ast.CallExpr); ok {
-				visit(call)
+		for _, decl := range file.Decls {
+			fn := "<package>"
+			if d, ok := decl.(*ast.FuncDecl); ok {
+				fn = p.Defs[d.Name].(*types.Func).FullName()
 			}
-			return true
-		})
+			ast.Inspect(decl, func(n ast.Node) bool {
+				if call, ok := n.(*ast.CallExpr); ok {
+					visit(fn, call)
+				}
+				return true
+			})
+		}
 	}
 }
 
@@ -551,12 +558,12 @@ func (c *collector) addSink(p *source, call *ast.CallExpr) (added bool) {
 	return added
 }
 
-func (c *collector) addStatement(p *source, call *ast.CallExpr) {
+func (c *collector) addStatement(p *source, fn string, call *ast.CallExpr) {
 	for _, s := range c.sinksOf(p, call) {
 		built, ok := p.resolve(call, s)
 		switch {
 		case !ok:
-			c.skipped++
+			c.skipped = append(c.skipped, dynamicCall{c.files.Position(call.Pos()), fn, s.sqlCall(call)})
 		case built.caller() == nil:
 			if built.rest != unknown {
 				built.args = unknown

@@ -41,7 +41,7 @@ func TestReadsByUUIDHaveATeam(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := collect(root)
+	c, err := collect()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestTeamConditionsAreNotWrittenByHand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := collect(root)
+	c, err := collect()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestTeamConditionsAreNotWrittenByHand(t *testing.T) {
 	}
 	used := map[string]bool{}
 	for _, p := range c.packages {
-		p.calls(func(call *ast.CallExpr) {
+		p.calls(func(_ string, call *ast.CallExpr) {
 			key, name := p.callee(call)
 			if name == nil {
 				return
