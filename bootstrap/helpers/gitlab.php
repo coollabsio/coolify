@@ -56,9 +56,9 @@ function refreshGitlabToken(GitlabApp $source, string $prefix = ''): void
 }
 
 /**
- * @param  array<string, mixed>  $data  Answer of the GitLab token endpoint.
+ * @param  array<string, mixed>|null  $data  Answer of the GitLab token endpoint. It is null when the answer is not JSON, and the array access then throws an exception that the callers report.
  */
-function storeGitlabToken(GitlabApp $source, array $data, string $prefix = ''): void
+function storeGitlabToken(GitlabApp $source, ?array $data, string $prefix = ''): void
 {
     $source->update([
         "{$prefix}access_token" => $data['access_token'],
