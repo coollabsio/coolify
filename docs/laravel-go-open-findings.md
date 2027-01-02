@@ -1,6 +1,6 @@
 # Open findings in the Go backend
 
-These are known problems, copied code and missing proof in `backend/` and in the Svelte interface. They come from code reviews on 2026-12-28 and 2026-12-29 and from the open points of all earlier work sessions on this branch. When you fix one, delete its row in the same commit, and delete this file with the last row.
+These are known problems, copied code and missing proof in `backend/` and in the Svelte interface. They come from code reviews on 2026-12-28, 2026-12-29 and 2027-01-02 and from the open points of all earlier work sessions on this branch. When you fix one, delete its row in the same commit, and delete this file with the last row.
 
 - **Confirmed** means that a test showed the problem, or that the code at the location was read again for this list. **Reported** means that the review found it in the code and nobody checked it again. Check a reported finding before you fix it.
 - Paths without a root are in `backend/`. `api/` and `web/` stand for `handlers/api/` and `handlers/web/`. Line numbers are from about commit `0d7571d059`, or `2f3ca6d010` for the IDs that start with R, and can move.
@@ -17,10 +17,14 @@ These are known problems, copied code and missing proof in `backend/` and in the
 
 | ID | Finding | Location | Next step | State |
 | --- | --- | --- | --- | --- |
-| S1 | The security review did not cover outgoing requests, SQL, HTML output, webhook signatures, and secrets in logs. | `backend/` | A person reviews these areas. | Confirmed |
+| S1 | Agents reviewed outgoing requests, SQL, HTML output, webhook signatures, and secrets in logs on 2027-01-02. No person confirmed the result. The review did not cover requests that run on managed servers, errors of image scans, each log line, and migrations. | `backend/` | A person confirms the result and reviews the rest. | Confirmed |
 | S4 | The access check for shared variables in a move and a migration covers only the environment and the project. The clone of an application checks all shared variables, as in PHP. | `internal/envvars/references.go:91`, `internal/cloneresource` | Decide the rule for server variables, then use it in PHP and Go. | Confirmed |
 | S6 | The access tests for IDs in the request body are off by default, because they take half an hour for each actor. No run is known since the new structure of the code. | `tests/Feature/LaravelGoAccessTest.php:393` | Run them once now, and then on a schedule. | Confirmed |
 | S11 | A build can use a variable that changed immediately after the approval check. | `internal/deploy/servers.go:95` | Fix or accept it. | Reported |
+| S1-4 | The log of the Go process does not hide secrets in error texts. PHP does, and always on Cloud. | `cmd/coolify` | Use one writer that hides secrets for all log lines, with the setting of PHP. | Confirmed |
+| S1-5 | The stored output of a database start does not hide values from a secret manager. PHP hides them. | `internal/dbstart/start.go:312` | Give the resolved values to `remote.Redact`. | Confirmed |
+| S1-6 | The errors of failed jobs are stored with their secrets, and the first line needs no `read:sensitive`. | `internal/live/worker.go:576`, `internal/horizon/failed.go:84` | Hide secrets before the insert, and when the list reads older rows. | Confirmed |
+| S1-8 | The search of the MCP server has no length limit, and reads all matches of the team before it cuts the list. PHP also has no length limit. | `internal/mcp/lists.go:236`, `app/Mcp/Tools/SearchResources.php` | Limit the length in both. Limit the rows in SQL only for callers without grants. | Confirmed |
 
 ## Different rules in the API and on the pages
 
@@ -47,6 +51,7 @@ First decide which rule is correct. Then move it into one package that both use,
 | F3 | A deployment fails when its SSH connection stops during a command. Only some error texts of SSH start the command again, as in PHP, and then also a command that already ran in part. | `internal/deploy/execute.go`, `internal/remote/runner.go` (`Retryable`) | Decide on the design: run long commands on the server under a wrapper that stores the exit code, and read it after a new connection. This changes the commands that the comparisons check. | Confirmed |
 | F14 | The page `Workers` shows IDs for failed jobs, and has no button to move the jobs of a node. | `resources/js/inertia/pages/Settings/Workers.svelte` | Decide if users need this. | Reported |
 | F15 | A local backup file that Coolify could not delete stays forever when the schedule has no local retention limit. PHP and volume backups have the same problem. | `internal/jobs/backups/retention.go` | Decide if the cleanup deletes such a file without a limit. | Confirmed |
+| F16 | When a bulk update of variables refuses an item, the items before it stay changed, and the audit event of the bulk update is missing. PHP does the same. | `api/variables/resource.go:279`, `create_bulk_envs()` in `app/Http/Controllers/Api/` | Decide if a refused request changes nothing, then change PHP and Go together. | Confirmed |
 
 ## Speed
 
@@ -61,7 +66,7 @@ First decide which rule is correct. Then move it into one package that both use,
 | N5 | A database on the default Docker network of the development VM cannot reach the MinIO of the development stack. Probably both networks use the same address range. On a network of its own, a backup to S3 works. | `app/Actions/Development/StartDevelopmentQemuVm.php` | Give Docker in the VM another address range. | Confirmed |
 | T1 | No upgrade test in a VM is known since Go has one program and new migrations (`eb122b3b1d`). | `scripts/upgrade-test` | Run `run go`, `rollback` and the restart checks on the commit that you want to release. | Confirmed |
 | T2 | The packages with shared rules have no Go tests of their own. Comparisons cover parts of them. | `internal/{lifecycle,additionalservers,createapplication,backupschedules,destinations,databases}` | Test the refusals before the comparisons go away. | Confirmed |
-| T3 | The SQL check skips statements that the code builds at run time, 434 on 2026-12-28. | `internal/sqlcheck` | Find the statements with a variable table or column first. | Confirmed |
+| T3 | The SQL check skips statements that the code builds at run time, 434 on 2026-12-28. A new one gives no warning (S1-9). | `internal/sqlcheck` | Fail for a new statement that is not in a reviewed list. | Confirmed |
 | T5 | Some short reads take no row lock since the typed models. | `web/servers`, `internal/jobs` | Test parallel requests. | Reported |
 | T6 | The terminal and the live updates were not tested in a browser since Go has one program. | `coolify start` | Test them in the VM of T1. | Reported |
 | T8 | The load test did not cover Git clones, Railpack and remote servers. | Test VM | Repeat it with these cases. | Reported |
