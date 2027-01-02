@@ -64,8 +64,7 @@ function gitlabAuthorizationQuery(string $url): array
 
 function gitlabAuthorizationFromPage(GitlabApp $gitlabApp): array
 {
-    return gitlabAuthorizationQuery(Livewire::withQueryParams(['gitlab_app_uuid' => $gitlabApp->uuid])
-        ->test(Change::class)
+    return gitlabAuthorizationQuery(Livewire::test(Change::class, ['gitlab_app_uuid' => $gitlabApp->uuid])
         ->instance()
         ->getOAuthUrl());
 }
@@ -196,8 +195,7 @@ test('a reconnect replaces both tokens of a connected source', function () {
     $this->gitlabApp->update([...gitlabMainToken(time() + 3600), ...gitlabCloneToken(time() + 3600)]);
     fakeGitlabTokens(['new-clone', 'read_repository'], ['new-main', 'read_api']);
 
-    $component = Livewire::withQueryParams(['gitlab_app_uuid' => $this->gitlabApp->uuid])
-        ->test(Change::class)
+    $component = Livewire::test(Change::class, ['gitlab_app_uuid' => $this->gitlabApp->uuid])
         ->set('htmlUrl', 'https://unsaved.example.com')
         ->call('reconnect');
     $first = gitlabAuthorizationQuery($component->effects['redirect']);
@@ -221,8 +219,7 @@ test('a member cannot reconnect a source', function () {
     $this->team->members()->attach($member->id, ['role' => 'member']);
     $this->actingAs($member);
 
-    Livewire::withQueryParams(['gitlab_app_uuid' => $this->gitlabApp->uuid])
-        ->test(Change::class)
+    Livewire::test(Change::class, ['gitlab_app_uuid' => $this->gitlabApp->uuid])
         ->call('reconnect')
         ->assertNoRedirect()
         ->assertDispatched('error');

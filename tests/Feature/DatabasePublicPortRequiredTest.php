@@ -330,7 +330,7 @@ test('a database becomes public when its public port is free', function () {
 
 test('the API starts or stops the database proxy for every boolean form of is_public', function (bool $storedPublic, ?int $storedPort, array $payload, bool $expectedPublic, string $job) {
     $database = create_standalone_postgresql($this->environment->id, $this->destination);
-    $database->update(['is_public' => $storedPublic, 'public_port' => $storedPort]);
+    $database->update(['status' => 'running:healthy', 'is_public' => $storedPublic, 'public_port' => $storedPort]);
 
     $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team))
         ->patchJson("/api/v1/databases/{$database->uuid}", $payload)
@@ -383,7 +383,7 @@ test('the API rejects a conflicting stored port when a database is made public w
     $public = create_standalone_postgresql($this->environment->id, $this->destination);
     $public->update(['is_public' => true, 'public_port' => 25432]);
     $private = create_standalone_postgresql($this->environment->id, $this->destination);
-    $private->update(['is_public' => false, 'public_port' => 25432]);
+    $private->update(['status' => 'running:healthy', 'is_public' => false, 'public_port' => 25432]);
 
     $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team))
         ->patchJson("/api/v1/databases/{$private->uuid}", ['is_public' => true])
@@ -429,7 +429,7 @@ test('the API skips the public port conflict check when only other fields change
 });
 
 test('the API restarts the proxy once when the public port of a public database changes', function (string $endpoint) {
-    [$database, $url] = publicPortTestDatabaseEndpoint($this, $endpoint, ['is_public' => true, 'public_port' => 25432]);
+    [$database, $url] = publicPortTestDatabaseEndpoint($this, $endpoint, ['status' => 'running:healthy', 'is_public' => true, 'public_port' => 25432]);
 
     $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team))
         ->patchJson($url, ['public_port' => 25433])
@@ -441,7 +441,7 @@ test('the API restarts the proxy once when the public port of a public database 
 })->with('public port API endpoints');
 
 test('the API restarts the proxy once when the public port timeout of a public database changes', function (string $endpoint) {
-    [$database, $url] = publicPortTestDatabaseEndpoint($this, $endpoint, ['is_public' => true, 'public_port' => 25432, 'public_port_timeout' => 60]);
+    [$database, $url] = publicPortTestDatabaseEndpoint($this, $endpoint, ['status' => 'running:healthy', 'is_public' => true, 'public_port' => 25432, 'public_port_timeout' => 60]);
 
     $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team))
         ->patchJson($url, ['public_port_timeout' => 120])
