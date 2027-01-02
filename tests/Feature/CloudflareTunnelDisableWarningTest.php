@@ -79,9 +79,30 @@ test('disabling a tunnel that Coolify did not create warns when the server does 
     Http::assertNothingSent();
 });
 
-test('disabling a tunnel that Coolify did not create has no warning when the server responds', function () {
+test('disabling a manual tunnel restores the IP and warns if removal is not confirmed', function (string $output, int $exitCode) {
     Http::fake();
-    Process::fake(['*' => Process::result(output: '')]);
+    fakeRemoteProcesses([
+        '*docker ps -aq*' => Process::result(output: $output, exitCode: $exitCode),
+    ]);
+
+    $this->withHeaders(cloudflareTunnelDisableHeaders())
+        ->postJson("/api/v1/servers/{$this->server->uuid}/cloudflare-tunnel/disable")
+        ->assertOk()
+        ->assertJsonPath('is_cloudflare_tunnel', false)
+        ->assertJsonPath('warnings', ['Coolify could not confirm removal of coolify-cloudflared on web-1. Check the server and run docker rm -f coolify-cloudflared if needed.']);
+
+    expect($this->server->fresh()->ip)->toBe('198.51.100.5')
+        ->and((bool) $this->server->settings->fresh()->is_cloudflare_tunnel)->toBeFalse();
+    Http::assertNothingSent();
+})->with([
+    'container remains' => ["abc123\nchecked", 0],
+    'empty response' => ['', 0],
+    'direct SSH unavailable' => ['', 255],
+]);
+
+test('disabling a tunnel that Coolify did not create has no warning when Docker confirms removal', function () {
+    Http::fake();
+    fakeRemoteProcesses(['*198.51.100.5*docker ps -aq*' => Process::result(output: 'checked')]);
 
     $this->withHeaders(cloudflareTunnelDisableHeaders())
         ->postJson("/api/v1/servers/{$this->server->uuid}/cloudflare-tunnel/disable")
@@ -115,7 +136,7 @@ test('disabling a managed tunnel warns when the server does not respond', functi
         ->and($this->server->settings->fresh()->cloudflare_tunnel_id)->toBeNull();
 });
 
-test('disabling a managed tunnel has no warning when the server responds', function () {
+test('disabling a managed tunnel has no warning when Docker confirms removal', function () {
     $token = IntegrationToken::factory()->for($this->team)->create([
         'name' => 'Cloudflare tunnel', 'token' => 'cf-api-secret', 'capabilities' => ['dns', 'tunnel'],
     ]);
@@ -125,7 +146,7 @@ test('disabling a managed tunnel has no warning when the server responds', funct
         'cloudflare_tunnel_integration_token_id' => $token->id,
     ]);
     Http::fake(['*' => Http::response(['success' => true, 'result' => null])]);
-    Process::fake(['*' => Process::result(output: '')]);
+    fakeRemoteProcesses(['*198.51.100.5*docker ps -aq*' => Process::result(output: 'checked')]);
 
     $this->withHeaders(cloudflareTunnelDisableHeaders())
         ->postJson("/api/v1/servers/{$this->server->uuid}/cloudflare-tunnel/disable")
