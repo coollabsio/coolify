@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"app/internal/apiwrite"
 	"app/internal/canvasview"
@@ -20,6 +19,7 @@ import (
 	"app/internal/notify"
 	"app/internal/phpvalue"
 	"app/internal/places"
+	"app/internal/tags"
 	"app/internal/teamresources"
 	"app/internal/webauth"
 	"app/internal/webplace"
@@ -264,23 +264,21 @@ func newTag(c *webauth.Context) (name string, err error) {
 	}
 	err = c.Write(func(u *apiwrite.Unit) error {
 		in := c.Form()
-		if errs := in.Validate(map[string]string{"newTagName.regex": "A tag name cannot contain spaces."},
-			apiwrite.F("newTagName", "required", "string", "min:2", "max:255", `regex:/^\S+$/`)); errs.Any() {
+		if errs := in.Validate(nil, apiwrite.F("newTagName", "required|string|min:2|max:255")); errs.Any() {
 			return apiwrite.Invalid(errs)
 		}
-		name = phpvalue.ASCIILower(phpvalue.Trim(apiwrite.StripTags(in.Text("newTagName"))))
-		if utf8.RuneCountInString(name) < 2 {
-			return webauth.Fail("newTagName", "The tag name must be at least 2 characters after sanitization.")
+		name = tags.Sanitize(in.Text("newTagName"))
+		if reason := tags.InvalidName(name); reason != "" {
+			return webauth.Fail("newTagName", reason)
 		}
-		taken, err := models.ExistsOwned[models.Tag](u.Ctx, c.Team.ID, "name=$2", name)
+		_, created, err := tags.Create(u, c.Team.ID, name)
 		if err != nil {
 			return err
 		}
-		if taken {
+		if !created {
 			return webauth.Fail("newTagName", "A tag with this name already exists.")
 		}
-		_, err = models.Create[models.Tag](u.Ctx, apiwrite.M("name", name, "team_id", c.Team.ID))
-		return err
+		return nil
 	})
 	return name, err
 }
@@ -361,7 +359,7 @@ func ToggleResource(c *webauth.Context, t *tag) (*webauth.Response, error) {
 		if removed, err := result.RowsAffected(); err != nil || removed > 0 {
 			return err
 		}
-		_, err = u.Tx.ExecContext(u.Ctx, "INSERT INTO taggables(tag_id,taggable_id,taggable_type) VALUES($1,$2,$3)", t.id, r.ID(), r.Model.Class)
+		_, err = tags.Attach(u, r, t.id)
 		return err
 	})
 	if err != nil {

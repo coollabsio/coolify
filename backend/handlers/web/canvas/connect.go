@@ -13,6 +13,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/places"
 	"app/internal/sharedvariables"
+	"app/internal/tags"
 	"app/internal/teamresources"
 	"app/internal/webauth"
 	"app/internal/webshell"
@@ -177,7 +178,7 @@ func AddTag(c *canvasAPI, call *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	tag, resource, has, err := c.tagged(call, source, target)
+	tag, resource, _, err := c.tagged(call, source, target)
 	if err != nil {
 		return nil, err
 	}
@@ -191,14 +192,14 @@ func AddTag(c *canvasAPI, call *apiwrite.Call) (*apiwrite.Response, error) {
 	if errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
-	if _, err := resource.Authorize(call, "update"); err != nil {
+	record, err := resource.Authorize(call, "update")
+	if err != nil {
 		return nil, err
 	}
-	if has {
+	if added, err := tags.Attach(call.Unit, record.Record, tag.id); err != nil {
+		return nil, err
+	} else if !added {
 		return nil, refusedTarget(resource.Name + " already has the " + tag.name + " tag.")
-	}
-	if _, err := call.Tx.ExecContext(call.Ctx, "INSERT INTO taggables(tag_id,taggable_id,taggable_type) VALUES($1,$2,$3)", tag.id, resource.ID, `App\Models\`+teamresources.Models[resource.Table]); err != nil {
-		return nil, err
 	}
 	return linkReply(tag.link(resource))
 }

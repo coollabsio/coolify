@@ -162,9 +162,12 @@ func tagName(c *apiwrite.Call) (string, error) {
 	if errs := in.Validate(nil, apiwrite.F("name", "required|string|min:2|max:255")).Extra(in, "name"); errs.Any() {
 		return "", apiwrite.Invalid(errs)
 	}
-	name := tags.NormalizeName(in.Get("name"))
+	name := tags.Sanitize(in.Get("name"))
 	if tooShort(name) {
 		return "", apiwrite.InvalidField("name", "The tag name must be at least 2 characters after sanitization.")
+	}
+	if reason := tags.InvalidName(name); reason != "" {
+		return "", apiwrite.InvalidField("name", reason)
 	}
 	return name, nil
 }
