@@ -126,7 +126,7 @@ class ServerProxyController extends Controller
 
     #[OA\Patch(
         summary: 'Update server proxy',
-        description: 'Update proxy redirect settings, exact labels generation, the Traefik certificate resolver, and optionally the proxy type for a team-owned server. Changing proxy_type, redirect_enabled, redirect_url, proxy_error_page, or traefik_certificate_resolver needs a token with the `write` and `deploy` permissions.',
+        description: 'Update proxy redirect settings, exact labels generation, the Traefik certificate resolver, and optionally the proxy type for a team-owned server. Changing proxy_type, redirect_enabled, redirect_url, unknown_host_status, proxy_error_page, or traefik_certificate_resolver needs a token with the `write` and `deploy` permissions.',
         path: '/servers/{uuid}/proxy',
         operationId: 'update-server-proxy',
         security: [['bearerAuth' => []]],
@@ -234,9 +234,12 @@ class ServerProxyController extends Controller
             return $response;
         }
 
-        $appliesOnServer = $request->has('redirect_enabled') || $request->exists('redirect_url') || $request->exists('proxy_error_page')
+        $storedUnknownHostStatus = $server->proxy->get('unknown_host_status');
+        $unknownHostStatusChanged = $request->has('unknown_host_status')
+            && ($storedUnknownHostStatus === null || (int) $storedUnknownHostStatus !== $request->integer('unknown_host_status'));
+        $appliesOnServer = $unknownHostStatusChanged || $request->has('redirect_enabled') || $request->exists('redirect_url') || $request->exists('proxy_error_page')
             || ($request->exists('traefik_certificate_resolver') && ($request->input('traefik_certificate_resolver') ?: null) !== $server->settings->traefik_certificate_resolver);
-        if ($appliesOnServer && ($response = $this->deployAbilityForbiddenResponse($request, 'Coolify applies the redirect, the error page, and the certificate resolver on the server at once, so they need a token with the deploy permission.'))) {
+        if ($appliesOnServer && ($response = $this->deployAbilityForbiddenResponse($request, 'Coolify applies the redirect, the status for unknown hosts, the error page, and the certificate resolver on the server at once, so they need a token with the deploy permission.'))) {
             return $response;
         }
 
@@ -253,7 +256,7 @@ class ServerProxyController extends Controller
             $redirectChanged = true;
         }
 
-        if ($request->has('unknown_host_status')) {
+        if ($unknownHostStatusChanged) {
             $server->proxy->set('unknown_host_status', $request->integer('unknown_host_status'));
             $redirectChanged = true;
         }

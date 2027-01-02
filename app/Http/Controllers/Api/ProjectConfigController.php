@@ -385,6 +385,10 @@ class ProjectConfigController extends Controller
             return response()->json(['message' => self::AUTO_APPLY_MESSAGE], 403);
         }
         try {
+            if ($changesServer) {
+                // Before the first change, so an invalid server does not leave auto_apply changed.
+                $links->assertServerChange($link, $request->user(), $request->only(['server_uuid', 'destination_uuid']));
+            }
             if ($request->has('auto_apply')) {
                 $links->setAutoApply($link, $request->user(), $request->boolean('auto_apply'));
             }

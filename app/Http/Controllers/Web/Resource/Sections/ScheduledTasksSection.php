@@ -151,7 +151,7 @@ class ScheduledTasksSection extends Controller implements ResourceSection, Secti
             'command' => ['string', 'required'],
             'frequency' => ['string', 'required'],
             'container' => ['string', 'nullable'],
-            'timeout' => ['integer', 'required', 'min:60', 'max:36000'],
+            'timeout' => UpdateScheduledTask::timeoutRules($task),
             'useShell' => ['boolean'],
         ]);
         if (! validate_cron_expression((string) $request->input('frequency'))) {

@@ -17,6 +17,16 @@ class UpdateScheduledTask
     use AsAction;
 
     /**
+     * The UI accepts 60 seconds or more. A task that the API stored with a shorter timeout can keep it.
+     *
+     * @return array<int, string>
+     */
+    public static function timeoutRules(ScheduledTask $task): array
+    {
+        return ['integer', 'required', 'min:'.min(60, (int) ($task->timeout ?? 60)), 'max:36000'];
+    }
+
+    /**
      * @param  array{enabled?: bool, name?: string, command?: string, frequency?: string, container?: ?string, timeout?: int, use_shell?: bool}  $attributes
      * @return array<int, string> Names of the task fields the save changed.
      */

@@ -44,7 +44,6 @@ class Show extends Component
     #[Validate(['string', 'nullable'])]
     public ?string $container = null;
 
-    #[Validate(['integer', 'required', 'min:60', 'max:36000'])]
     public $timeout = 300;
 
     #[Validate(['boolean'])]
@@ -52,6 +51,14 @@ class Show extends Component
 
     #[Locked]
     public string $serverTimezone = 'UTC';
+
+    /**
+     * @return array<string, array<int, string>>
+     */
+    protected function rules(): array
+    {
+        return ['timeout' => UpdateScheduledTask::timeoutRules($this->task)];
+    }
 
     public function mount(Application|Service $resource, ScheduledTask $task): void
     {

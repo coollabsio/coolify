@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use OpenApi\Attributes as OA;
@@ -35,7 +36,7 @@ use Throwable;
         ])),
         new OA\Property(property: 'sources', type: 'array', description: 'All sources of the resource, sorted by name.', items: new OA\Items(type: 'object', properties: [
             new OA\Property(property: 'name', type: 'string'),
-            new OA\Property(property: 'integration_token_uuid', type: 'string'),
+            new OA\Property(property: 'integration_token_uuid', type: 'string', nullable: true),
             new OA\Property(property: 'provider', type: 'string'),
             new OA\Property(property: 'settings', type: 'object', nullable: true),
         ])),
@@ -47,7 +48,7 @@ class SecretManagerController extends Controller
 
     #[OA\Get(
         summary: 'Get Secret Manager Source',
-        description: 'The secret manager source of an application, service, or database, and the secret manager tokens of its team that can be linked.',
+        description: 'The secret manager source of an application, service, or database, and the secret manager tokens of its team that can be linked. For users who cannot update the resource, `integration_token_uuid` and `settings` are null and `available_tokens` is empty.',
         path: '/{resource_type}/{uuid}/secret-manager',
         operationId: 'get-secret-manager-source',
         security: [['bearerAuth' => []]],
@@ -405,27 +406,32 @@ class SecretManagerController extends Controller
     }
 
     /**
+     * Users who cannot update the resource see the providers, but not the tokens and settings, as in the UI.
+     *
      * @return array<string, mixed>
      */
     private function sourceData(Model $resource, string $name): array
     {
+        $canUpdate = Gate::allows('update', $resource);
         $links = $resource->secretManagerLinks()->with('integrationToken')->get()->sortBy(fn (SecretManagerLink $link) => $link->sourceName())->values();
         $link = $links->first(fn (SecretManagerLink $link) => $link->sourceName() === $name);
 
         return [
             'name' => $name,
             'linked' => $link !== null,
-            'integration_token_uuid' => $link?->integrationToken?->uuid,
+            'integration_token_uuid' => $canUpdate ? $link?->integrationToken?->uuid : null,
             'provider' => $link?->integrationToken?->provider,
-            'settings' => $link?->settings,
-            'available_tokens' => $this->secretManager->availableTokens($resource)
-                ->map(fn (IntegrationToken $token): array => ['uuid' => $token->uuid, 'name' => $token->name, 'provider' => $token->provider])
-                ->all(),
+            'settings' => $canUpdate ? $link?->settings : null,
+            'available_tokens' => $canUpdate
+                ? $this->secretManager->availableTokens($resource)
+                    ->map(fn (IntegrationToken $token): array => ['uuid' => $token->uuid, 'name' => $token->name, 'provider' => $token->provider])
+                    ->all()
+                : [],
             'sources' => $links->map(fn (SecretManagerLink $link): array => [
                 'name' => $link->sourceName(),
-                'integration_token_uuid' => $link->integrationToken?->uuid,
+                'integration_token_uuid' => $canUpdate ? $link->integrationToken?->uuid : null,
                 'provider' => $link->integrationToken?->provider,
-                'settings' => $link->settings,
+                'settings' => $canUpdate ? $link->settings : null,
             ])->all(),
         ];
     }

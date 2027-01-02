@@ -218,6 +218,18 @@ class Service extends BaseModel
         return (bool) str($this->status)->contains('exited');
     }
 
+    /**
+     * The reason why this service cannot start now, or null if it can. The API and both UIs use this check.
+     */
+    public function startUnavailableReason(): ?string
+    {
+        if (str($this->status)->contains('running')) {
+            return 'Service is already running.';
+        }
+
+        return $this->isStarting() ? 'There is a deployment in progress.' : null;
+    }
+
     public function isStarting(): bool
     {
         try {

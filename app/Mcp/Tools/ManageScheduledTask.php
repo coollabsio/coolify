@@ -45,6 +45,6 @@ class ManageScheduledTask extends RestActionTool
 
     protected function dataDescription(): string
     {
-        return 'Request body, same fields as the REST API: name, command, frequency (cron or every_minute, hourly, daily, weekly, monthly, yearly), container, timeout (seconds), use_shell (false runs the command without sh -c, for containers without a shell), enabled.';
+        return 'Request body, same fields as the REST API: name, command, frequency (cron or every_minute, hourly, daily, weekly, monthly, yearly), container, timeout (1 to 36000 seconds), use_shell (false runs the command without sh -c, for containers without a shell), enabled.';
     }
 }

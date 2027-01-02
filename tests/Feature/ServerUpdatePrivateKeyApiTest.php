@@ -6,6 +6,7 @@ use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
@@ -60,6 +61,8 @@ function postServerApi(object $test, string $bearerToken, array $payload): TestR
 }
 
 it('updates the server private key from private_key_uuid', function () {
+    Process::fake(fn () => Process::result('OK'));
+
     patchServerUpdatePrivateKeyApi($this, $this->server, $this->bearerToken, [
         'private_key_uuid' => $this->newPrivateKey->uuid,
     ])->assertCreated()

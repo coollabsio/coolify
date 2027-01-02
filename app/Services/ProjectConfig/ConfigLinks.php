@@ -292,6 +292,20 @@ class ConfigLinks
     }
 
     /**
+     * Refuses a server change that changeServer() cannot save.
+     *
+     * @param  array{server_uuid?: ?string, destination_uuid?: ?string}  $data
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function assertServerChange(EnvironmentConfigLink $link, User $user, array $data): void
+    {
+        $this->authorizeTeamAdmin($link, $user);
+        $this->requiredPlacement($user, $link, $data);
+    }
+
+    /**
      * Saves another server for the link and plans the newest file again. A resource that moves is a destructive
      * change, so that plan waits for approval.
      *

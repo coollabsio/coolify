@@ -2302,11 +2302,8 @@ class ServicesController extends Controller
 
         $this->authorize('deploy', $service);
 
-        if (str($service->status)->contains('running')) {
-            return response()->json(['message' => 'Service is already running.'], 400);
-        }
-        if ($service->isStarting()) {
-            return response()->json(['message' => 'There is a deployment in progress.'], 400);
+        if ($reason = $service->startUnavailableReason()) {
+            return response()->json(['message' => $reason], 400);
         }
         $activity = StartService::run($service, true);
 
@@ -2743,9 +2740,8 @@ class ServicesController extends Controller
                         type: 'object',
                         required: ['type', 'mount_path', 'resource_uuid'],
                         properties: [
-                            'type' => ['type' => 'string', 'enum' => ['persistent', 'file'], 'description' => 'The type of storage.'],
+                            'type' => ['type' => 'string', 'enum' => ['file'], 'description' => 'The type of storage. A volume must be in the Docker Compose file of the service.'],
                             'resource_uuid' => ['type' => 'string', 'description' => 'UUID of the service application or database sub-resource.'],
-                            'name' => ['type' => 'string', 'description' => 'Volume name (persistent only, required for persistent).'],
                             'mount_path' => ['type' => 'string', 'description' => 'The container mount path.'],
                             'content' => ['type' => 'string', 'nullable' => true, 'description' => 'File content (file only, optional). Needs the deploy ability when set.'],
                             'is_directory' => ['type' => 'boolean', 'description' => 'Whether this is a directory mount (file only, default false).'],
@@ -2824,37 +2820,7 @@ class ServicesController extends Controller
         }
 
         if ($request->type === 'persistent') {
-            if (! $request->name) {
-                return response()->json([
-                    'message' => 'Validation failed.',
-                    'errors' => ['name' => ['The name field is required for persistent storages.']],
-                ], 422);
-            }
-
-            $typeSpecificInvalidFields = array_intersect(['content', 'is_directory', 'is_host_file', 'fs_path'], array_keys($request->all()));
-            if (! empty($typeSpecificInvalidFields)) {
-                return response()->json([
-                    'message' => 'Validation failed.',
-                    'errors' => collect($typeSpecificInvalidFields)
-                        ->mapWithKeys(fn ($field) => [$field => "Field '{$field}' is not valid for type 'persistent'."]),
-                ], 422);
-            }
-
-            $storage = new LocalPersistentVolume([
-                'name' => $subResource->uuid.'-'.$request->name,
-                'mount_path' => $request->mount_path,
-                'resource_id' => $subResource->id,
-                'resource_type' => $subResource->getMorphClass(),
-            ]);
-            if ($storage->hasDuplicateName()) {
-                return response()->json([
-                    'message' => 'Validation failed.',
-                    'errors' => ['name' => ['The name is in use by another storage of this resource.']],
-                ], 422);
-            }
-            $storage->save();
-
-            return response()->json($storage, 201);
+            return response()->json(['message' => LocalPersistentVolume::COMPOSE_VOLUME_MESSAGE], 422);
         }
 
         // File storage
@@ -3321,6 +3287,13 @@ class ServicesController extends Controller
                 required: true,
                 schema: new OA\Schema(type: 'string')
             ),
+            new OA\Parameter(
+                name: 'delete_files',
+                in: 'query',
+                description: 'Also delete the files of a file storage from the server. Set it to false to keep them. Files outside the resource directory, host files, and files that are not in the Compose file anymore always stay.',
+                required: false,
+                schema: new OA\Schema(type: 'boolean', default: true)
+            ),
         ],
         responses: [
             new OA\Response(response: 200, description: 'Storage deleted.', content: new OA\JsonContent(
@@ -3396,8 +3369,8 @@ class ServicesController extends Controller
 
         $storage->abortIfScheduledBackupsExist();
 
-        // A file storage that is not in the Compose file anymore loses only its row. Its files on the server stay.
-        if ($storage instanceof LocalFileVolume && ! $storage->is_detached_from_compose) {
+        $deleteFiles = $storage instanceof LocalFileVolume && FileStorageMount::canDeleteFromServer($storage) && $request->boolean('delete_files', true);
+        if ($deleteFiles) {
             $storage->deleteStorageOnServer();
         }
 
@@ -3411,6 +3384,7 @@ class ServicesController extends Controller
             'storage_uuid' => $storageUuid,
             'storage_type' => $storageType,
             'mount_path' => $storageMountPath,
+            'deleted_from_server' => $deleteFiles,
         ]);
 
         return response()->json(['message' => 'Storage deleted.']);

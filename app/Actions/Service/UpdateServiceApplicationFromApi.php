@@ -2,9 +2,11 @@
 
 namespace App\Actions\Service;
 
+use App\Actions\Domains\DomainUrls;
 use App\Models\ServiceApplication;
 use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Services\Dns\ResourceDnsRecords;
+use App\Support\DomainPortOverrides;
 use App\Support\ServiceComposeUrl;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -64,18 +66,26 @@ class UpdateServiceApplicationFromApi
             $serviceApplication->setEditableUrls($parsed['normalized']);
         }
 
+        $redirect = $payload['redirect'] ?? $serviceApplication->redirect;
+        if (in_array($redirect, ['www', 'non-www'], true) && (array_key_exists('redirect', $payload) || array_key_exists('url', $payload))) {
+            $conflicts = $this->addWwwCounterparts($serviceApplication, $teamId, $forceDomainOverride);
+            if ($conflicts) {
+                return $conflicts;
+            }
+            if (array_key_exists('redirect', $payload) && ! $this->hasWwwAndNonWwwDomains($serviceApplication->fqdn)) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['redirect' => ['The www and non-www redirects need both a www and a non-www domain in url.']],
+                ], 422);
+            }
+        }
+
         if (array_key_exists('noindex_domains', $payload)) {
             // Must run after fqdn is set above: flags are kept only for current domains.
             $serviceApplication->setNoindexDomains($payload['noindex_domains'] ?? []);
         }
 
         if (array_key_exists('redirect', $payload)) {
-            if (in_array($payload['redirect'], ['www', 'non-www'], true) && ! $this->hasWwwAndNonWwwDomains($serviceApplication->fqdn)) {
-                return response()->json([
-                    'message' => 'Validation failed.',
-                    'errors' => ['redirect' => ['The www and non-www redirects need both a www and a non-www domain in url.']],
-                ], 422);
-            }
             $serviceApplication->redirect = $payload['redirect'];
         }
 
@@ -140,6 +150,47 @@ class UpdateServiceApplicationFromApi
         app(ResourceDnsRecords::class)->queueAutomaticRecords($serviceApplication->service, $previousServiceDnsHostnames);
 
         updateCompose($serviceApplication);
+
+        return null;
+    }
+
+    /**
+     * Adds the missing www or non-www domain of each domain, as the Domains page does. A new domain gets the port of
+     * its counterpart.
+     */
+    private function addWwwCounterparts(ServiceApplication $serviceApplication, string $teamId, bool $forceDomainOverride): ?JsonResponse
+    {
+        $domains = DomainUrls::split($serviceApplication->fqdn);
+        $added = array_values(array_diff(DomainUrls::withWwwNonWwwCounterparts($domains), $domains));
+        if ($added === []) {
+            return null;
+        }
+
+        $result = checkIfDomainIsAlreadyUsedViaAPI(collect($added), $teamId, $serviceApplication->uuid);
+        if (isset($result['error'])) {
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors' => [$result['error']],
+            ], 422);
+        }
+        if ($result['hasConflicts'] && ! $forceDomainOverride) {
+            return response()->json([
+                'message' => 'Domain conflicts detected. Use force_domain_override=true to proceed.',
+                'conflicts' => $result['conflicts'],
+                'warning' => 'Using the same domain for multiple resources can cause routing conflicts and unpredictable behavior.',
+            ], 409);
+        }
+
+        $portOverrides = $serviceApplication->domain_port_overrides ?? [];
+        foreach ($domains as $domain) {
+            $port = $portOverrides[DomainPortOverrides::withoutPort($domain)] ?? null;
+            $counterpart = DomainUrls::wwwCounterpartUrl($domain, forRedirectPairing: true);
+            if ($port !== null && $counterpart !== null && in_array($counterpart, $added, true)) {
+                $portOverrides[DomainPortOverrides::withoutPort($counterpart)] = $port;
+            }
+        }
+        $serviceApplication->fqdn = implode(',', [...$domains, ...$added]);
+        $serviceApplication->domain_port_overrides = $portOverrides ?: null;
 
         return null;
     }

@@ -133,7 +133,7 @@ class ServiceStackResourceController extends Controller
                     'domainsUrl' => $isApplication && $resource->fqdn && $canUpdateService
                         ? route('project.service.domains', $parameters, absolute: false)
                         : null,
-                    'canRestart' => $canUpdateService,
+                    'canRestart' => Gate::allows('deploy', $service),
                     'settings' => self::settingsProps($service, $resource, $parameters, $showCertificateResolver, $serverCertificateResolver),
                     'urls' => [
                         'save' => route('project.service.stack.save', $stackParameters, absolute: false),
@@ -154,7 +154,7 @@ class ServiceStackResourceController extends Controller
     public function restart(Request $request): JsonResponse
     {
         [$service, $resource] = $this->resolve($request);
-        $this->authorize('update', $service);
+        $this->authorize('deploy', $service);
 
         try {
             $resource->restart();

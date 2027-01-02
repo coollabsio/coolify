@@ -10,6 +10,7 @@ use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
+use App\Models\LocalFileVolume;
 use App\Models\LocalPersistentVolume;
 use App\Models\Project;
 use App\Models\S3Storage;
@@ -443,9 +444,14 @@ test('manage_storage creates, updates, and deletes storages of the token team', 
     $dbCreated = mcpOpsCall($token, 'manage_storage', ['action' => 'create', 'resource' => 'database', 'uuid' => $this->own['database']->uuid, 'data' => ['type' => 'persistent', 'name' => 'extra', 'mount_path' => '/extra']]);
     expect(mcpOpsIsError($dbCreated))->toBeFalse();
 
-    $serviceCreated = mcpOpsCall($token, 'manage_storage', ['action' => 'create', 'resource' => 'service', 'uuid' => $this->own['service']->uuid, 'data' => ['type' => 'persistent', 'name' => 'svc', 'mount_path' => '/svc', 'resource_uuid' => $this->own['serviceApplication']->uuid]]);
+    $serviceVolume = mcpOpsCall($token, 'manage_storage', ['action' => 'create', 'resource' => 'service', 'uuid' => $this->own['service']->uuid, 'data' => ['type' => 'persistent', 'name' => 'svc', 'mount_path' => '/svc', 'resource_uuid' => $this->own['serviceApplication']->uuid]]);
+    expect(mcpOpsIsError($serviceVolume))->toBeTrue()
+        ->and(LocalPersistentVolume::where('resource_id', $this->own['serviceApplication']->id)->where('mount_path', '/svc')->exists())->toBeFalse();
+
+    Process::fake(fn () => Process::result('OK'));
+    $serviceCreated = mcpOpsCall(mcpOpsToken($this->user, ['read', 'write', 'deploy']), 'manage_storage', ['action' => 'create', 'resource' => 'service', 'uuid' => $this->own['service']->uuid, 'data' => ['type' => 'file', 'content' => 'key=value', 'mount_path' => '/svc.conf', 'resource_uuid' => $this->own['serviceApplication']->uuid]]);
     expect(mcpOpsIsError($serviceCreated))->toBeFalse()
-        ->and(LocalPersistentVolume::where('resource_id', $this->own['serviceApplication']->id)->where('mount_path', '/svc')->exists())->toBeTrue();
+        ->and(LocalFileVolume::where('resource_id', $this->own['serviceApplication']->id)->where('mount_path', '/svc.conf')->exists())->toBeTrue();
 
     $deleted = mcpOpsCall($token, 'manage_storage', ['action' => 'delete', 'resource' => 'application', 'uuid' => $application->uuid, 'storage_uuid' => $volume->uuid, 'confirm' => true]);
     expect(mcpOpsIsError($deleted))->toBeFalse()

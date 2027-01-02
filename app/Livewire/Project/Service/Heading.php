@@ -168,6 +168,11 @@ class Heading extends Component
     {
         try {
             $this->authorizeService('deploy');
+            if ($reason = $this->service->startUnavailableReason()) {
+                $this->dispatch('error', $reason);
+
+                return;
+            }
             $activity = StartService::run($this->service, pullLatestImages: true);
             $this->auditServiceAction('ui.service.started');
             $this->markDeploymentRunning($activity->id);
