@@ -21,7 +21,6 @@ These are known problems, copied code and missing proof in `backend/` and in the
 | S4 | The access check for shared variables in a move and a migration covers only the environment and the project. The clone of an application checks all shared variables, as in PHP. | `internal/envvars/references.go:91`, `internal/cloneresource` | Decide the rule for server variables, then use it in PHP and Go. | Confirmed |
 | S6 | The access tests for IDs in the request body are off by default, because they take half an hour for each actor. No run is known since the new structure of the code. | `tests/Feature/LaravelGoAccessTest.php:393` | Run them once now, and then on a schedule. | Confirmed |
 | S11 | A build can use a variable that changed immediately after the approval check. | `internal/deploy/servers.go:95` | Fix or accept it. | Reported |
-| S14 | A member with an access grant can change the repository of an application and still use its deploy key. This is a decision, but `SECURITY.md` does not say it. | `SECURITY.md` | Add it to "Intended behavior". | Reported |
 
 ## Different rules in the API and on the pages
 
@@ -45,7 +44,6 @@ First decide which rule is correct. Then move it into one package that both use,
 
 | ID | Finding | Location | Fix | State |
 | --- | --- | --- | --- | --- |
-| F1 | A self-hosted installation has one pool of 4 slots for all queues, as in PHP. Four builds block all other jobs: in a test, a stop waited 32 seconds. | `internal/live/pools.go:33` | Decide if deployments get their own slots. | Confirmed |
 | F3 | A deployment fails when its SSH connection stops during a command. Only some error texts of SSH start the command again, as in PHP, and then also a command that already ran in part. | `internal/deploy/execute.go`, `internal/remote/runner.go` (`Retryable`) | Decide on the design: run long commands on the server under a wrapper that stores the exit code, and read it after a new connection. This changes the commands that the comparisons check. | Confirmed |
 | F14 | The page `Workers` shows IDs for failed jobs, and has no button to move the jobs of a node. | `resources/js/inertia/pages/Settings/Workers.svelte` | Decide if users need this. | Reported |
 | F15 | A local backup file that Coolify could not delete stays forever when the schedule has no local retention limit. PHP and volume backups have the same problem. | `internal/jobs/backups/retention.go` | Decide if the cleanup deletes such a file without a limit. | Confirmed |
@@ -73,7 +71,7 @@ First decide which rule is correct. Then move it into one package that both use,
 
 | ID | Work | Location | State |
 | --- | --- | --- | --- |
-| D1 | Decide how long users can go back to PHP. D2, D3 and the queue format of B2 depend on this. | [Roadmap](laravel-go-roadmap.md#before-go-serves-customers) | Open decision |
+| D1 | Decide how long users can go back to PHP, after the tests on real instances. D2, D3 and the queue format of B2 depend on this. | [Roadmap](laravel-go-roadmap.md#before-go-serves-customers) | Open decision |
 | D2 | PHP writes six files that Go reads. Go must own them. Until then, a table that only Go has cannot get an entry in `models.json`, although the guide of the models asks for it. | `internal/apiwrite/{models,patterns}.json`, `internal/live/queues.json`, `bootstrap/web/generated.json`, `internal/export/fields.json`, `internal/servertransfer/decisions.json` | Confirmed |
 | D3 | Save the results of PHP as test data for the server transfer, `coolify.json`, variables and backups. | `tests/Support/` | Reported |
 | D4 | Two migrations use code of the application. A later change of this code also changes old upgrades. | `database/migrations/2026_08_28_000000_*.go:28`, `2026_11_26_160000_*.go:57` | Confirmed |
@@ -103,3 +101,4 @@ The review checked these and found no reason to change them:
 - PHP class names on the queue stay, because an installation can go back to PHP.
 - `php.Array` and `phpvalue.Map` have different keys, and the three JSON decoders have different number handling.
 - `Call.Find` and `resourcepage.ByUUID` have different access rules.
+- A self-hosted installation keeps one pool of 4 slots for all queues, as in PHP. Builds can then delay other jobs. This was decided on 2027-01-02.
