@@ -125,8 +125,15 @@ it('removes the old value of a locked resource variable from the stored compose'
     expect(storedGeneratedCompose($model))->not->toContain('resource-locked-value');
 })->with(['service', 'application'])->with([
     'new value' => ['PATCH', '{resource}/{uuid}/envs', ['key' => 'LOCKED_TOKEN', 'value' => 'resource-new-value']],
-    'deleted' => ['DELETE', '{resource}/{uuid}/envs/{env}', []],
 ]);
+
+it('removes the old value of a deleted locked resource variable from the stored compose', function (string $resource) {
+    $model = $this->{$resource};
+
+    $model->environment_variables()->where('key', 'LOCKED_TOKEN')->firstOrFail()->delete();
+
+    expect(storedGeneratedCompose($model))->not->toContain('resource-locked-value');
+})->with(['service', 'application']);
 
 it('removes the value of a variable that gets locked from the stored compose', function (string $resource) {
     $model = $this->{$resource};

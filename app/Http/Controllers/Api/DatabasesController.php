@@ -2,12 +2,19 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Actions\Database\QueueDatabaseBackup;
 use App\Actions\Database\RestartDatabase;
+use App\Actions\Database\SaveDatabaseBackupSchedule;
 use App\Actions\Database\StartDatabase;
 use App\Actions\Database\StartDatabaseProxy;
 use App\Actions\Database\StopDatabase;
 use App\Actions\Database\StopDatabaseProxy;
+use App\Actions\EnvironmentVariable\DeleteEnvironmentVariable;
+use App\Actions\EnvironmentVariable\UpdateEnvironmentVariable;
+use App\Actions\ResourceStorage\FileStorageMount;
+use App\Actions\ResourceStorage\UpdatePersistentVolume;
 use App\Actions\Shared\CloneVolumeDataWithSourceStopped;
+use App\Actions\Shared\SaveResourceLimits;
 use App\Enums\NewDatabaseTypes;
 use App\Http\Controllers\Controller;
 use App\Jobs\DatabaseBackupJob;
@@ -33,6 +40,7 @@ use App\Rules\DockerImageFormat;
 use App\Support\ResourceStartActivity;
 use App\Support\StandaloneDatabaseList;
 use App\Support\ValidationPatterns;
+use Illuminate\Contracts\Validation\Validator as ValidatorContract;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -167,13 +175,36 @@ class DatabasesController extends Controller
     }
 
     /**
+     * Refuses a new value for a field that the database applies only on its first start. A client can send the stored
+     * value again.
+     *
+     * @param  array<int, string>  $fields
+     */
+    private function refuseChangesAfterFirstStart(ValidatorContract $validator, Request $request, Model $database, array $fields): void
+    {
+        if (! $database->started_at) {
+            return;
+        }
+
+        $validator->after(function (ValidatorContract $validator) use ($request, $database, $fields): void {
+            foreach ($fields as $field) {
+                if ($request->has($field) && $request->input($field) !== $database->{$field}) {
+                    $validator->errors()->add($field, 'This value can only be changed before the first start.');
+                }
+            }
+        });
+    }
+
+    /**
      * Resolves the S3 destinations of a backup request, primary first. `s3_storage_uuids` lists every destination;
      * `s3_storage_uuid` alone selects a single destination, and sent with `s3_storage_uuids` it must be in the list and
      * becomes the primary destination.
      *
+     * @param  array<int, int>  $selectedStorageIds  the current destinations of the schedule, which stay selectable
+     *                                               while they are unusable
      * @return Collection<int, S3Storage>|JsonResponse|null Null when the request does not select destinations.
      */
-    private function requestedBackupS3Storages(Request $request, int|string $teamId): Collection|JsonResponse|null
+    private function requestedBackupS3Storages(Request $request, int|string $teamId, array $selectedStorageIds = []): Collection|JsonResponse|null
     {
         $hasList = $request->has('s3_storage_uuids');
         if (! $hasList && ! $request->filled('s3_storage_uuid')) {
@@ -191,7 +222,11 @@ class DatabasesController extends Controller
             ], 422);
         }
 
-        $storages = S3Storage::ownedByCurrentTeamAPI($teamId)->whereIn('uuid', $uuids->all())->get();
+        $availableIds = SaveDatabaseBackupSchedule::availableS3StorageIdsForTeam((int) $teamId, $selectedStorageIds);
+        $storages = S3Storage::ownedByCurrentTeamAPI($teamId)
+            ->whereIn('uuid', $uuids->all())
+            ->whereIn('id', $availableIds->all())
+            ->get();
         if ($storages->count() !== $uuids->count()) {
             return response()->json([
                 'message' => 'Validation failed.',
@@ -477,10 +512,10 @@ class DatabasesController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'UUID is required.'], 404);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -546,10 +581,10 @@ class DatabasesController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'UUID is required.'], 404);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -591,7 +626,7 @@ class DatabasesController extends Controller
                         'description' => ['type' => 'string', 'description' => 'Description of the database'],
                         'image' => ['type' => 'string', 'description' => 'Docker Image of the database'],
                         'is_public' => ['type' => 'boolean', 'description' => 'Is the database public? Changing it starts or stops the database proxy, so it needs a token with the deploy permission.'],
-                        'public_port' => ['type' => 'integer', 'description' => 'Public port of the database (1024-65535)'],
+                        'public_port' => ['type' => 'integer', 'description' => 'Public port of the database (1-65535)'],
                         'public_port_timeout' => ['type' => 'integer', 'description' => 'Public port timeout in seconds (default: 3600)'],
                         'limits_memory' => ['type' => 'string', 'description' => 'Memory limit of the database'],
                         'limits_memory_swap' => ['type' => 'string', 'description' => 'Memory swap limit of the database'],
@@ -691,15 +726,9 @@ class DatabasesController extends Controller
             'description' => ValidationPatterns::descriptionRules(),
             'image' => ['string', 'max:255', new DockerImageFormat],
             'is_public' => 'boolean',
-            'public_port' => 'numeric|nullable|between:1024,65535',
+            'public_port' => 'nullable|integer|min:1|max:65535',
             'public_port_timeout' => 'integer|nullable|min:1',
-            'limits_memory' => 'string',
-            'limits_memory_swap' => 'string',
-            'limits_memory_swappiness' => 'numeric',
-            'limits_memory_reservation' => 'string',
-            'limits_cpus' => ValidationPatterns::cpuLimitRules(),
-            'limits_cpuset' => ['nullable', ...ValidationPatterns::cpusetRules()],
-            'limits_cpu_shares' => 'numeric',
+            ...SaveResourceLimits::apiRules(),
             'instant_deploy' => 'boolean',
             'redact_all_env_values_in_logs' => 'boolean',
             'include_coolify_default_variables' => 'boolean',
@@ -712,7 +741,7 @@ class DatabasesController extends Controller
                 'errors' => $validator->errors(),
             ], 422);
         }
-        $uuid = $request->uuid;
+        $uuid = $request->route('uuid');
         $instantDeploy = $request->boolean('instant_deploy');
         $redactAllEnvValuesInLogs = $request->has('redact_all_env_values_in_logs') ? $request->boolean('redact_all_env_values_in_logs') : null;
         $isLogDrainEnabled = $request->has('is_log_drain_enabled') ? $request->boolean('is_log_drain_enabled') : null;
@@ -750,7 +779,9 @@ class DatabasesController extends Controller
 
         // Check the state that the update leaves behind, so a public database always keeps its port. Only a change of
         // these fields is checked: older versions stored public databases without a port, and those must stay editable.
-        $isPublic = $request->has('is_public') ? (bool) $request->is_public : (bool) $database->is_public;
+        $wasPublic = (bool) $database->is_public;
+        $isPublic = $request->has('is_public') ? (bool) $request->is_public : $wasPublic;
+        $becomesPublic = $isPublic && ! $wasPublic;
         $publicPort = $request->has('public_port') ? $request->public_port : $database->public_port;
         $changesPublicAccess = $request->hasAny(['is_public', 'public_port']);
         if ($changesPublicAccess && $isPublic && ! $publicPort) {
@@ -759,11 +790,14 @@ class DatabasesController extends Controller
                 'errors' => ['public_port' => ['A public port is required when the database is public.']],
             ], 422);
         }
-
-        if ($request->is_public && $request->public_port) {
-            if (isPublicPortAlreadyUsed($database->destination->server, $request->public_port, $database->id)) {
-                return response()->json(['message' => 'Public port already used by another database.'], 400);
-            }
+        if ($becomesPublic && ! str($database->status)->startsWith('running')) {
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors' => ['is_public' => ['Database must be started to be publicly accessible.']],
+            ], 422);
+        }
+        if ($changesPublicAccess && $isPublic && $publicPort && isPublicPortAlreadyUsed($database->destination->server, (int) $publicPort, $database->id)) {
+            return response()->json(['message' => 'Public port already used by another database.'], 400);
         }
         switch ($database->type()) {
             case 'standalone-postgresql':
@@ -803,6 +837,8 @@ class DatabasesController extends Controller
                     'clickhouse_admin_user' => ValidationPatterns::databaseIdentifierRules(required: false),
                     'clickhouse_admin_password' => ValidationPatterns::databasePasswordRules(required: false),
                 ]);
+                // ClickHouse applies these values only on the first start.
+                $this->refuseChangesAfterFirstStart($validator, $request, $database, ['clickhouse_admin_user', 'clickhouse_admin_password']);
                 break;
             case 'standalone-influxdb':
                 $allowedFields = ['name', 'description', 'image', 'public_port', 'public_port_timeout', 'is_public', 'instant_deploy', 'limits_memory', 'limits_memory_swap', 'limits_memory_swappiness', 'limits_memory_reservation', 'limits_cpus', 'limits_cpuset', 'limits_cpu_shares', 'influxdb_admin_user', 'influxdb_admin_password', 'influxdb_admin_token', 'influxdb_org', 'influxdb_bucket'];
@@ -814,15 +850,7 @@ class DatabasesController extends Controller
                     'influxdb_bucket' => ValidationPatterns::databaseIdentifierRules(required: false),
                 ]);
                 // InfluxDB applies these values only on the first start.
-                if ($database->started_at) {
-                    $validator->after(function ($validator) use ($request) {
-                        foreach (['influxdb_admin_user', 'influxdb_admin_password', 'influxdb_admin_token', 'influxdb_org', 'influxdb_bucket'] as $field) {
-                            if ($request->has($field)) {
-                                $validator->errors()->add($field, 'This value can only be changed before the first start.');
-                            }
-                        }
-                    });
-                }
+                $this->refuseChangesAfterFirstStart($validator, $request, $database, ['influxdb_admin_user', 'influxdb_admin_password', 'influxdb_admin_token', 'influxdb_org', 'influxdb_bucket']);
                 break;
             case 'standalone-dragonfly':
                 $allowedFields = ['name', 'description', 'image', 'public_port', 'public_port_timeout', 'is_public', 'instant_deploy', 'limits_memory', 'limits_memory_swap', 'limits_memory_swappiness', 'limits_memory_reservation', 'limits_cpus', 'limits_cpuset', 'limits_cpu_shares', 'dragonfly_password'];
@@ -1015,10 +1043,10 @@ class DatabasesController extends Controller
             }
         }
         $whatToDoWithDatabaseProxy = null;
-        if ($request->is_public === false && $database->is_public === true) {
+        if ($wasPublic && ! $isPublic) {
             $whatToDoWithDatabaseProxy = 'stop';
         }
-        if ($request->is_public === true && $request->public_port && $database->is_public === false) {
+        if ($becomesPublic && $publicPort) {
             $whatToDoWithDatabaseProxy = 'start';
         }
 
@@ -1203,11 +1231,11 @@ class DatabasesController extends Controller
             ], 422);
         }
 
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'UUID is required.'], 404);
         }
 
-        $uuid = $request->uuid;
+        $uuid = $request->route('uuid');
         $database = queryDatabaseByUuidWithinTeam($uuid, $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
@@ -1225,6 +1253,13 @@ class DatabasesController extends Controller
         if (! $database->isBackupSolutionAvailable()) {
             return response()->json([
                 'message' => 'Scheduled backups are not supported for this database type.',
+            ], 422);
+        }
+
+        if ($request->backup_now && ($reason = QueueDatabaseBackup::blockedReason($database))) {
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors' => ['backup_now' => [$reason]],
             ], 422);
         }
 
@@ -1462,28 +1497,35 @@ class DatabasesController extends Controller
             ], 422);
         }
 
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'UUID is required.'], 404);
         }
 
         // Validate scheduled_backup_uuid is provided
-        if (! $request->scheduled_backup_uuid) {
+        if (! $request->route('scheduled_backup_uuid')) {
             return response()->json(['message' => 'Scheduled backup UUID is required.'], 400);
         }
 
-        $uuid = $request->uuid;
+        $uuid = $request->route('uuid');
         removeUnnecessaryFieldsFromRequest($request);
         $database = queryDatabaseByUuidWithinTeam($uuid, $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
 
-        $this->authorize('update', $database);
+        $this->authorize('manageBackups', $database);
 
         if ($request->backup_now) {
             $forbidden = $this->deployAbilityForbiddenResponse($request, 'A backup that runs now copies the database on the server, so it needs a token with the deploy permission.');
             if ($forbidden) {
                 return $forbidden;
+            }
+
+            if ($reason = QueueDatabaseBackup::blockedReason($database)) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['backup_now' => [$reason]],
+                ], 422);
             }
         }
 
@@ -1498,16 +1540,16 @@ class DatabasesController extends Controller
             }
         }
 
-        $s3Storages = $this->requestedBackupS3Storages($request, $teamId);
-        if ($s3Storages instanceof JsonResponse) {
-            return $s3Storages;
-        }
-
         $backupConfig = ScheduledDatabaseBackup::ownedByCurrentTeamAPI($teamId)->where('database_id', $database->id)->where('database_type', $database->getMorphClass())
-            ->where('uuid', $request->scheduled_backup_uuid)
+            ->where('uuid', $request->route('scheduled_backup_uuid'))
             ->first();
         if (! $backupConfig) {
             return response()->json(['message' => 'Backup config not found.'], 404);
+        }
+
+        $s3Storages = $this->requestedBackupS3Storages($request, $teamId, $backupConfig->selectedS3Storages()->pluck('id')->all());
+        if ($s3Storages instanceof JsonResponse) {
+            return $s3Storages;
         }
 
         $saveToS3 = $request->has('save_s3') ? $request->boolean('save_s3') : (bool) $backupConfig->save_s3;
@@ -2374,11 +2416,6 @@ class DatabasesController extends Controller
             }
         }
 
-        if ($request->has('public_port') && $request->is_public) {
-            if (isPublicPortAlreadyUsed($server, $request->public_port)) {
-                return response()->json(['message' => 'Public port already used by another database.'], 400);
-            }
-        }
         $this->normalizeNumericLimits($request);
         $validator = customApiValidator($request->all(), [
             'name' => ValidationPatterns::nameRules(required: false, nullable: false),
@@ -2390,15 +2427,9 @@ class DatabasesController extends Controller
             'server_uuid' => 'string|required',
             'destination_uuid' => 'string',
             'is_public' => 'boolean',
-            'public_port' => 'numeric|nullable',
+            'public_port' => 'nullable|integer|min:1|max:65535',
             'public_port_timeout' => 'integer|nullable|min:1',
-            'limits_memory' => 'string',
-            'limits_memory_swap' => 'string',
-            'limits_memory_swappiness' => 'numeric',
-            'limits_memory_reservation' => 'string',
-            'limits_cpus' => ValidationPatterns::cpuLimitRules(),
-            'limits_cpuset' => ['nullable', ...ValidationPatterns::cpusetRules()],
-            'limits_cpu_shares' => 'numeric',
+            ...SaveResourceLimits::apiRules(),
             'instant_deploy' => 'boolean',
             'tags' => 'array|nullable',
             'tags.*' => 'string|min:2',
@@ -2409,6 +2440,9 @@ class DatabasesController extends Controller
                 'errors' => $validator->errors(),
             ], 422);
         }
+        if ($request->boolean('is_public') && $request->filled('public_port') && isPublicPortAlreadyUsed($server, (int) $request->public_port)) {
+            return response()->json(['message' => 'Public port already used by another database.'], 400);
+        }
         $return = $this->validateTagsParameter($request);
         if ($return instanceof JsonResponse) {
             return $return;
@@ -2416,16 +2450,6 @@ class DatabasesController extends Controller
 
         $tagNames = $request->input('tags') ?? [];
 
-        if ($request->public_port) {
-            if ($request->public_port < 1024 || $request->public_port > 65535) {
-                return response()->json([
-                    'message' => 'Validation failed.',
-                    'errors' => [
-                        'public_port' => ['The public port should be between 1024 and 65535.'],
-                    ],
-                ], 422);
-            }
-        }
         if ($type === NewDatabaseTypes::POSTGRESQL) {
             $allowedFields = ['name', 'description', 'image', 'public_port', 'public_port_timeout', 'is_public', 'project_uuid', 'environment_name', 'environment_uuid', 'server_uuid', 'destination_uuid', 'instant_deploy', 'limits_memory', 'limits_memory_swap', 'limits_memory_swappiness', 'limits_memory_reservation', 'limits_cpus', 'limits_cpuset', 'limits_cpu_shares', 'postgres_user', 'postgres_password', 'postgres_db', 'postgres_initdb_args', 'postgres_host_auth_method', 'postgres_conf', 'tags'];
             $validator = customApiValidator($request->all(), [
@@ -3169,10 +3193,10 @@ class DatabasesController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'UUID is required.'], 404);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -3271,11 +3295,11 @@ class DatabasesController extends Controller
         }
 
         // Validate scheduled_backup_uuid is provided
-        if (! $request->scheduled_backup_uuid) {
+        if (! $request->route('scheduled_backup_uuid')) {
             return response()->json(['message' => 'Scheduled backup UUID is required.'], 400);
         }
 
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -3284,7 +3308,7 @@ class DatabasesController extends Controller
 
         // Find the backup configuration by its UUID
         $backup = ScheduledDatabaseBackup::ownedByCurrentTeamAPI($teamId)->where('database_id', $database->id)->where('database_type', $database->getMorphClass())
-            ->where('uuid', $request->scheduled_backup_uuid)
+            ->where('uuid', $request->route('scheduled_backup_uuid'))
             ->first();
 
         if (! $backup) {
@@ -3320,7 +3344,7 @@ class DatabasesController extends Controller
             auditLog('api.database.backup_deleted', [
                 'team_id' => $teamId,
                 'database_uuid' => $database->uuid,
-                'backup_uuid' => $request->scheduled_backup_uuid,
+                'backup_uuid' => $request->route('scheduled_backup_uuid'),
                 'delete_s3' => $deleteS3,
                 'executions_deleted' => $executions->count(),
             ]);
@@ -3405,14 +3429,14 @@ class DatabasesController extends Controller
         }
 
         // Validate parameters
-        if (! $request->scheduled_backup_uuid) {
+        if (! $request->route('scheduled_backup_uuid')) {
             return response()->json(['message' => 'Scheduled backup UUID is required.'], 400);
         }
-        if (! $request->execution_uuid) {
+        if (! $request->route('execution_uuid')) {
             return response()->json(['message' => 'Execution UUID is required.'], 400);
         }
 
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -3421,7 +3445,7 @@ class DatabasesController extends Controller
 
         // Find the backup configuration by its UUID
         $backup = ScheduledDatabaseBackup::ownedByCurrentTeamAPI($teamId)->where('database_id', $database->id)->where('database_type', $database->getMorphClass())
-            ->where('uuid', $request->scheduled_backup_uuid)
+            ->where('uuid', $request->route('scheduled_backup_uuid'))
             ->first();
 
         if (! $backup) {
@@ -3429,7 +3453,7 @@ class DatabasesController extends Controller
         }
 
         // Find the specific execution
-        $execution = $backup->executions()->where('uuid', $request->execution_uuid)->first();
+        $execution = $backup->executions()->where('uuid', $request->route('execution_uuid'))->first();
         if (! $execution) {
             return response()->json(['message' => 'Backup execution not found.'], 404);
         }
@@ -3452,8 +3476,8 @@ class DatabasesController extends Controller
             auditLog('api.database.backup_execution_deleted', [
                 'team_id' => $teamId,
                 'database_uuid' => $database->uuid,
-                'backup_uuid' => $request->scheduled_backup_uuid,
-                'execution_uuid' => $request->execution_uuid,
+                'backup_uuid' => $request->route('scheduled_backup_uuid'),
+                'execution_uuid' => $request->route('execution_uuid'),
                 'delete_s3' => $deleteS3,
             ]);
 
@@ -3527,18 +3551,18 @@ class DatabasesController extends Controller
         }
 
         // Validate scheduled_backup_uuid is provided
-        if (! $request->scheduled_backup_uuid) {
+        if (! $request->route('scheduled_backup_uuid')) {
             return response()->json(['message' => 'Scheduled backup UUID is required.'], 400);
         }
 
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
 
         // Find the backup configuration by its UUID
         $backup = ScheduledDatabaseBackup::ownedByCurrentTeamAPI($teamId)->where('database_id', $database->id)->where('database_type', $database->getMorphClass())
-            ->where('uuid', $request->scheduled_backup_uuid)
+            ->where('uuid', $request->route('scheduled_backup_uuid'))
             ->first();
 
         if (! $backup) {
@@ -3649,7 +3673,7 @@ class DatabasesController extends Controller
         if (! $uuid) {
             return response()->json(['message' => 'UUID is required.'], 400);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -3697,7 +3721,7 @@ class DatabasesController extends Controller
         if (! $uuid) {
             return response()->json(['message' => 'UUID is required.'], 400);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -3775,7 +3799,7 @@ class DatabasesController extends Controller
         if (! $uuid) {
             return response()->json(['message' => 'UUID is required.'], 400);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -3879,7 +3903,7 @@ class DatabasesController extends Controller
         if (! $uuid) {
             return response()->json(['message' => 'UUID is required.'], 400);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -3977,7 +4001,7 @@ class DatabasesController extends Controller
         if (! $uuid) {
             return response()->json(['message' => 'UUID is required.'], 400);
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -4085,7 +4109,7 @@ class DatabasesController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -4208,6 +4232,13 @@ class DatabasesController extends Controller
         $env = $database->environment_variables()->where('key', $key)->first();
         if (! $env) {
             return response()->json(['message' => 'Environment variable not found.'], 404);
+        }
+
+        if ($request->has('value') && ($error = UpdateEnvironmentVariable::requiredValueError($env, $request->value))) {
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors' => ['value' => [$error]],
+            ], 422);
         }
 
         if ($request->has('value')) {
@@ -4341,7 +4372,7 @@ class DatabasesController extends Controller
             return response()->json(['message' => 'Bulk data is required.'], 400);
         }
 
-        $updatedEnvs = collect();
+        $items = [];
         foreach ($bulk_data as $item) {
             $item = Arr::only($item, ['key', 'value', 'is_literal', 'is_multiline', 'is_shown_once', 'comment']);
             if (array_key_exists('key', $item)) {
@@ -4364,13 +4395,32 @@ class DatabasesController extends Controller
                 ], 422);
             }
             $key = str($item['key'])->trim()->replace(' ', '_')->value;
-            $env = $database->environment_variables()->updateOrCreate(
-                ['key' => $key],
-                $item
-            );
-
-            $updatedEnvs->push($this->removeSensitiveEnvData($env));
+            if (array_key_exists('value', $item)) {
+                $existing = $database->environment_variables()->where('key', $key)->first();
+                if ($existing && ($error = UpdateEnvironmentVariable::requiredValueError($existing, $item['value']))) {
+                    return response()->json([
+                        'message' => 'Validation failed.',
+                        'errors' => ['value' => [$error]],
+                    ], 422);
+                }
+            }
+            $items[] = $item;
         }
+
+        $updatedEnvs = DB::transaction(function () use ($database, $items): Collection {
+            $updatedEnvs = collect();
+            foreach ($items as $item) {
+                $key = str($item['key'])->trim()->replace(' ', '_')->value;
+                $env = $database->environment_variables()->updateOrCreate(
+                    ['key' => $key],
+                    $item
+                );
+
+                $updatedEnvs->push($this->removeSensitiveEnvData($env));
+            }
+
+            return $updatedEnvs;
+        }, attempts: 3);
 
         auditLog('api.database.env_bulk_upserted', [
             'team_id' => $teamId,
@@ -4600,7 +4650,10 @@ class DatabasesController extends Controller
 
         $envKey = $env->key;
         $envUuid = $env->uuid;
-        $env->forceDelete();
+        [$type, $message] = DeleteEnvironmentVariable::run($env, $database->type());
+        if ($type === 'error') {
+            return response()->json(['message' => $message], 422);
+        }
 
         auditLog('api.database.env_deleted', [
             'team_id' => $teamId,
@@ -4664,7 +4717,7 @@ class DatabasesController extends Controller
             return invalidTokenResponse();
         }
 
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -4745,7 +4798,7 @@ class DatabasesController extends Controller
             return $return;
         }
 
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -5104,6 +5157,8 @@ class DatabasesController extends Controller
             ], 404);
         }
 
+        $storage->setRelation('resource', $database);
+
         $isReadOnly = $storage->shouldBeReadOnlyInUI();
         $editableOnlyFields = ['name', 'mount_path', 'content'];
         $requestedEditableFields = array_intersect($editableOnlyFields, array_keys($request->all()));
@@ -5130,8 +5185,41 @@ class DatabasesController extends Controller
             }
         }
 
+        $fileMountPath = null;
+        if (! $isReadOnly && $request->type === 'persistent' && $request->has('name') && $request->name !== $storage->name) {
+            if ($reason = UpdatePersistentVolume::renameBlockedReason($storage)) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['name' => [$reason]],
+                ], 422);
+            }
+        }
+
+        if (! $isReadOnly && $request->type === 'file' && $request->has('mount_path') && $request->mount_path !== $storage->mount_path) {
+            try {
+                $fileMountPath = validateFileMountPath((string) $request->mount_path, $storage->is_host_file ? 'host file destination path' : 'file storage path');
+            } catch (\Throwable $e) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['mount_path' => [$e->getMessage()]],
+                ], 422);
+            }
+        }
+
         if (! $isReadOnly && ($forbidden = $this->contentChangeForbiddenResponse($request, $storage))) {
             return $forbidden;
+        }
+
+        if (! $isReadOnly && $request->type === 'file' && $request->has('content') && $request->input('content') !== $storage->content) {
+            $contentError = $storage->is_directory
+                ? 'Directory mounts do not have file content.'
+                : FileStorageMount::editBlockedReason($storage);
+            if ($contentError) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['content' => [$contentError]],
+                ], 422);
+            }
         }
 
         // Always allowed
@@ -5156,7 +5244,7 @@ class DatabasesController extends Controller
                 }
             } else {
                 if ($request->has('mount_path')) {
-                    $storage->mount_path = $request->mount_path;
+                    $storage->mount_path = $fileMountPath ?? $request->mount_path;
                 }
                 if ($request->has('content')) {
                     $storage->content = $request->content;
@@ -5224,7 +5312,7 @@ class DatabasesController extends Controller
             return invalidTokenResponse();
         }
 
-        $database = queryDatabaseByUuidWithinTeam($request->uuid, $teamId);
+        $database = queryDatabaseByUuidWithinTeam($request->route('uuid'), $teamId);
         if (! $database) {
             return response()->json(['message' => 'Database not found.'], 404);
         }
@@ -5616,6 +5704,8 @@ class DatabasesController extends Controller
                 'resourceable_type' => $newDatabase->getMorphClass(),
             ])->save();
         }
+
+        $database->cloneSecretManagerLinkTo($newDatabase);
 
         auditLog('api.database.cloned', [
             'team_id' => $teamId,

@@ -25,8 +25,7 @@ it('shows Sentinel status and logs when the legacy flag and metrics are disabled
     $this->server->sentinelHeartbeat(isReset: ! $recentHeartbeat);
     $this->server->settings()->update(['is_sentinel_enabled' => false, 'is_metrics_enabled' => false]);
 
-    Livewire::withQueryParams(['server_uuid' => $this->server->uuid])
-        ->test(Logs::class)
+    Livewire::test(Logs::class, ['server_uuid' => $this->server->uuid])
         ->assertSee($recentHeartbeat ? 'In sync' : 'Out of sync')
         ->assertDontSee('Enable Sentinel')
         ->assertDontSee('Sentinel is disabled')
@@ -40,8 +39,7 @@ it('shows Sentinel status independently of optional metrics', function (bool $me
         'is_metrics_enabled' => $metricsEnabled,
     ]);
 
-    Livewire::withQueryParams(['server_uuid' => $this->server->uuid])
-        ->test(Logs::class)
+    Livewire::test(Logs::class, ['server_uuid' => $this->server->uuid])
         ->assertSee($recentHeartbeat ? 'In sync' : 'Out of sync')
         ->assertSeeLivewire(GetLogs::class);
 })->with([false, true])->with([false, true]);
@@ -49,8 +47,7 @@ it('shows Sentinel status independently of optional metrics', function (bool $me
 it('does not offer Sentinel controls or logs on unsupported servers', function (array $settings) {
     $this->server->settings()->update($settings);
 
-    Livewire::withQueryParams(['server_uuid' => $this->server->uuid])
-        ->test(Logs::class)
+    Livewire::test(Logs::class, ['server_uuid' => $this->server->uuid])
         ->assertDontSee('Enable Sentinel')
         ->assertDontSeeLivewire(GetLogs::class);
 })->with([

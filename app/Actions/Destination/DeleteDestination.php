@@ -24,10 +24,10 @@ class DeleteDestination
      */
     public function handle(StandaloneDocker|SwarmDocker $destination): ?string
     {
+        if ($destination->attachedTo()) {
+            return self::ATTACHED_RESOURCES_ERROR;
+        }
         if ($destination->getMorphClass() === StandaloneDocker::class) {
-            if ($destination->attachedTo()) {
-                return self::ATTACHED_RESOURCES_ERROR;
-            }
             app(RemoveStandaloneDockerNetwork::class)->handle($destination);
         }
         $auditContext = UpdateDestination::auditContext($destination);

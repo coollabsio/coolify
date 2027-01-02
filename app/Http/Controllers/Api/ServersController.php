@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Actions\Server\AuthorizedKeys;
 use App\Actions\Server\DeleteServer;
 use App\Actions\Server\ValidateServer;
 use App\Enums\AccessLevel;
@@ -73,9 +72,9 @@ class ServersController extends Controller
     private function transferredServerConnectionChanges(Request $request, ModelsServer $server): array
     {
         $changed = [
-            'ip' => $request->filled('ip') && ModelsServer::normalizeIp($request->input('ip')) !== ModelsServer::normalizeIp($server->getRawOriginal('ip')),
-            'user' => $request->filled('user') && (string) $request->input('user') !== (string) $server->user,
-            'port' => $request->filled('port') && (int) $request->input('port') !== (int) $server->port,
+            'ip' => $request->has('ip') && ModelsServer::normalizeIp((string) $request->input('ip')) !== ModelsServer::normalizeIp($server->getRawOriginal('ip')),
+            'user' => $request->has('user') && (string) $request->input('user') !== (string) $server->user,
+            'port' => $request->has('port') && (int) $request->input('port') !== (int) $server->port,
             'private_key_uuid' => $request->filled('private_key_uuid') && $request->input('private_key_uuid') !== $server->privateKey?->uuid,
         ];
 
@@ -224,7 +223,7 @@ class ServersController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid(request()->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (is_null($server)) {
             return response()->json(['message' => 'Server not found.'], 404);
         }
@@ -306,7 +305,7 @@ class ServersController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid(request()->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (is_null($server)) {
             return response()->json(['message' => 'Server not found.'], 404);
         }
@@ -777,10 +776,10 @@ class ServersController extends Controller
         $validator = customApiValidator($request->all(), [
             'name' => ['not_regex:'.self::SERVER_NAME_CONTROL_CHARACTERS_PATTERN, ...ValidationPatterns::nameRules(required: false, nullable: false)],
             'description' => ValidationPatterns::descriptionRules(),
-            'ip' => ['string', 'nullable', new ValidServerIp],
-            'port' => 'integer|nullable|between:1,65535',
+            'ip' => ['sometimes', 'required', 'string', new ValidServerIp],
+            'port' => ['sometimes', 'required', 'integer', 'between:1,65535'],
             'private_key_uuid' => 'string|nullable',
-            'user' => ValidationPatterns::serverUsernameRules(required: false),
+            'user' => ['sometimes', ...ValidationPatterns::serverUsernameRules()],
             'server_role' => 'string|nullable|in:deployment,build,both',
             'is_build_server' => 'boolean|nullable',
             'instant_validate' => 'boolean|nullable',
@@ -822,7 +821,7 @@ class ServersController extends Controller
                 'errors' => $errors,
             ], 422);
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
         }
@@ -984,21 +983,21 @@ class ServersController extends Controller
             new OA\Parameter(
                 name: 'delete_from_provider',
                 in: 'query',
-                description: 'Also delete the server from its cloud provider (Hetzner, Vultr or DigitalOcean). This cannot be undone. Needs the deploy permission.',
+                description: 'Also delete the server from its cloud provider (Hetzner, Vultr, DigitalOcean or Hostinger). For Hostinger, auto-renewal is disabled, so Hostinger deletes the VPS at the end of the paid period. This cannot be undone. Needs the deploy permission.',
                 required: false,
                 schema: new OA\Schema(type: 'boolean', default: false)
             ),
             new OA\Parameter(
                 name: 'remove_ssh_key',
                 in: 'query',
-                description: 'Remove the public key of the server\'s SSH key from ~/.ssh/authorized_keys on the server before the server is deleted. The server must have no resources. If the key cannot be removed, the server is not deleted.',
+                description: 'Remove the public key of the server\'s SSH key from ~/.ssh/authorized_keys on the server before the server is deleted. The server must have no resources. Works with delete_from_provider=true when Hostinger is the only linked provider. If the key cannot be removed, the server is not deleted.',
                 required: false,
                 schema: new OA\Schema(type: 'boolean', default: false)
             ),
             new OA\Parameter(
                 name: 'remove_resources_from_server',
                 in: 'query',
-                description: 'With force=true, also remove the containers, volumes, and files of the resources from the server. Set it to false to delete the resources only from Coolify and leave them running on the server.',
+                description: 'Remove the containers, volumes, and files of the resources from the server when the resources are deleted. Applies with force=true, and with delete_from_provider=true when Hostinger is the only linked provider, because that VPS keeps running. Set it to false to delete the resources only from Coolify and leave them running on the server.',
                 required: false,
                 schema: new OA\Schema(type: 'boolean', default: true)
             ),
@@ -1044,10 +1043,10 @@ class ServersController extends Controller
             return invalidTokenResponse();
         }
 
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'Uuid is required.'], 422);
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
 
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
@@ -1092,6 +1091,7 @@ class ServersController extends Controller
                 'hetzner' => $server->hetzner_server_id,
                 'vultr' => $server->vultr_instance_id,
                 'digitalocean' => $server->digitalocean_droplet_id,
+                'hostinger' => $server->hostinger_virtual_machine_id,
             ]));
             if (empty($linkedProviders)) {
                 return response()->json(['message' => 'Server is not linked to a cloud provider.'], 422);
@@ -1107,8 +1107,14 @@ class ServersController extends Controller
             return $response;
         }
 
+        $deleteFromHetzner = $deleteFromProvider && (bool) $server->hetzner_server_id;
+        $deleteFromVultr = $deleteFromProvider && (bool) $server->vultr_instance_id;
+        $deleteFromDigitalOcean = $deleteFromProvider && (bool) $server->digitalocean_droplet_id;
+        $deleteFromHostinger = $deleteFromProvider && (bool) $server->hostinger_virtual_machine_id;
+
         // The key is removed before the server record, while the connection still works.
-        if ($removeSshKey && ! $deleteFromProvider) {
+        $shouldRemoveSshKey = $removeSshKey && ! DeleteServer::deletesCloudServerNow($deleteFromHetzner, $deleteFromVultr, $deleteFromDigitalOcean);
+        if ($shouldRemoveSshKey) {
             if ($server->definedResources()->count() > 0) {
                 return response()->json(['message' => 'Delete the resources of the server first, then delete the server with remove_ssh_key.'], 422);
             }
@@ -1117,7 +1123,7 @@ class ServersController extends Controller
             }
             $context = ['team_id' => $teamId, 'server_uuid' => $server->uuid, 'server_name' => $server->name, 'private_key_uuid' => $server->privateKey?->uuid];
             try {
-                $removed = AuthorizedKeys::remove($server, $server->privateKey);
+                $removed = DeleteServer::stopSentinelAndRemoveSshKey($server);
             } catch (\Throwable $e) {
                 auditLog('api.server.ssh_key_removed', [...$context, 'result' => 'failed'], 'warning');
 
@@ -1135,17 +1141,18 @@ class ServersController extends Controller
         $server->delete();
         DeleteServer::dispatch(
             $server->id,
-            $deleteFromProvider,
+            $deleteFromHetzner,
             $server->hetzner_server_id,
             $server->cloud_provider_token_id,
             $server->team_id,
-            $deleteFromProvider,
+            $deleteFromVultr,
             $server->vultr_instance_id,
-            $deleteFromProvider,
+            $deleteFromDigitalOcean,
             $server->digitalocean_droplet_id,
-            false,
-            null,
+            $deleteFromHostinger,
+            $server->hostinger_virtual_machine_id,
             $removeResourcesFromServer,
+            $shouldRemoveSshKey,
         );
 
         auditLog('api.server.deleted', [
@@ -1227,10 +1234,10 @@ class ServersController extends Controller
             return invalidTokenResponse();
         }
 
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'Uuid is required.'], 422);
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
 
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
@@ -1344,7 +1351,7 @@ class ServersController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
         }

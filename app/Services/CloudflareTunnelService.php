@@ -123,7 +123,9 @@ class CloudflareTunnelService
             ->whereKey($settings->cloudflare_tunnel_integration_token_id)
             ->first();
 
-        $this->removeConnector($server);
+        if (($warning = $this->removeConnector($server)) !== null) {
+            $warnings[] = $warning;
+        }
 
         // The DNS record does not depend on the connector, so it goes first while cloudflared stops.
         array_push($warnings, ...$this->releaseDnsRecords($server));
@@ -147,12 +149,40 @@ class CloudflareTunnelService
      * Removes the cloudflared container. Coolify usually reaches the server through this tunnel. Stopping cloudflared in
      * the SSH session would cut that session and make SSH retry, so the stop runs detached and the session ends first.
      * The outer `sh -c` lets a non-root user run it with sudo on a server without bash (see isSingleSudoShellScript()).
+     *
+     * @return string|null warning when removal could not be confirmed
      */
-    public function removeConnector(Server $server): void
+    public function removeConnector(Server $server): ?string
     {
-        instant_remote_process([
+        $result = instant_remote_process([
             "sh -c 'nohup setsid sh -c \"sleep 2; docker rm -f coolify-cloudflared\" > /dev/null 2>&1 < /dev/null &'",
         ], $server, false);
+
+        if ($result === null) {
+            return 'The server '.e($server->name).' did not respond. The cloudflared container (coolify-cloudflared) may still run there. Remove it with: docker rm -f coolify-cloudflared';
+        }
+
+        // Check through the direct SSH address. The tunnel and its multiplexed session may already be gone.
+        $direct = clone $server;
+        if ($server->settings->is_cloudflare_tunnel) {
+            $direct->ip = $server->ip_previous;
+            $direct->setRelation('settings', clone $server->settings);
+            $direct->settings->is_cloudflare_tunnel = false;
+        }
+
+        if (filled($direct->ip)) {
+            Sleep::for(3)->seconds();
+            $status = instant_remote_process([
+                "sh -c 'docker ps -aq --filter \"name=^/coolify-cloudflared$\" && echo checked'",
+            ], $direct, false, timeout: 5, disableMultiplexing: true, maxAttempts: 1);
+
+            // Only the marker alone means Docker succeeded and found no running or stopped connector.
+            if ($status === 'checked') {
+                return null;
+            }
+        }
+
+        return 'Coolify could not confirm removal of coolify-cloudflared on '.e($server->name).'. Check the server and run docker rm -f coolify-cloudflared if needed.';
     }
 
     /**

@@ -42,20 +42,22 @@ it('does not delete from the cloud provider by default', function () {
         && $params[7] === false);
 });
 
-it('deletes from the linked cloud provider when delete_from_provider is true', function (string $provider, array $attributes) {
+it('deletes only from the linked cloud provider when delete_from_provider is true', function (string $provider, array $attributes) {
     CloudProviderToken::factory()->create(['team_id' => $this->team->id, 'provider' => $provider]);
     $server = Server::factory()->create(['team_id' => $this->team->id, ...$attributes]);
 
     deleteServerViaApi($this->token, $server->uuid, '?delete_from_provider=true')->assertOk();
 
     DeleteServer::assertPushed(fn ($action, array $params) => $params[0] === $server->id
-        && $params[1] === true
-        && $params[5] === true
-        && $params[7] === true);
+        && $params[1] === ($provider === 'hetzner')
+        && $params[5] === ($provider === 'vultr')
+        && $params[7] === ($provider === 'digitalocean')
+        && $params[9] === ($provider === 'hostinger'));
 })->with([
     'hetzner' => ['hetzner', ['hetzner_server_id' => 123]],
     'vultr' => ['vultr', ['vultr_instance_id' => 'vultr-instance-id']],
     'digitalocean' => ['digitalocean', ['digitalocean_droplet_id' => 456]],
+    'hostinger' => ['hostinger', ['hostinger_virtual_machine_id' => 789]],
 ]);
 
 it('keeps the server when the team has no token for the linked cloud provider', function (string $provider, array $attributes) {

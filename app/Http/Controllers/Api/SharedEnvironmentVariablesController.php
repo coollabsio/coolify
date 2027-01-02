@@ -8,6 +8,7 @@ use App\Models\Project;
 use App\Models\Server;
 use App\Models\SharedEnvironmentVariable;
 use App\Models\Team;
+use App\Services\SharedVariableCanvas;
 use App\Support\ValidationPatterns;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
@@ -197,6 +198,10 @@ class SharedEnvironmentVariablesController extends Controller
             $this->authorize('create', SharedEnvironmentVariable::class);
         }
 
+        if ($type === 'server' && in_array($request->key, SharedVariableCanvas::BUILT_IN_SERVER_KEYS, true)) {
+            return response()->json(['message' => 'Cannot create predefined variable.'], 422);
+        }
+
         $scope = array_filter([
             'project_id' => $attributes['project_id'] ?? null,
             'environment_id' => $attributes['environment_id'] ?? null,
@@ -248,12 +253,19 @@ class SharedEnvironmentVariablesController extends Controller
 
         $this->authorize('update', $env);
 
+        if ($type === 'server' && in_array($env->key, SharedVariableCanvas::BUILT_IN_SERVER_KEYS, true)) {
+            return response()->json(['message' => 'Cannot update predefined variable.'], 422);
+        }
+
         $validated = $this->validateEnvPayload($request, requireKey: false);
         if ($validated instanceof JsonResponse) {
             return $validated;
         }
 
         if ($request->has('key') && $request->key !== $env->key) {
+            if ($type === 'server' && in_array($request->key, SharedVariableCanvas::BUILT_IN_SERVER_KEYS, true)) {
+                return response()->json(['message' => 'Cannot use the name of a predefined variable.'], 422);
+            }
             if ($this->keyExistsInScope($teamId, $request->key, $type, $scope, exceptId: $env->id)) {
                 return response()->json([
                     'message' => 'Environment variable already exists with this key.',
@@ -298,6 +310,10 @@ class SharedEnvironmentVariablesController extends Controller
         }
 
         $this->authorize('delete', $env);
+
+        if ($type === 'server' && in_array($env->key, SharedVariableCanvas::BUILT_IN_SERVER_KEYS, true)) {
+            return response()->json(['message' => 'Cannot delete predefined variable.'], 422);
+        }
 
         $envKey = $env->key;
         $envIdValue = $env->id;

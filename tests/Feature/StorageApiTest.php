@@ -12,6 +12,7 @@ use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\StandaloneDocker;
 use App\Models\StandalonePostgresql;
+use App\Models\StandaloneSqlite;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -469,6 +470,71 @@ describe('DELETE /api/v1/applications/{uuid}/storages/{storage_uuid}', function 
         ])->deleteJson("/api/v1/applications/{$app->uuid}/storages/non-existent");
 
         $response->assertStatus(404);
+    });
+});
+
+describe('DELETE of a volume that the Compose file does not declare', function () {
+    beforeEach(function () {
+        $this->compose = "services:\n  test-service-app:\n    image: nginx:alpine\n    volumes:\n      - data:/data\nvolumes:\n  data: {}\n";
+        $this->volumeOf = fn ($resource, string $name, string $mountPath, array $attributes = []) => LocalPersistentVolume::forceCreate([
+            'name' => $name,
+            'mount_path' => $mountPath,
+            'resource_id' => $resource->id,
+            'resource_type' => $resource->getMorphClass(),
+            ...$attributes,
+        ]);
+    });
+
+    test('a service storage that the API created can be deleted', function () {
+        [$service, $serviceApplication] = createTestServiceApplication($this);
+        $service->update(['docker_compose_raw' => $this->compose]);
+
+        $uuid = $this->withToken($this->bearerToken)->postJson("/api/v1/services/{$service->uuid}/storages", [
+            'type' => 'persistent',
+            'resource_uuid' => $serviceApplication->uuid,
+            'name' => 'extra',
+            'mount_path' => '/extra',
+        ])->assertCreated()->json('uuid');
+
+        $this->withToken($this->bearerToken)->deleteJson("/api/v1/services/{$service->uuid}/storages/{$uuid}")->assertOk();
+        expect(LocalPersistentVolume::where('uuid', $uuid)->exists())->toBeFalse();
+    });
+
+    test('a service storage that the Compose file declares cannot be deleted', function () {
+        [$service, $serviceApplication] = createTestServiceApplication($this);
+        $service->update(['docker_compose_raw' => $this->compose]);
+        $volume = ($this->volumeOf)($serviceApplication, "{$service->uuid}_data", '/data');
+
+        $this->withToken($this->bearerToken)->deleteJson("/api/v1/services/{$service->uuid}/storages/{$volume->uuid}")
+            ->assertUnprocessable()
+            ->assertJson(['message' => 'This volume is managed by the current Docker Compose file.']);
+        expect($volume->fresh())->not->toBeNull();
+    });
+
+    test('a volume of a Compose application can be deleted only when the Compose file does not declare it', function () {
+        $application = createTestApplication($this);
+        $application->update(['build_pack' => 'dockercompose', 'docker_compose_raw' => $this->compose]);
+        $declared = ($this->volumeOf)($application, "{$application->uuid}_data", '/data');
+        $old = ($this->volumeOf)($application, "{$application->uuid}_old", '/old');
+
+        $this->withToken($this->bearerToken)->deleteJson("/api/v1/applications/{$application->uuid}/storages/{$declared->uuid}")->assertUnprocessable();
+        $this->withToken($this->bearerToken)->deleteJson("/api/v1/applications/{$application->uuid}/storages/{$old->uuid}")->assertOk();
+        expect($declared->fresh())->not->toBeNull()->and($old->fresh())->toBeNull();
+    });
+
+    test('an application volume that belongs to a SQLite database cannot be deleted', function () {
+        $application = createTestApplication($this);
+        $sqlite = StandaloneSqlite::create([
+            'name' => 'sqlite',
+            'image' => 'alpine',
+            'environment_id' => $this->environment->id,
+            'destination_id' => $this->destination->id,
+            'destination_type' => $this->destination->getMorphClass(),
+        ]);
+        $volume = ($this->volumeOf)($application, 'sqlite-data', '/data', ['standalone_sqlite_id' => $sqlite->id]);
+
+        $this->withToken($this->bearerToken)->deleteJson("/api/v1/applications/{$application->uuid}/storages/{$volume->uuid}")->assertUnprocessable();
+        expect($volume->fresh())->not->toBeNull();
     });
 });
 

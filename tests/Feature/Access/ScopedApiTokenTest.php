@@ -598,6 +598,35 @@ describe('token scoped to servers', function () {
             ->and(scopedTokenTestApi($token, 'GET', '/api/v1/applications')->assertOk()->json())->toBe([]);
     });
 
+    test('a server UUID in the query or the body does not open another server', function () {
+        $token = scopedTokenTestToken($this->admin, $this->team, ['read', 'write'], [['scope' => 'server', 'uuid' => $this->server->uuid]]);
+        $path = "/api/v1/servers/{$this->server->uuid}";
+
+        expect(scopedTokenTestApi($token, 'GET', "{$path}?uuid={$this->otherServer->uuid}")->assertOk()->json('uuid'))->toBe($this->server->uuid)
+            ->and(scopedTokenTestApi($token, 'GET', $path, ['uuid' => $this->otherServer->uuid])->assertOk()->json('uuid'))->toBe($this->server->uuid);
+    });
+
+    test('a server endpoint takes the server only from the path', function (string $method, string $section) {
+        $token = scopedTokenTestToken($this->admin, $this->team, ['read', 'write', 'delete', 'deploy'], null);
+
+        scopedTokenTestApi($token, $method, "/api/v1/servers/unknown-server{$section}?uuid={$this->otherServer->uuid}")->assertNotFound();
+        expect(Server::query()->whereKey($this->otherServer->id)->exists())->toBeTrue();
+    })->with([
+        'show' => ['GET', ''],
+        'delete' => ['DELETE', ''],
+        'resources' => ['GET', '/resources'],
+        'validate' => ['POST', '/validate'],
+        'host key reset' => ['POST', '/host-key/reset'],
+        'sentinel' => ['GET', '/sentinel'],
+        'log drains' => ['GET', '/log-drains'],
+        'docker cleanup' => ['GET', '/docker-cleanup'],
+        'docker cleanup run' => ['POST', '/docker-cleanup/run'],
+        'docker cleanup executions' => ['GET', '/docker-cleanup/executions'],
+        'cloudflare tunnel' => ['GET', '/cloudflare-tunnel'],
+        'cloudflare tunnel enable' => ['POST', '/cloudflare-tunnel/enable'],
+        'cloudflare tunnel disable' => ['POST', '/cloudflare-tunnel/disable'],
+    ]);
+
     test('the resources of the server are only those that the other scopes cover', function () {
         $serverOnly = scopedTokenTestToken($this->admin, $this->team, ['read'], [['scope' => 'server', 'uuid' => $this->server->uuid]]);
         $withProject = scopedTokenTestToken($this->admin, $this->team, ['read'], [

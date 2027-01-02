@@ -201,13 +201,16 @@ it('restarts sentinel when metrics change while sentinel starts on a build serve
     StartSentinel::assertPushed(1);
 });
 
-it('keeps metrics off on a build server without sentinel turned on through the API', function () {
+it('rejects enabling metrics on a build server without sentinel turned on through the API', function () {
     useBuildRole($this->server, sentinelOn: false);
+    $this->server->settings->forceFill(['is_metrics_enabled' => false])->saveQuietly();
+    Server::flushIdentityMap();
 
     $this->withToken(sentinelApiToken($this, ['write', 'deploy']))
         ->patchJson("/api/v1/servers/{$this->server->uuid}/sentinel", ['is_metrics_enabled' => true])
-        ->assertOk()
-        ->assertJson(['is_metrics_enabled' => false, 'is_sentinel_enabled' => false, 'is_build_server_sentinel_enabled' => false]);
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('is_metrics_enabled');
+    expect((bool) $this->server->settings()->value('is_metrics_enabled'))->toBeFalse();
     StartSentinel::assertNotPushed();
 });
 

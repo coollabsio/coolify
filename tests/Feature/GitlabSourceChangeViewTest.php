@@ -39,15 +39,13 @@ beforeEach(function () {
 
 describe('GitLab source setup view', function () {
     test('derives api url when gitlab url changes', function () {
-        Livewire::withQueryParams(['gitlab_app_uuid' => $this->gitlabApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitlab_app_uuid' => $this->gitlabApp->uuid])
             ->set('htmlUrl', 'https://gitlab.example.com')
             ->assertSet('apiUrl', 'https://gitlab.example.com/api/v4');
     });
 
     test('redirects without rendering an error after the gitlab app is deleted', function () {
-        Livewire::withQueryParams(['gitlab_app_uuid' => $this->gitlabApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitlab_app_uuid' => $this->gitlabApp->uuid])
             ->call('delete')
             ->assertRedirect(route('source.all'));
 
@@ -55,8 +53,7 @@ describe('GitLab source setup view', function () {
     });
 
     test('saves and reloads the application secret after refresh', function () {
-        Livewire::withQueryParams(['gitlab_app_uuid' => $this->gitlabApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitlab_app_uuid' => $this->gitlabApp->uuid])
             ->set('clientId', 'gitlab-app-id')
             ->set('clientSecretInput', 'super-secret-value')
             ->call('submit')
@@ -65,15 +62,13 @@ describe('GitLab source setup view', function () {
         $this->gitlabApp->refresh()->makeVisible(['client_secret']);
         expect($this->gitlabApp->client_secret)->toBe('super-secret-value');
 
-        Livewire::withQueryParams(['gitlab_app_uuid' => $this->gitlabApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitlab_app_uuid' => $this->gitlabApp->uuid])
             ->assertSet('clientId', 'gitlab-app-id')
             ->assertSet('clientSecretInput', 'super-secret-value');
     });
 
     test('supports github-style custom public endpoint for oauth redirect uri', function () {
-        Livewire::withQueryParams(['gitlab_app_uuid' => $this->gitlabApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitlab_app_uuid' => $this->gitlabApp->uuid])
             ->set('use_custom_webhook_endpoint', true)
             ->set('custom_webhook_endpoint', 'http://100.75.155.70:8000')
             ->assertSet('redirectUri', 'http://100.75.155.70:8000/webhooks/source/gitlab/redirect');
@@ -92,8 +87,7 @@ describe('GitLab webhook endpoint options for IPv6 instance addresses', function
             'public_ipv6' => $ipv6,
         ]);
 
-        Livewire::withQueryParams(['gitlab_app_uuid' => $this->gitlabApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitlab_app_uuid' => $this->gitlabApp->uuid])
             ->assertSet('ipv4', 'http://203.0.113.10:8000')
             ->assertSet('ipv6', 'http://[2a01:4f8::1]:8000');
     })->with([

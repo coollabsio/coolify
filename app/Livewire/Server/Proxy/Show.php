@@ -11,11 +11,11 @@ class Show extends Component
 
     public $parameters = [];
 
-    public function mount()
+    public function mount(string $server_uuid)
     {
         $this->parameters = get_route_parameters();
         try {
-            $this->server = Server::ownedByCurrentTeam()->whereUuid(request()->server_uuid)->firstOrFail();
+            $this->server = Server::ownedByCurrentTeam()->whereUuid($server_uuid)->firstOrFail();
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }

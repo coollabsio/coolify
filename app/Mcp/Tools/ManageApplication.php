@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools;
 
+use App\Models\Application;
 use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
@@ -11,7 +12,7 @@ class ManageApplication extends RestActionTool
 {
     protected string $name = 'manage_application';
 
-    protected string $description = 'Update, delete, clone, or move an application of the authenticated team, or add or remove an additional server destination. Requires write ability, and delete ability for delete; instant_deploy, manual webhook secrets, and clone_volumes also need deploy. Same validation and permissions as the REST API.';
+    protected string $description = 'Update, delete, clone, or move an application of the authenticated team, or add or remove an additional server destination. Requires write ability, and delete ability for delete; instant_deploy, manual webhook secrets, clone_volumes, and remove_server also need deploy. Same validation and permissions as the REST API.';
 
     protected function actions(): array
     {
@@ -21,8 +22,24 @@ class ManageApplication extends RestActionTool
             'clone' => ['method' => 'POST', 'path' => 'applications/{uuid}/clone', 'ability' => 'write', 'description' => 'clone the application to a destination of the team (data: destination_uuid, name, clone_volumes; clone_volumes needs deploy ability)'],
             'move' => ['method' => 'POST', 'path' => 'applications/{uuid}/move', 'ability' => 'write', 'confirm' => true, 'description' => 'move the application to another environment of the team (data: environment_uuid)'],
             'add_server' => ['method' => 'POST', 'path' => 'applications/{uuid}/destinations', 'ability' => 'write', 'description' => 'attach an additional destination on another server (data: destination_uuid)'],
-            'remove_server' => ['method' => 'DELETE', 'path' => 'applications/{uuid}/destinations/{destination_uuid}', 'ability' => 'delete', 'confirm' => true, 'description' => 'detach an additional destination'],
+            'remove_server' => ['method' => 'DELETE', 'path' => 'applications/{uuid}/destinations/{destination_uuid}', 'ability' => 'delete', 'confirm' => true, 'description' => 'stop the application on an additional server and detach its destination; needs delete and deploy ability'],
         ];
+    }
+
+    protected function callRestApi(string $method, string $path, array $pathParams = [], array $body = []): array
+    {
+        // MCP hides embedded credentials even from tokens that can read them through REST.
+        if ($method === 'PATCH' && isset($pathParams['uuid']) && is_string($body['git_repository'] ?? null)) {
+            $stored = Application::ownedByCurrentTeamAPI(request()->user()->currentAccessToken()->team_id)
+                ->where('uuid', $pathParams['uuid'])
+                ->value('git_repository');
+
+            if ($body['git_repository'] !== $stored && $body['git_repository'] === gitUrlWithoutCredentials($stored)) {
+                unset($body['git_repository']);
+            }
+        }
+
+        return parent::callRestApi($method, $path, $pathParams, $body);
     }
 
     protected function pathParams(): array
