@@ -223,6 +223,45 @@ it('turns basic authentication of a compose application off in the dashboard', f
         ->and($application->docker_compose)->not->toContain('basicauth');
 });
 
+it('keeps the build pack in the dashboard when the Compose deployment does not support basic authentication', function () {
+    $application = composeBasicAuthApplication(['build_pack' => 'nixpacks', 'fqdn' => 'https://app.example.com', 'ports_exposes' => '3000']);
+    $application->settings->update(['is_raw_compose_deployment_enabled' => true]);
+    $this->actingAs($this->user);
+
+    Livewire::test(General::class, ['application' => $application])
+        ->set('buildPack', 'dockercompose')
+        ->assertDispatched('error');
+
+    expect($application->refresh()->build_pack)->toBe('nixpacks')
+        ->and($application->is_http_basic_auth_enabled)->toBeTrue();
+});
+
+it('refuses basic authentication in the dashboard for a raw compose deployment', function () {
+    $application = composeBasicAuthApplication(['is_http_basic_auth_enabled' => false]);
+    $application->settings->update(['is_raw_compose_deployment_enabled' => true]);
+    $this->actingAs($this->user);
+
+    Livewire::test(General::class, ['application' => $application])
+        ->set('isHttpBasicAuthEnabled', true)
+        ->call('instantSave')
+        ->assertDispatched('error');
+
+    expect($application->refresh()->is_http_basic_auth_enabled)->toBeFalse();
+});
+
+it('saves other settings of a raw compose application that already has basic authentication on', function () {
+    $application = composeBasicAuthApplication();
+    $application->settings->update(['is_raw_compose_deployment_enabled' => true]);
+    $this->actingAs($this->user);
+
+    Livewire::test(General::class, ['application' => $application])
+        ->set('description', 'New description')
+        ->call('submit')
+        ->assertNotDispatched('error');
+
+    expect($application->refresh()->description)->toBe('New description');
+});
+
 it('refuses a new raw compose application with basic authentication', function () {
     $this->withToken($this->bearerToken)
         ->postJson('/api/v1/applications/public', [
@@ -244,12 +283,12 @@ it('refuses a new raw compose application with basic authentication', function (
 });
 
 it('escapes the Caddy key, username and hash in a compose application', function () {
-    $application = composeBasicAuthApplication(['http_basic_auth_username' => 'de$mo@example.com']);
-    $labels = $application->parse()['services']['web']['labels'];
-    $label = collect($labels)->first(fn (string $label) => str_starts_with($label, 'caddy_0.basicauth.'));
-    $prefix = 'caddy_0.basicauth.{$$COOLIFY_NO_VALUE}="de$$mo@example.com" "';
+    $labels = composeBasicAuthApplication(['http_basic_auth_username' => 'de$mo@example.com'])->parse()['services']['web']['labels'];
+    $users = collect($labels)->filter(fn (string $label) => preg_match('/^caddy_\d+\.basicauth\./', $label) === 1);
 
-    expect($label)->toStartWith($prefix.'$$2y$$04$$')->toEndWith('"');
-    $hash = substr($label, strlen($prefix), -1);
-    expect(password_verify('pa$$word', str_replace('$$', '$', $hash)))->toBeTrue();
+    expect($users)->toHaveCount(2);
+    $users->each(function (string $label) {
+        expect(preg_match('/^caddy_\d+\.basicauth\.\{\$\$COOLIFY_NO_VALUE\}="de\$\$mo@example\.com" "(\$\$2y\$\$04\$\$[^$"]+)"$/', $label, $match))->toBe(1)
+            ->and(password_verify('pa$$word', str_replace('$$', '$', $match[1])))->toBeTrue();
+    });
 });

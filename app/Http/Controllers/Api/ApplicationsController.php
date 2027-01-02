@@ -1642,10 +1642,10 @@ class ApplicationsController extends Controller
             'server_uuid' => 'string|required',
             'destination_uuid' => 'string',
             'is_http_basic_auth_enabled' => 'boolean',
-            'http_basic_auth_username' => 'string|nullable',
+            'http_basic_auth_username' => 'required_if:is_http_basic_auth_enabled,true|string|nullable',
             // bcrypt ignores everything after 72 bytes. Labels for Traefik always use bcrypt and are also generated on
             // Caddy servers when "Labels for all supported proxies" is selected, so that the proxy can be switched easily.
-            'http_basic_auth_password' => 'string|nullable|max:72',
+            'http_basic_auth_password' => 'required_if:is_http_basic_auth_enabled,true|string|nullable|max:72',
             'autogenerate_domain' => 'boolean',
             'tags' => 'array|nullable',
             'tags.*' => 'string|min:2',
@@ -3924,7 +3924,7 @@ class ApplicationsController extends Controller
             'http_basic_auth_argon2id_time_cost',
         ]);
 
-        if ($request->has('is_http_basic_auth_enabled') && $request->is_http_basic_auth_enabled === true) {
+        if ($request->boolean('is_http_basic_auth_enabled')) {
             if (blank($application->http_basic_auth_username) || blank($application->http_basic_auth_password)) {
                 $validationErrors = [];
                 if (blank($request->http_basic_auth_username)) {
