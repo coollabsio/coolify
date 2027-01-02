@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\ProxyTypes;
 use App\Livewire\Project\Application\General;
 use App\Models\Application;
 use App\Models\Environment;
@@ -158,3 +159,67 @@ it('writes a changed username to the proxy labels when the dashboard saves it', 
     expect(base64_decode($application->fresh()->custom_labels))->toContain('"demo@example.com" "$2y$')
         ->not->toContain('.demo="');
 });
+
+dataset('usernames Caddy cannot use', ['environment variable' => 'a{$HOME}']);
+
+it('refuses a username that Caddy cannot use in the dashboard', function (string $username) {
+    $this->server->forceFill(['proxy' => ['type' => ProxyTypes::CADDY->value, 'status' => 'running']])->save();
+    Server::flushIdentityMap();
+    $application = basicAuthCredentialsApplication();
+
+    Livewire::actingAs($this->user)
+        ->test(General::class, ['application' => $application])
+        ->set('httpBasicAuthUsername', $username)
+        ->call('submit')
+        ->assertDispatched('error', fn (string $event, array $parameters) => str_contains(json_encode($parameters), 'Caddy proxy does not support a username'));
+
+    expect($application->fresh()->http_basic_auth_username)->toBe('demo');
+})->with('usernames Caddy cannot use');
+
+it('refuses a username that Caddy cannot use through the API', function (string $username) {
+    $this->server->forceFill(['proxy' => ['type' => ProxyTypes::CADDY->value, 'status' => 'running']])->save();
+    Server::flushIdentityMap();
+    $application = basicAuthCredentialsApplication();
+    $stored = basicAuthCredentialsApplication(['is_http_basic_auth_enabled' => false, 'http_basic_auth_username' => $username]);
+    $credentials = ['is_http_basic_auth_enabled' => true, 'http_basic_auth_username' => $username, 'http_basic_auth_password' => 'secret'];
+
+    $this->withToken($this->bearerToken);
+    $responses = [
+        $this->patchJson("/api/v1/applications/{$application->uuid}", ['http_basic_auth_username' => $username]),
+        $this->patchJson("/api/v1/applications/{$stored->uuid}", ['is_http_basic_auth_enabled' => true]),
+        $this->postJson('/api/v1/applications/dockerimage', [
+            'project_uuid' => $this->project->uuid, 'environment_uuid' => $this->environment->uuid, 'server_uuid' => $this->server->uuid,
+            'docker_registry_image_name' => 'nginx', 'ports_exposes' => '80', ...$credentials,
+        ]),
+    ];
+
+    foreach ($responses as $response) {
+        $response->assertUnprocessable();
+        expect(array_keys($response->json('errors')))->toBe(['http_basic_auth_username']);
+    }
+    expect($application->fresh()->http_basic_auth_username)->toBe('demo')
+        ->and($stored->fresh()->is_http_basic_auth_enabled)->toBeFalsy()
+        ->and(Application::count())->toBe(2);
+})->with('usernames Caddy cannot use');
+
+it('keeps such a username working on a server with Traefik', function (string $username) {
+    $application = basicAuthCredentialsApplication(['http_basic_auth_username' => $username]);
+
+    $this->withToken($this->bearerToken)
+        ->patchJson("/api/v1/applications/{$application->uuid}", ['http_basic_auth_username' => $username, 'is_http_basic_auth_enabled' => true])
+        ->assertOk();
+
+    expect(implode("\n", generateLabelsApplication($application->fresh())))->toContain(".basicauth.users={$username}:\$2y$");
+})->with('usernames Caddy cannot use');
+
+it('accepts braces and a backslash at the end in a username on a server with Caddy', function (string $username) {
+    $this->server->forceFill(['proxy' => ['type' => ProxyTypes::CADDY->value, 'status' => 'running']])->save();
+    Server::flushIdentityMap();
+    $application = basicAuthCredentialsApplication();
+
+    $this->withToken($this->bearerToken)
+        ->patchJson("/api/v1/applications/{$application->uuid}", ['http_basic_auth_username' => $username])
+        ->assertOk();
+
+    expect($application->fresh()->http_basic_auth_username)->toBe($username);
+})->with(['braces' => 'demo{user}', 'backslash at the end' => 'demo\\']);

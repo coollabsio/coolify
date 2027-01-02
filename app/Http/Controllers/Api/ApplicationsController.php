@@ -3816,7 +3816,7 @@ class ApplicationsController extends Controller
                 'dockerfile' => $dockerfile,
             ]);
         }
-        $return = $this->validateDataApplications($request, $server);
+        $return = $this->validateDataApplications($request, $server, $application);
         if ($return instanceof JsonResponse) {
             return $return;
         }
@@ -5446,9 +5446,20 @@ class ApplicationsController extends Controller
         ], 422);
     }
 
-    private function validateDataApplications(Request $request, Server $server)
+    private function validateDataApplications(Request $request, Server $server, ?Application $application = null)
     {
         $teamId = getTeamIdFromToken();
+
+        if ($request->hasAny(['http_basic_auth_username', 'is_http_basic_auth_enabled'])
+            && $request->boolean('is_http_basic_auth_enabled', (bool) $application?->is_http_basic_auth_enabled)) {
+            $username = $request->input('http_basic_auth_username', $application?->http_basic_auth_username);
+            if (is_string($username) && ($error = caddyBasicAuthUsernameError($username, $server))) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['http_basic_auth_username' => [$error]],
+                ], 422);
+            }
+        }
 
         if ($request->input('http_basic_auth_hash_algorithm') === HttpBasicAuthHashAlgorithm::ARGON2ID->value && ! $server->caddySupportsArgon2idBasicAuth()) {
             return response()->json([

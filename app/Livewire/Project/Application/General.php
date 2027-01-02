@@ -20,7 +20,6 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\RequiredIf;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Livewire\Features\SupportEvents\Event;
@@ -174,6 +173,8 @@ class General extends Component
 
     protected function rules(): array
     {
+        $credentialRule = $this->isHttpBasicAuthEnabled ? 'required|string' : 'string|nullable';
+
         return [
             'name' => ValidationPatterns::nameRules(),
             'description' => ValidationPatterns::descriptionRules(),
@@ -220,10 +221,10 @@ class General extends Component
             'isContainerLabelReadonlyEnabled' => 'boolean|required',
             'isPreserveRepositoryEnabled' => 'boolean|required',
             'isHttpBasicAuthEnabled' => 'boolean|required',
-            'httpBasicAuthUsername' => [$this->requiredForBasicAuth(), 'string', 'nullable'],
+            'httpBasicAuthUsername' => $credentialRule,
             // bcrypt ignores everything after 72 bytes. Labels for Traefik always use bcrypt and are also generated on
             // Caddy servers when "Labels for all supported proxies" is selected, so that the proxy can be switched easily.
-            'httpBasicAuthPassword' => [$this->requiredForBasicAuth(), 'string', 'nullable', 'max:72'],
+            'httpBasicAuthPassword' => $credentialRule.'|max:72',
             'httpBasicAuthHashAlgorithm' => ['required', Rule::enum(HttpBasicAuthHashAlgorithm::class)],
             'httpBasicAuthBcryptCost' => 'required|integer|min:4|max:14',
             'httpBasicAuthArgon2idMemoryCost' => 'required|integer|min:8192|max:262144',
@@ -244,14 +245,6 @@ class General extends Component
         }
 
         return ValidationPatterns::shellSafeCommandRules();
-    }
-
-    /**
-     * The credential fields are shown after basic authentication is turned on, so they can be empty in that one save.
-     */
-    private function requiredForBasicAuth(): RequiredIf
-    {
-        return Rule::requiredIf(fn () => $this->isHttpBasicAuthEnabled && isset($this->application) && $this->application->getOriginal('is_http_basic_auth_enabled'));
     }
 
     protected function messages(): array
@@ -426,6 +419,9 @@ class General extends Component
         if ($toModel) {
             $this->validate();
             $this->validateChangedDockerComposeRaw();
+            if ($this->isHttpBasicAuthEnabled && ($error = caddyBasicAuthUsernameError($this->httpBasicAuthUsername, $this->application->destination->server))) {
+                throw new Exception($error);
+            }
             if ($this->httpBasicAuthHashAlgorithm === HttpBasicAuthHashAlgorithm::ARGON2ID->value && ! $this->application->destination->server->caddySupportsArgon2idBasicAuth()) {
                 throw new Exception('Argon2id needs a server that runs the Caddy proxy, version 2.11 or newer.');
             }
@@ -589,6 +585,14 @@ class General extends Component
                 return;
             }
             $this->labelHostsLostOnManagedLabels = [];
+
+            // The credential fields appear only now. Without credentials the proxy gets no authentication labels, so a saved
+            // setting would show a public application as protected.
+            if ($this->isHttpBasicAuthEnabled && ! $this->application->is_http_basic_auth_enabled && (blank($this->httpBasicAuthUsername) || blank($this->httpBasicAuthPassword))) {
+                $this->dispatch('info', 'Enter a username and a password, then save to turn on HTTP basic authentication.');
+
+                return;
+            }
 
             $oldPortsExposes = $this->application->ports_exposes;
             $oldIsContainerLabelEscapeEnabled = $this->application->settings->is_container_label_escape_enabled;

@@ -940,6 +940,42 @@ function caddySiteAddress(string $scheme, string $host, bool $isForceHttpsEnable
     return "{$scheme}://{$host}";
 }
 
+/**
+ * Caddy reads "{$" as an environment variable, also in quotes.
+ */
+function caddyBasicAuthUsernameError(?string $username, Server $server): ?string
+{
+    if ($username === null || $server->proxyType() !== ProxyTypes::CADDY->value || ! str_contains($username, '{$')) {
+        return null;
+    }
+
+    return 'The Caddy proxy does not support a username for HTTP basic authentication that contains {$.';
+}
+
+/**
+ * The part of a Caddy basic authentication label between the directive and the password hash.
+ *
+ * A label key ends at "=", and caddy-docker-proxy splits it on dots and stops on an empty part. So such a username goes
+ * into the value, and Caddy replaces the key, an unset variable, with nothing.
+ */
+function caddyBasicAuthUser(string $username, string $dollar): string
+{
+    $endsWithBackslash = str_ends_with($username, '\\');
+    if ($username !== '' && ! $endsWithBackslash && strpbrk($username, '.={') === false) {
+        return "{$username}=";
+    }
+
+    // Caddy reads "{text}" as a placeholder. Old versions keep the backslash before "}" in a name without "{".
+    $value = str_contains($username, '{') ? strtr($username, ['{' => '\{', '}' => '\}']) : $username;
+    if ($endsWithBackslash) {
+        // caddy-docker-proxy drops a backslash before the closing quote. The quote in the name of this unset variable
+        // makes it write the value between backticks, which keep the backslash.
+        $value .= '{'.$dollar.'COOLIFY_NO_VALUE"}';
+    }
+
+    return '{'.$dollar.'COOLIFY_NO_VALUE}="'.str_replace('"', '\"', $value).'" ';
+}
+
 function fqdnLabelsForCaddy(string $network, string $uuid, Collection $domains, bool $is_force_https_enabled = false, $onlyPort = null, ?Collection $serviceLabels = null, ?bool $is_gzip_enabled = true, ?bool $is_stripprefix_enabled = true, ?string $service_name = null, ?string $image = null, string $redirect_direction = 'both', ?string $predefinedPort = null, bool $is_http_basic_auth_enabled = false, ?string $http_basic_auth_username = null, ?string $http_basic_auth_password = null, ?Collection $noindex_domains = null, bool $is_traffic_analytics_enabled = false, array $domainPortOverrides = [], bool $supports_log_append = false, bool $supports_basic_auth_directive = false, ?int $http_basic_auth_bcrypt_cost = null, array $http_basic_auth_argon2id_options = [], bool $is_permanent_redirect_enabled = false, ?string $http_basic_auth_password_hash = null)
 {
     $labels = collect([]);
@@ -954,14 +990,8 @@ function fqdnLabelsForCaddy(string $network, string $uuid, Collection $domains, 
         $hashedPassword = $http_basic_auth_password_hash ?? ($http_basic_auth_argon2id_options
             ? password_hash($http_basic_auth_password, PASSWORD_ARGON2ID, $http_basic_auth_argon2id_options)
             : password_hash($http_basic_auth_password, PASSWORD_BCRYPT, ['cost' => $http_basic_auth_bcrypt_cost ?? 10]));
-        $basicAuthUser = "{$http_basic_auth_username}=";
-        if ($http_basic_auth_username === '' || strpbrk($http_basic_auth_username, '.=') !== false) {
-            // A label key ends at "=", and caddy-docker-proxy splits it on dots and stops on an empty part. So the
-            // username goes into the value, and Caddy replaces the key, an unset variable, with nothing.
-            // A given hash is escaped for Docker Compose, so the variable is escaped too.
-            $dollar = $http_basic_auth_password_hash === null ? '$' : '$$';
-            $basicAuthUser = '{'.$dollar.'COOLIFY_NO_VALUE}="'.str_replace('"', '\"', $http_basic_auth_username).'" ';
-        }
+        // A given hash is escaped for Docker Compose, so the username part is escaped too.
+        $basicAuthUser = caddyBasicAuthUser($http_basic_auth_username, $http_basic_auth_password_hash === null ? '$' : '$$');
     }
 
     $trafficAppKey = caddyTrafficAppKey($uuid, $service_name);
