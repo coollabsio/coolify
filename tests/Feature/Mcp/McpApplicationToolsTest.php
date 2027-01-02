@@ -256,6 +256,25 @@ test('create_application instant_deploy needs the deploy ability', function () {
 
 // manage_application
 
+test('manage_application keeps Git credentials when a root token sends back the listed repository URL', function () {
+    $stored = 'https://user:test-token@git.example.com/acme/app.git';
+    $this->application->update(['git_repository' => $stored]);
+    $token = mcpAppToken($this->user, ['root']);
+    $listed = mcpAppCall($token, 'list_applications');
+    $repository = json_decode(mcpAppText($listed), true)['data'][0]['git_repository'];
+    expect($repository)->toBe('https://git.example.com/acme/app.git');
+
+    $response = mcpAppCall($token, 'manage_application', [
+        'action' => 'update',
+        'uuid' => $this->application->uuid,
+        'data' => ['git_repository' => $repository, 'name' => 'renamed'],
+    ]);
+
+    expect(mcpAppIsError($response))->toBeFalse(mcpAppText($response))
+        ->and($this->application->refresh()->name)->toBe('renamed')
+        ->and($this->application->git_repository)->toBe($stored);
+});
+
 test('manage_application accepts scalar and null unused path parameters', function (mixed $destinationUuid) {
     $response = mcpAppCall(mcpAppToken($this->user), 'manage_application', [
         'action' => 'update',
