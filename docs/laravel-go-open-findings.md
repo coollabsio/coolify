@@ -21,7 +21,6 @@ These are known problems, copied code and missing proof in `backend/` and in the
 | S4 | The access check for shared variables in a move and a migration covers only the environment and the project. The clone of an application checks all shared variables, as in PHP. | `internal/envvars/references.go:91`, `internal/cloneresource` | Decide the rule for server variables, then use it in PHP and Go. | Confirmed |
 | S6 | The access tests for IDs in the request body are off by default, because they take half an hour for each actor. No run is known since the new structure of the code. | `tests/Feature/LaravelGoAccessTest.php:393` | Run them once now, and then on a schedule. | Confirmed |
 | S11 | A build can use a variable that changed immediately after the approval check. | `internal/deploy/servers.go:95` | Fix or accept it. | Reported |
-| S1-8 | The search of the MCP server has no length limit, and reads all matches of the team before it cuts the list. PHP also has no length limit. | `internal/mcp/lists.go:236`, `app/Mcp/Tools/SearchResources.php` | Limit the length in both. Limit the rows in SQL only for callers without grants. | Confirmed |
 
 ## Different rules in the API and on the pages
 

@@ -1,11 +1,19 @@
 package mcp
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"strings"
 	"testing"
 
+	"app/database/migrations"
+	"app/internal/access"
 	"app/internal/apiwrite"
+	"app/internal/database"
+	"app/internal/schema"
+	"app/internal/scopes"
 )
 
 func TestEveryToolHasHandler(t *testing.T) {
@@ -79,6 +87,62 @@ func TestCheckOrigin(t *testing.T) {
 		w := httptest.NewRecorder()
 		if got := CheckOrigin(w, r, "https://coolify.example.com"); got != allowed || !allowed && w.Code != http.StatusForbidden {
 			t.Errorf("%q: allowed %v with status %d", origin, got, w.Code)
+		}
+	}
+}
+
+func TestSearchResources(t *testing.T) {
+	t.Setenv("COOLIFY_VERSION", "4.7.13")
+	address := "sqlite:" + filepath.Join(t.TempDir(), "search.sqlite")
+	db, err := database.Open(address, database.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := schema.CreateSQLite(t.Context(), address, db, migrations.Services{Log: t.Logf}); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{
+		"INSERT INTO instance_settings (id) VALUES (0)",
+		"INSERT INTO teams (id,name) VALUES (1,'team')",
+		"INSERT INTO projects (id,uuid,name,team_id) VALUES (1,'first','App!12',1),(2,'second','App!_%',1)",
+	} {
+		if _, err := db.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := &call{
+		s:   &Server{DB: db, Write: &apiwrite.Service{DB: db, Effects: &access.Effects{Writer: db}}},
+		ctx: t.Context(), r: httptest.NewRequest(http.MethodPost, "/mcp", nil), name: "search_resources",
+	}
+	c.p.TeamID = 1
+	search := func(query string, limit int) *response {
+		t.Helper()
+		c.args = m("query", query, "limit", limit)
+		result, err := searchResources(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	if result := search(strings.Repeat("é", 256), 1); !result.failed || result.text != "query must not exceed 255 characters." {
+		t.Errorf("long query: %s", result.text)
+	}
+	if result := search(strings.Repeat("é", 255), 1); result.failed {
+		t.Error(result.text)
+	}
+	for _, query := range []string{"app!_%", "app"} {
+		limit := 2
+		if query == "app" {
+			c.p.Layers = [][]scopes.Location{{{Project: "second"}}}
+			limit = 1
+		}
+		result := search(query, limit)
+		var body struct {
+			Data struct{ Results []struct{ UUID string } }
+		}
+		if err := json.Unmarshal([]byte(result.text), &body); err != nil || len(body.Data.Results) != 1 || body.Data.Results[0].UUID != "second" {
+			t.Errorf("%s: %s", query, result.text)
 		}
 	}
 }

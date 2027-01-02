@@ -2,7 +2,9 @@ package mcp
 
 import (
 	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
@@ -203,6 +205,9 @@ func searchResources(c *call) (*response, error) {
 	if needle == "" {
 		return c.fail("query argument is required.")
 	}
+	if utf8.RuneCountInString(query) > 255 {
+		return c.fail("query must not exceed 255 characters.")
+	}
 	size := 25
 	if value := c.args.Get("limit"); value != nil {
 		size = int(max(1, min(50, intOf(value))))
@@ -230,12 +235,17 @@ func searchResources(c *call) (*response, error) {
 			return c.fail("types must include application, service, database, server, and/or project.")
 		}
 	}
-	like := "%" + strings.ToLower(needle) + "%"
+	like := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(strings.ToLower(needle)) + "%"
+	// Projects and inventory apply access grants after the query. Servers apply them in SQL.
+	limit := ""
+	if c.wholeTeam() {
+		limit = " LIMIT " + strconv.Itoa(size)
+	}
 	results := []any{}
 	add := func(rows []any) { results = append(results, rows[:min(size, len(rows))]...) }
 	if slices.Contains(types, "project") {
 		rows, err := c.query(`SELECT 'project' AS type,uuid,name,'name_or_uuid' AS match FROM projects WHERE team_id=$1
- AND (lower(name) LIKE $2 OR uuid=$3 OR lower(COALESCE(description,'')) LIKE $2) ORDER BY id`, c.p.TeamID, like, needle)
+ AND (lower(name) LIKE $2 ESCAPE '!' OR uuid=$3 OR lower(COALESCE(description,'')) LIKE $2 ESCAPE '!') ORDER BY id`+limit, c.p.TeamID, like, needle)
 		if err != nil {
 			return nil, err
 		}
@@ -243,21 +253,21 @@ func searchResources(c *call) (*response, error) {
 	}
 	if slices.Contains(types, "server") {
 		rows, err := c.query(`SELECT 'server' AS type,s.uuid,s.name,s.ip,'name_ip_or_uuid' AS match FROM servers s WHERE `+serverFilter+`
- AND (lower(s.name) LIKE $3 OR s.uuid=$4 OR lower(s.ip) LIKE $3) ORDER BY s.id`, c.p.TeamID, c.serverUUIDs(), like, needle)
+ AND (lower(s.name) LIKE $3 ESCAPE '!' OR s.uuid=$4 OR lower(s.ip) LIKE $3 ESCAPE '!') ORDER BY s.id LIMIT $5`, c.p.TeamID, c.serverUUIDs(), like, needle, size)
 		if err != nil {
 			return nil, err
 		}
 		add(rows)
 	}
 	matching := func(models []string, more, order string, item func(row) fields) error {
-		rows, err := c.inventory(models, "lower(r.name) LIKE $3 OR r.uuid=$4"+more, order, like, needle)
+		rows, err := c.inventory(models, "lower(r.name) LIKE $3 ESCAPE '!' OR r.uuid=$4"+more, order+limit, like, needle)
 		if err == nil {
 			add(mapRows(rows, item))
 		}
 		return err
 	}
 	if slices.Contains(types, "application") {
-		if err := matching([]string{"application"}, " OR lower(COALESCE(r.fqdn,'')) LIKE $3 OR lower(COALESCE(r.git_repository,'')) LIKE $3", "r.name,r.id", func(r row) fields {
+		if err := matching([]string{"application"}, " OR lower(COALESCE(r.fqdn,'')) LIKE $3 ESCAPE '!' OR lower(COALESCE(r.git_repository,'')) LIKE $3 ESCAPE '!'", "r.name,r.id", func(r row) fields {
 			return m("type", "application", "uuid", r.uuid, "name", phpvalue.Nullable(r.name), "status", r.state(), "fqdn", phpvalue.Nullable(r.fqdn), "project_uuid", r.projectUUID,
 				"project_name", r.projectName, "match", "name_domain_repo_or_uuid")
 		}); err != nil {

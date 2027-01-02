@@ -2875,3 +2875,19 @@ it('finds an application by its repository address, not by the credentials in it
     'credentials' => ['canary-tok', 0],
     'wildcard' => ['ci:canary%', 0],
 ]);
+
+it('limits resource searches to 255 characters', function () {
+    $query = str_repeat('é', 255);
+    expect(mcpReadJson(mcpReadCall('search_resources', ['query' => $query]))['data']['query'])->toBe($query);
+    mcpReadCall('search_resources', ['query' => $query.'é'])
+        ->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result.content.0.text', 'query must not exceed 255 characters.');
+});
+
+it('matches search punctuation literally', function () {
+    $this->project->update(['name' => 'App!_%']);
+    Project::factory()->create(['team_id' => $this->team->id, 'name' => 'App!12']);
+
+    $data = mcpReadJson(mcpReadCall('search_resources', ['query' => 'app!_%', 'types' => 'project']))['data'];
+    expect(array_column($data['results'], 'uuid'))->toBe([$this->project->uuid]);
+});
