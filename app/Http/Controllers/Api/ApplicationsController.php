@@ -4290,12 +4290,14 @@ class ApplicationsController extends Controller
             }
         }
 
+        $requestedBuildPack = $request->input('build_pack', $application->build_pack);
+        $isCompose = $requestedBuildPack === 'dockercompose';
         $applicationSettings = $this->applicationSettingsFromRequest($request);
         // Coolify always generates the labels of a Compose application. Labels in the same request can contain the new domains.
         // A request that turns off the label management can still set the domains, and keeps the custom labels.
         $labelsWritable = ! $application->settings->is_container_label_readonly_enabled
             && ! ($applicationSettings['is_container_label_readonly_enabled'] ?? false)
-            && $request->input('build_pack', $application->build_pack) !== 'dockercompose'
+            && ! $isCompose
             && ! $request->has('custom_labels');
         $writableLabelsMessage = 'Domains cannot be edited while container labels are writable. Set domains in the Labels section on General.';
         // A client can send the stored domains again.
@@ -4317,9 +4319,8 @@ class ApplicationsController extends Controller
         if ($internalNameValidation = $this->customInternalNameValidationResponse($applicationSettings, $application->destination->server, $application)) {
             return $internalNameValidation;
         }
-        $requestedBuildPack = $request->input('build_pack', $application->build_pack);
         $buildPackChanged = $request->has('build_pack') && $requestedBuildPack !== $application->build_pack;
-        if (($applicationSettings['is_raw_compose_deployment_enabled'] ?? false) && $requestedBuildPack !== 'dockercompose') {
+        if (($applicationSettings['is_raw_compose_deployment_enabled'] ?? false) && ! $isCompose) {
             return response()->json([
                 'message' => 'Validation failed.',
                 'errors' => [
@@ -4358,7 +4359,7 @@ class ApplicationsController extends Controller
 
         // For dockercompose applications, domains (fqdn) field should not be used
         // Only docker_compose_domains should be used to set domains for individual services
-        if ($application->build_pack === 'dockercompose' && $request->has('domains')) {
+        if ($isCompose && $request->has('domains')) {
             return response()->json([
                 'message' => 'Validation failed.',
                 'errors' => [
@@ -4404,7 +4405,6 @@ class ApplicationsController extends Controller
         $redirectPairedFqdn = null;
         $redirect = $request->input('redirect', $application->redirect);
         $redirectChanged = $redirect !== $application->redirect;
-        $isCompose = $application->build_pack === 'dockercompose';
         if (in_array($redirect, ['www', 'non-www'], true) && ($redirectChanged || ($changesDomains && ! $isCompose))) {
             if ($isCompose) {
                 return response()->json([
@@ -4574,6 +4574,7 @@ class ApplicationsController extends Controller
         $includeSourceCommitInBuild = $request->boolean('include_source_commit_in_build');
         // A failed save keeps none of the changes. The audit event and the deployment follow the commit.
         DB::transaction(function () use ($application, $request, $useBuildServer, $useBuildSecrets, $isStatic, $isSpa, $isAutoDeployEnabled, $isForceHttpsEnabled, $isPreviewDeploymentsEnabled, $connectToDockerNetwork, $isContainerLabelEscapeEnabled, $isPreserveRepositoryEnabled, $includeSourceCommitInBuild, $applicationSettings, $allowedFields, $requestHasDomains, $server, $domains, $redirectPairedFqdn, $dockerComposeDomainsJson, $newSource, $sourceRepository, $requestHasHttpBasicAuth, $buildPackChanged): void {
+            $previousPorts = $application->main_port();
             if (isset($useBuildServer)) {
                 $application->settings->is_build_server_enabled = $useBuildServer;
                 $application->settings->save();
@@ -4687,7 +4688,7 @@ class ApplicationsController extends Controller
                 $application->fqdn = $normalizedDomains['fqdn'];
                 $application->domain_port_overrides = $normalizedDomains['overrides'];
             }
-            if ($application->settings->is_container_label_readonly_enabled && ($requestHasDomains || $requestHasNoindexDomains || $requestHasHttpBasicAuth || $forceHttpsChanged || $application->isDirty(['fqdn', 'ports_exposes', 'redirect', 'replicas', 'load_balancer_strategy', 'is_sticky_session_enabled', 'sticky_session_cookie_name', 'sticky_session_max_age', 'ip_allowlist'])) && $server->isProxyShouldRun()) {
+            if ($application->settings->is_container_label_readonly_enabled && ($requestHasDomains || $requestHasNoindexDomains || $requestHasHttpBasicAuth || $forceHttpsChanged || $previousPorts !== $application->main_port() || $application->isDirty(['fqdn', 'redirect', 'replicas', 'load_balancer_strategy', 'is_sticky_session_enabled', 'sticky_session_cookie_name', 'sticky_session_max_age', 'ip_allowlist'])) && $server->isProxyShouldRun()) {
                 $application->custom_labels = str(implode('|coolify|', generateLabelsApplication($application)))->replace('|coolify|', "\n");
             }
             $application->withoutAuditLogging(fn () => $application->save());
@@ -5137,8 +5138,8 @@ class ApplicationsController extends Controller
                 }
             }
         }
-        $returnedEnvs = collect();
-        DB::transaction(function () use ($application, $bulk_data, $returnedEnvs): void {
+        $returnedEnvs = DB::transaction(function () use ($application, $bulk_data): Collection {
+            $returnedEnvs = collect();
             foreach ($bulk_data as $item) {
                 $is_preview = $item->get('is_preview') ?? false;
                 $is_literal = $item->get('is_literal') ?? false;
@@ -5187,7 +5188,9 @@ class ApplicationsController extends Controller
                 $env->save();
                 $returnedEnvs->push($this->removeSensitiveData($env));
             }
-        });
+
+            return $returnedEnvs;
+        }, attempts: 3);
 
         auditLog('api.application.env_bulk_upserted', [
             'team_id' => $teamId,

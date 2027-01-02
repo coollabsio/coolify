@@ -348,3 +348,34 @@ test('the API cannot create a server variable with a predefined name', function 
     $response->assertStatus(422);
     expect(SharedEnvironmentVariable::where('server_id', $this->server->id)->pluck('key')->all())->toBe(['PAR_C_CUSTOM']);
 })->with(['create' => [false], 'rename' => [true]]);
+
+test('a bulk update retries a deadlock and returns only committed variables', function (string $type, string $endpoint) {
+    $resource = ($this->makeResource)($type);
+    // Laravel retries only the outer transaction. End the RefreshDatabase transaction first.
+    DB::commit();
+    $deadlocked = false;
+    EnvironmentVariable::creating(function (EnvironmentVariable $variable) use (&$deadlocked) {
+        if (! $deadlocked && $variable->key === 'PAR_C_SECOND') {
+            $deadlocked = true;
+            throw new PDOException('deadlock detected');
+        }
+    });
+
+    $response = $this->withHeaders($this->headers)
+        ->patchJson("/api/v1/{$endpoint}/{$resource->uuid}/envs/bulk", ['data' => [
+            ['key' => 'PAR_C_FIRST', 'value' => 'one'],
+            ['key' => 'PAR_C_SECOND', 'value' => 'two'],
+        ]]);
+
+    $response->assertCreated()->assertJsonCount(2);
+    expect($deadlocked)->toBeTrue();
+    foreach (['PAR_C_FIRST' => 'one', 'PAR_C_SECOND' => 'two'] as $key => $value) {
+        $saved = $resource->environment_variables()->where('key', $key)->sole();
+        expect($saved->value)->toBe($value);
+        $response->assertJsonFragment(['key' => $key, 'uuid' => $saved->uuid]);
+    }
+})->with([
+    'application' => ['application', 'applications'],
+    'service' => ['service', 'services'],
+    'database' => ['database', 'databases'],
+]);

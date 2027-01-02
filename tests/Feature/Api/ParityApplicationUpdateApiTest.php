@@ -347,3 +347,50 @@ test('PATCH changes the domains of a Compose application with writable labels', 
 
     expect((string) $this->application->fresh()->docker_compose_domains)->toContain('par-a-web.example.com');
 });
+
+test('PATCH accepts domains and a redirect when switching from Compose to static', function () {
+    $this->application->update(['build_pack' => 'dockercompose', 'fqdn' => null]);
+
+    $this->withHeaders(parityAHeaders($this->bearerToken))
+        ->patchJson("/api/v1/applications/{$this->application->uuid}", [
+            'build_pack' => 'static',
+            'domains' => 'https://par-a.example.com',
+            'redirect' => 'www',
+        ])
+        ->assertOk();
+
+    $application = $this->application->fresh();
+    expect($application->build_pack)->toBe('static')
+        ->and($application->redirect)->toBe('www')
+        ->and(explode(',', $application->fqdn))->toEqualCanonicalizing(['https://par-a.example.com', 'https://www.par-a.example.com']);
+});
+
+test('PATCH rejects application routing fields when switching to Compose', function (string $field, string $value) {
+    $this->application->update(['build_pack' => 'nixpacks']);
+
+    $this->withHeaders(parityAHeaders($this->bearerToken))
+        ->patchJson("/api/v1/applications/{$this->application->uuid}", ['build_pack' => 'dockercompose', $field => $value])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors($field);
+
+    expect($this->application->fresh()->build_pack)->toBe('nixpacks');
+})->with([['redirect', 'www'], ['domains', 'https://new.example.com']]);
+
+test('PATCH updates the proxy port when static mode ends without changing exposed ports', function (array $changes) {
+    $this->application->update(['build_pack' => 'nixpacks']);
+    $this->application->settings->update(['is_static' => true]);
+    $this->application->update(['ports_exposes' => '3000']);
+    expect((string) $this->application->fresh()->parseContainerLabels())->toContain('loadbalancer.server.port=80');
+
+    $this->withHeaders(parityAHeaders($this->bearerToken))
+        ->patchJson("/api/v1/applications/{$this->application->uuid}", $changes)
+        ->assertOk();
+
+    $application = $this->application->fresh();
+    expect($application->ports_exposes)->toBe('3000')
+        ->and((string) $application->parseContainerLabels())->toContain('loadbalancer.server.port=3000')
+        ->not->toContain('loadbalancer.server.port=80');
+})->with([
+    'switch to Dockerfile' => [['build_pack' => 'dockerfile']],
+    'disable static mode' => [['is_static' => false]],
+]);
