@@ -37,10 +37,11 @@ func Migrate(u *apiwrite.Unit, resource *apiwrite.Record, from, to *Destination,
 	if from.ID() == to.ID() && from.Model == to.Model {
 		return nil, refuse("Resource is already on the selected destination.")
 	}
-	env := &serverstate.Env{
-		DB: u.Effects.Writer, Remote: u.Remote, Queue: u.Queue, Now: u.Now,
-		Cache: remote.RedisCache{Values: u.Effects.Redis, Prefix: u.Effects.Prefix},
+	cache, err := u.Cache()
+	if err != nil {
+		return nil, err
 	}
+	env := &serverstate.Env{DB: u.Effects.Writer, Remote: u.Remote, Queue: u.Queue, Now: u.Now, Cache: cache.(remote.RedisCache)}
 	target, err := serverstate.Load(u.Ctx, u.Tx, to.Server.ID)
 	if err != nil {
 		return nil, err
