@@ -86,6 +86,17 @@ func (r *reader) volumes(v *phpserialize.Value) (job handoff.Job, found bool, er
 		steps = append(steps, step)
 	}
 	args, volumes, stops, running := handoff.Args{}, []any{}, false, false
+	// The start step and the recovery callback both capture the approved build settings.
+	restoreSource := func(used *phpserialize.Value) error {
+		var err error
+		if args["resource"], err = plain(used.Get("source")); err != nil {
+			return err
+		}
+		if configuration := used.Get("configuration"); configuration != nil {
+			args["configuration"], err = plain(configuration)
+		}
+		return err
+	}
 	for _, step := range steps {
 		switch class := step.Class(); class {
 		case `Illuminate\Queue\CallQueuedClosure`:
@@ -93,7 +104,7 @@ func (r *reader) volumes(v *phpserialize.Value) (job handoff.Job, found bool, er
 			if err != nil {
 				return job, true, err
 			}
-			if args["resource"], err = plain(used.Get("source")); err != nil {
+			if err := restoreSource(used); err != nil {
 				return job, true, err
 			}
 			switch {
@@ -134,7 +145,7 @@ func (r *reader) volumes(v *phpserialize.Value) (job handoff.Job, found bool, er
 		if err != nil || !strings.Contains(code, "recoverSource") {
 			return job, true, errors.Join(errors.New("unknown closure behind a chain"), err)
 		}
-		if args["resource"], err = plain(used.Get("source")); err != nil {
+		if err := restoreSource(used); err != nil {
 			return job, true, err
 		}
 		running = used.Get("wasRunning").Truthy()

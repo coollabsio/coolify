@@ -153,11 +153,11 @@ func UnapprovedBuild(u *apiwrite.Unit, app *models.Application, server int64) (b
 	return !built, err
 }
 
-// queuedConfiguration is the configuration that a user with write access on the whole team deploys on a build server. The
+// QueuedConfiguration is the configuration that a user with write access on the whole team deploys on a build server. The
 // deployment stores it for RefuseBuild. It is nil when no member can change the application but not the whole team, or
 // when the deployment uses no build server. It is empty for a user without that access: the server can start to need a
 // build server while the deployment waits.
-func queuedConfiguration(u *apiwrite.Unit, app *models.Application, server int64) (*apiwrite.Map, error) {
+func QueuedConfiguration(u *apiwrite.Unit, app *models.Application, server int64) (*apiwrite.Map, error) {
 	user := u.Principal()
 	if user == nil {
 		return nil, nil

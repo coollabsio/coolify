@@ -46,7 +46,7 @@ func Database(u *apiwrite.Unit, r Request) (*apiwrite.Record, error) {
 	if r.From != nil {
 		// PHP copies the data on the server of the source, also for a clone on another server: replicate() keeps the
 		// loaded destination of the source, and PHP reads the target server from it.
-		Transfer(u, source, r.From, r.From, c.copies, nil)
+		Transfer(u, source, r.From, r.From, c.copies, nil, nil)
 	}
 	if err := c.files(source, c.clone); err != nil {
 		return c.clone, err

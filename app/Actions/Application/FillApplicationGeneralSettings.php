@@ -31,6 +31,9 @@ class FillApplicationGeneralSettings
     public function handle(Application $application, array $data, User $user): void
     {
         $this->validateChangedDockerComposeRaw($application, $data['dockerComposeRaw'] ?? null);
+        if ($data['isHttpBasicAuthEnabled'] && ($error = caddyBasicAuthUsernameError($data['httpBasicAuthUsername'], $application->destination->server))) {
+            throw new Exception($error);
+        }
         if ($data['httpBasicAuthHashAlgorithm'] === HttpBasicAuthHashAlgorithm::ARGON2ID->value && ! $application->destination->server->caddySupportsArgon2idBasicAuth()) {
             throw new Exception('Argon2id needs a server that runs the Caddy proxy, version 2.11 or newer.');
         }

@@ -101,7 +101,7 @@ func Migrate(u *apiwrite.Unit, resource *apiwrite.Record, from, to *Destination,
 	}
 	if copyData {
 		if copies := dataOf(volumes); len(copies) > 0 {
-			Transfer(u, resource, from.Server, to.Server, copies, to)
+			Transfer(u, resource, from.Server, to.Server, copies, to, nil)
 			return &Migration{true, len(copies), "Migration started. The resource was stopped and volume data is being transferred. Destination will update when transfer completes. Redeploy afterwards."}, nil
 		}
 	}

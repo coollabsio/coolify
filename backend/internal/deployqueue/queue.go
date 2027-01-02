@@ -48,6 +48,9 @@ type Request struct {
 	Destination    *apiwrite.Record
 	Server         *models.Server
 	ParentUUID     *string
+
+	ApprovedConfiguration *apiwrite.Map // Captured when the user queued a clone.
+
 	CancelPrevious Cancel
 	BypassedBy     *int64 // scan_gate_bypassed_by
 	PinnedImage    string // scan_gate_pinned_image
@@ -132,9 +135,12 @@ func Queue(u *apiwrite.Unit, r Request) (Result, error) {
 			refusal = UnapprovedBuildMessage
 		}
 	}
-	configuration, err := queuedConfiguration(u, app, place.server)
+	configuration, err := QueuedConfiguration(u, app, place.server)
 	if err != nil {
 		return Result{}, err
+	}
+	if configuration == nil && !r.Webhook {
+		configuration = r.ApprovedConfiguration
 	}
 	r.MCP = r.MCP || access.BridgeOf(u.Ctx) != nil
 	r.API = r.API && !r.MCP

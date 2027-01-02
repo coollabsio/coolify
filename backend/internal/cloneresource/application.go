@@ -104,8 +104,16 @@ func Application(u *apiwrite.Unit, r Request) (*apiwrite.Record, error) {
 	}); err != nil {
 		return c.clone, err
 	}
-	if r.From != nil {
-		Transfer(u, source, r.From, target.Server, c.copies, nil)
+	if r.From != nil && len(c.copies) > 0 {
+		app, err := models.Of[models.Application](source)
+		if err != nil {
+			return c.clone, err
+		}
+		configuration, err := deployqueue.QueuedConfiguration(u, app, r.From.ID)
+		if err != nil {
+			return c.clone, err
+		}
+		Transfer(u, source, r.From, target.Server, c.copies, nil, configuration)
 	}
 	if err := c.files(source, c.clone); err != nil {
 		return c.clone, err

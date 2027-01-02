@@ -37,10 +37,7 @@ class ValidateApplicationGeneralSettings
      */
     public static function rules(?Application $application, array $data): array
     {
-        // The credential fields are shown after basic authentication is turned on, so they can be empty in that one save.
-        $credentialRule = ($data['isHttpBasicAuthEnabled'] ?? false) && $application?->getOriginal('is_http_basic_auth_enabled')
-            ? 'required|string|nullable'
-            : 'string|nullable';
+        $credentialRule = ($data['isHttpBasicAuthEnabled'] ?? false) ? 'required|string' : 'string|nullable';
 
         return [
             'name' => ValidationPatterns::nameRules(),

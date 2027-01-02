@@ -42,7 +42,7 @@ func TestADeploymentOfALimitedMemberNeverBuildsOnABuildServer(t *testing.T) {
 		return reason
 	}
 	if err := service.ActingAsUser(httptest.NewRequest("POST", "/", nil), member).InTx(t.Context(), func(u *apiwrite.Unit) error {
-		configuration, err := queuedConfiguration(u, app, 1)
+		configuration, err := QueuedConfiguration(u, app, 1)
 		if err != nil {
 			return err
 		}

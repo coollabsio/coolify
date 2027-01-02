@@ -141,7 +141,7 @@ type Copy struct {
 }
 
 // Transfer queues the jobs that copy the data. With a destination, the resource moves there afterwards.
-func Transfer(u *apiwrite.Unit, resource *apiwrite.Record, from, to *models.Server, copies []Copy, destination *Destination) {
+func Transfer(u *apiwrite.Unit, resource *apiwrite.Record, from, to *models.Server, copies []Copy, destination *Destination, configuration *apiwrite.Map) {
 	if len(copies) == 0 {
 		return
 	}
@@ -152,6 +152,8 @@ func Transfer(u *apiwrite.Unit, resource *apiwrite.Record, from, to *models.Serv
 	args := handoff.Args{"resource": resource.Ref(), "sourceServer": handoff.Model("Server", from.ID), "targetServer": handoff.Model("Server", to.ID), "volumes": volumes}
 	if destination != nil {
 		args["destination"] = destination.Record.Ref()
+	} else if configuration != nil {
+		args["configuration"] = configuration
 	}
 	u.Dispatch(handoff.Job{Class: `App\Queue\GoVolumeTransfer`, Args: args})
 }

@@ -41,7 +41,8 @@ type volumeTransfer struct {
 	}
 	// Destination is where the resource moves after the copy. Without one, the copy belongs to a clone. Then the source
 	// stops before the copy and starts after it.
-	Destination *handoff.ModelRef
+	Destination   *handoff.ModelRef
+	Configuration *json.RawMessage
 	// Only for a chain that started in PHP: the steps that are left. Nil means that the status of the source decides.
 	Stops, Starts *bool
 }
@@ -64,7 +65,7 @@ func transferVolumes(ctx context.Context, d *live.Deps, raw json.RawMessage) err
 		}
 		return finalize(ctx, d, t.Resource, *t.Destination)
 	}
-	s, err := loadSource(ctx, d, t.Resource)
+	s, err := t.loadSource(ctx, d)
 	if err != nil {
 		return err
 	}
@@ -114,7 +115,7 @@ func transferFailed(ctx context.Context, d *live.Deps, raw json.RawMessage, caus
 	// Shorter than the time of the hook, so that the failure can still be reported.
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	s, err := loadSource(ctx, d, t.Resource)
+	s, err := t.loadSource(ctx, d)
 	if err != nil {
 		return err
 	}
@@ -164,16 +165,33 @@ func (e *stepError) Error() string { return e.message }
 // source is the resource whose volumes a clone copies.
 type source struct {
 	*live.Deps
-	ref      handoff.ModelRef
-	resource *stopping.Resource
+	ref           handoff.ModelRef
+	resource      *stopping.Resource
+	configuration *apiwrite.Map
 }
 
-func loadSource(ctx context.Context, d *live.Deps, ref handoff.ModelRef) (*source, error) {
+func (t *volumeTransfer) loadSource(ctx context.Context, d *live.Deps) (*source, error) {
+	ref := t.Resource
+	var configuration *apiwrite.Map
+	if t.Configuration != nil {
+		value, err := apiwrite.Decode(*t.Configuration)
+		if err != nil {
+			return nil, err
+		}
+		// PHP encodes the marker for a limited member as an empty list. A missing marker means no restriction.
+		if list, ok := value.([]any); ok && len(list) == 0 {
+			configuration = apiwrite.M()
+		} else if snapshot, ok := value.(*apiwrite.Map); ok {
+			configuration = snapshot
+		} else {
+			return nil, errors.New("invalid clone build configuration")
+		}
+	}
 	resource, err := stopping.LoadResource(ctx, d.DB, ref.Model, ref.ID, nil)
 	if err == nil && resource == nil {
 		err = live.ErrMissingModel
 	}
-	return &source{d, ref, resource}, err
+	return &source{d, ref, resource, configuration}, err
 }
 
 func (s *source) isApplication() bool { return s.ref.Model == "Application" }
@@ -359,7 +377,7 @@ func (s *source) deploy(ctx context.Context, commit string) (string, error) {
 		if err != nil {
 			return err
 		}
-		result, err := deployqueue.Queue(u, deployqueue.Request{Application: application, UUID: uuid, Commit: commit, SkipLimits: true})
+		result, err := deployqueue.Queue(u, deployqueue.Request{Application: application, UUID: uuid, Commit: commit, SkipLimits: true, ApprovedConfiguration: s.configuration})
 		if err == nil && result.Status != deployqueue.StatusQueued {
 			if reason = result.Message; reason == "" {
 				reason = "The deployment was not queued."

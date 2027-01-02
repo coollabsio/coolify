@@ -193,6 +193,6 @@
         "App\\Notifications\\VolumeBackup\\BackupMissing": {"self_hosted":"high","cloud":"high","arguments":["backup","lastExecutionAt"]},
         "App\\Notifications\\VolumeBackup\\BackupSuccess": {"self_hosted":"high","cloud":"high","arguments":["backup","warning","uploadFailed"]},
         "App\\Notifications\\VolumeBackup\\RecoveryFailed": {"self_hosted":"high","cloud":"high","arguments":["execution"]},
-        "App\\Queue\\GoVolumeTransfer": {"self_hosted":"default","cloud":"default","arguments":["resource","sourceServer","targetServer","volumes","destination"]}
+        "App\\Queue\\GoVolumeTransfer": {"self_hosted":"default","cloud":"default","arguments":["resource","sourceServer","targetServer","volumes","destination","configuration"]}
     }
 }

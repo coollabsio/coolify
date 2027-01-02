@@ -26,19 +26,20 @@ final class GoVolumeTransfer
         public Server $targetServer,
         public array $volumes,
         public ?Model $destination = null,
+        public ?array $configuration = null,
     ) {}
 
     /**
      * @param  list<array{source: string, target: string, volume: int|null}>  $volumes
      */
-    public static function dispatch(Model $resource, Server $sourceServer, Server $targetServer, array $volumes, ?Model $destination = null): void
+    public static function dispatch(Model $resource, Server $sourceServer, Server $targetServer, array $volumes, ?Model $destination = null, ?array $configuration = null): void
     {
         $jobs = array_map(fn (array $volume): HostPathCloneJob|VolumeCloneJob => $volume['volume'] === null
             ? new HostPathCloneJob($volume['source'], $volume['target'], $sourceServer, $targetServer)
             : new VolumeCloneJob($volume['source'], $volume['target'], $sourceServer, $targetServer, LocalPersistentVolume::query()->findOrFail($volume['volume'])), $volumes);
 
         if ($destination === null) {
-            CloneVolumeDataWithSourceStopped::run($resource, $jobs);
+            CloneVolumeDataWithSourceStopped::run($resource, $jobs, $configuration);
 
             return;
         }

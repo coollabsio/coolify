@@ -352,6 +352,14 @@ class General extends Component
             }
             $this->labelHostsLostOnManagedLabels = [];
 
+            // The credential fields appear only now. Without credentials the proxy gets no authentication labels, so a saved
+            // setting would show a public application as protected.
+            if ($this->isHttpBasicAuthEnabled && ! $this->application->is_http_basic_auth_enabled && (blank($this->httpBasicAuthUsername) || blank($this->httpBasicAuthPassword))) {
+                $this->dispatch('info', 'Enter a username and a password, then save to turn on HTTP basic authentication.');
+
+                return;
+            }
+
             $oldPortsExposes = $this->application->ports_exposes;
             $oldIsContainerLabelEscapeEnabled = $this->application->settings->is_container_label_escape_enabled;
             $oldIsPreserveRepositoryEnabled = $this->application->settings->is_preserve_repository_enabled;

@@ -54,7 +54,7 @@ func Service(u *apiwrite.Unit, r Request) (*apiwrite.Record, error) {
 		}
 	}
 	if r.From != nil {
-		Transfer(u, r.Source, r.From, r.Destination.Server, c.copies, nil)
+		Transfer(u, r.Source, r.From, r.Destination.Server, c.copies, nil, nil)
 	}
 	return c.clone, c.dnsRecords()
 }

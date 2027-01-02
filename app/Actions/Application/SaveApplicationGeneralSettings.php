@@ -223,6 +223,12 @@ class SaveApplicationGeneralSettings
             }
             $this->labelHostsLostOnManagedLabels = [];
 
+            if ($this->data['isHttpBasicAuthEnabled'] && ! $application->is_http_basic_auth_enabled && (blank($this->data['httpBasicAuthUsername']) || blank($this->data['httpBasicAuthPassword']))) {
+                $this->toasts[] = ['info', 'Info', 'Enter a username and a password, then save to turn on HTTP basic authentication.'];
+
+                return;
+            }
+
             $oldPortsExposes = $application->ports_exposes;
             $oldIsContainerLabelEscapeEnabled = $application->settings->is_container_label_escape_enabled;
             $oldIsPreserveRepositoryEnabled = $application->settings->is_preserve_repository_enabled;
