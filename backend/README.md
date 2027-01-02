@@ -217,6 +217,7 @@ go run ./cmd/coolify api --port 8081
 - A partial reload of a page uses the team of its record for this request only. PHP changes the team of the session, also for the other tabs.
 - A user without access to the whole team can only attach tags of resources that the user can see. PHP attaches each tag of the team by its name.
 - The name of a new tag cannot have spaces or more than 255 characters, also in the API. An older tag with a space can still be attached.
+- The API refuses to turn on a notification channel, or to change its connection, when a required field is empty. It also clears the ntfy login that the selected method does not use. PHP checks this only on the pages.
 - The words `off`, `no` and `f` turn a setting in the `.env` of Coolify off. PHP reads them as on. Go writes a line to the log for a word that is not true or false.
 - An application with a deploy key stores the SSH address of an `https://` URL, also through the API and when the repository or the key changes, and keeps the subgroups of a GitLab project. A `git://` URL is refused.
 - The pages ask the Git App for the path and the ID of the repository of a new application, as the API does. PHP takes both from the form.

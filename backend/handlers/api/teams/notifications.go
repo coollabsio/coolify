@@ -5,7 +5,10 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/notificationchannels"
 	"app/internal/outbound"
+	"app/internal/phpvalue"
+	"app/internal/smtpservers"
 )
 
 const (
@@ -98,6 +101,60 @@ var boundCredentials = map[string][]string{
 	"gotify_url": {"gotify_token"},
 }
 
+// validateChannel checks the settings after the change, with the saved values of omitted fields. A change of only the
+// events is always possible, because PHP stored channels without these checks.
+func validateChannel(channel string, settings *apiwrite.Record, fields []string) *apiwrite.Errors {
+	errs := apiwrite.NewErrors()
+	if channel == "email" {
+		return validateEmail(settings, fields)
+	}
+	dirty := settings.Dirty()
+	if !apiwrite.Bool(settings.Get(channel + "_enabled")) {
+		return errs
+	}
+	turnedOn := slices.Contains(dirty, channel+"_enabled")
+	for _, name := range fields {
+		message := notificationchannels.Requirement(name)
+		if message != "" && (turnedOn || slices.Contains(dirty, name)) && apiwrite.Blank(settings.Get(name)) {
+			errs.Add(name, message)
+		}
+	}
+	return errs
+}
+
+func validateEmail(settings *apiwrite.Record, fields []string) *apiwrite.Errors {
+	errs := apiwrite.NewErrors()
+	connection := func(name string) bool {
+		return strings.HasPrefix(name, "smtp_") || strings.HasPrefix(name, "resend_") || name == "use_instance_email_settings"
+	}
+	if apiwrite.Bool(settings.Get("use_instance_email_settings")) || !slices.ContainsFunc(settings.Dirty(), connection) {
+		return errs
+	}
+	form, columns := apiwrite.M(), map[string]string{}
+	for _, name := range fields {
+		if !connection(name) {
+			continue
+		}
+		parts := strings.Split(name, "_")
+		for i := range parts[1:] {
+			parts[i+1] = phpvalue.UCFirst(parts[i+1])
+		}
+		property := strings.Join(parts, "")
+		columns[property] = name
+		form.Set(property, settings.Get(name))
+	}
+	add := func(invalid *apiwrite.Errors) {
+		invalid.All(func(property, message string) { errs.Add(columns[property], message) })
+	}
+	if apiwrite.Bool(settings.Get("smtp_enabled")) {
+		add(smtpservers.Invalid(form, apiwrite.F("smtpHost", "required|string")))
+	}
+	if apiwrite.Bool(settings.Get("resend_enabled")) {
+		add(smtpservers.InvalidResend(form))
+	}
+	return errs
+}
+
 // UpdateChannel is NotificationsController::updateChannel().
 func UpdateChannel(channel string) apiwrite.Handler {
 	return func(c *apiwrite.Call) (*apiwrite.Response, error) {
@@ -140,6 +197,14 @@ func UpdateChannel(channel string) apiwrite.Handler {
 				}
 			}
 		}
+		if channel == "ntfy" {
+			if err := notificationchannels.ClearUnusedNtfy(settings); err != nil {
+				return nil, err
+			}
+		}
+		if errs := validateChannel(channel, settings, allowed); errs.Any() {
+			return nil, apiwrite.Invalid(errs)
+		}
 		if err := c.Save(settings); err != nil {
 			return nil, err
 		}
@@ -177,5 +242,8 @@ func channelSettings(c *apiwrite.Call, kind string) (*apiwrite.Record, error) {
 	if err != nil {
 		return nil, err
 	}
-	return settings, c.Commit()
+	if err := c.Commit(); err != nil {
+		return nil, err
+	}
+	return c.Load(kind, "team_id=$1", c.P.TeamID)
 }
