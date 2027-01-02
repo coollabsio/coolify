@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Actions\User\HandOverAccountToEmailOwner;
 use App\Models\User;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 use function Laravel\Prompts\confirm;
@@ -42,12 +43,15 @@ class UserAllowSsoLink extends Command
             return self::FAILURE;
         }
 
-        $user->forceFill([
-            'password' => null,
-            'force_password_reset' => false,
-            'created_by_invitation' => false,
-        ])->save();
-        HandOverAccountToEmailOwner::run($user, 'sso_link_allowed');
+        // One transaction, so the command can run again after an error.
+        DB::transaction(function () use ($user): void {
+            $user->forceFill([
+                'password' => null,
+                'force_password_reset' => false,
+                'created_by_invitation' => false,
+            ])->save();
+            HandOverAccountToEmailOwner::run($user, 'sso_link_allowed');
+        });
 
         auditLog('cli.user.sso_link_allowed', [
             'resource' => 'user',

@@ -62,10 +62,8 @@
                 <x-application.settings-subsection title="Webhook"
                     helper="Configure this webhook URL in Gitea or Forgejo (user, organization, or repository settings → Webhooks → Add webhook → Gitea or Forgejo).">
                     <div class="grid gap-4 lg:grid-cols-2">
-                        <div class="lg:col-span-2">
-                            <x-forms.input readonly label="Webhook URL"
-                                value="{{ rtrim($this->resolvePublicBaseUrl(), '/') }}/webhooks/source/gitea/events" />
-                        </div>
+                        <x-forms.input readonly label="Webhook URL"
+                            value="{{ rtrim($this->resolvePublicBaseUrl(), '/') }}/webhooks/source/gitea/events" />
                         <x-forms.input canGate="update" :canResource="$gitea_app" id="webhookSecret"
                             label="Webhook secret" type="password"
                             helper="Set this as the Secret in a Gitea webhook (user, organization, or repository settings → Webhooks → Add webhook → Gitea or Forgejo), content type application/json, trigger on Push and Pull Request events. Stored encrypted." />
@@ -140,7 +138,7 @@
                                 $projectName = (string) data_get($application, 'environment.project.name');
                                 $environmentName = (string) data_get($application, 'environment.name');
                                 $resourceName = (string) $application->name;
-                                $repoLabel = $application->git_repository.':'.$application->git_branch;
+                                $repoLabel = gitUrlWithoutCredentials($application->git_repository).':'.$application->git_branch;
                                 $searchValue = strtolower(
                                     $projectName.' '.$environmentName.' '.$resourceName.' '.$repoLabel,
                                 );

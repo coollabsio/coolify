@@ -29,6 +29,7 @@ use App\Services\Access\BuildServerAccess;
 use App\Services\ComposeBuildPaths;
 use App\Services\ComposeIncludeFlattener;
 use App\Services\DeploymentConfiguration\ApplicationConfigurationSnapshot;
+use App\Services\Dns\ResourceDnsRecords;
 use App\Services\ImageScan\DeploymentImageScan;
 use App\Services\ImageScan\ResourceScans;
 use App\Support\RemoteSecretReferences;
@@ -546,6 +547,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
 
             return;
         }
+        $this->configurePreviewDns();
         try {
             // Make sure the private key is stored in the filesystem
             $this->server->privateKey->storeInFileSystem();
@@ -611,6 +613,25 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 // Log but don't fail - event dispatch errors shouldn't prevent status updates
                 \Log::warning('Failed to dispatch ServiceStatusChanged for deployment '.$this->deployment_uuid.': '.$e->getMessage());
             }
+        }
+    }
+
+    /**
+     * Queues the DNS records of the preview domains. A DNS problem never stops the deployment.
+     */
+    private function configurePreviewDns(): void
+    {
+        if ($this->pull_request_id === 0 || ! $this->preview) {
+            return;
+        }
+
+        try {
+            foreach (app(ResourceDnsRecords::class)->queuePreviewRecords($this->preview) as $hostname) {
+                $this->application_deployment_queue->addLogEntry("Adding DNS record for {$hostname}.");
+            }
+        } catch (Throwable $e) {
+            $this->application_deployment_queue->addLogEntry('Warning: The DNS records of the preview could not be configured.', 'stderr');
+            \Log::warning('Could not configure the DNS records of preview deployment '.$this->deployment_uuid.': '.$e->getMessage());
         }
     }
 
@@ -973,7 +994,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         if ($this->pull_request_id === 0) {
             $this->application_deployment_queue->addLogEntry("Starting deployment of {$this->application->name} to {$this->server->name}.");
         } else {
-            $this->application_deployment_queue->addLogEntry("Starting pull request (#{$this->pull_request_id}) deployment of {$this->customRepository}:{$this->application->git_branch} to {$this->server->name}.");
+            $this->application_deployment_queue->addLogEntry("Starting pull request (#{$this->pull_request_id}) deployment of ".gitUrlWithoutCredentials($this->customRepository).":{$this->application->git_branch} to {$this->server->name}.");
         }
         if ($this->previewMayComeFromFork()) {
             $this->ensureCustomComposeCommandsReadOnlyCoolifyFiles();
@@ -1922,7 +1943,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
 
     private function just_restart()
     {
-        $this->application_deployment_queue->addLogEntry("Restarting {$this->customRepository}:{$this->application->git_branch} on {$this->server->name}.");
+        $this->application_deployment_queue->addLogEntry('Restarting '.gitUrlWithoutCredentials($this->customRepository).":{$this->application->git_branch} on {$this->server->name}.");
 
         // Restart doesn't need the build server — disable it so the helper container
         // is created on the deployment server with the correct network/flags.
@@ -1963,8 +1984,13 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             // Do not return here: a restart starts its build only in decide_what_to_do() below.
             $hasRemoteBuildSecrets = $this->has_remote_buildtime_secret_references();
             $configurationDiff = $hasRemoteBuildSecrets ? null : $this->application->pendingDeploymentConfigurationDiff();
+            $outdatedImageReason = $configurationDiff?->requiresBuild() === false
+                ? $this->application->outdatedImageReason($this->commit, $this->mainServer->id)
+                : null;
             if ($hasRemoteBuildSecrets) {
                 $this->application_deployment_queue->addLogEntry('Remote build-time secrets are configured. Running the build to check for updated values.');
+            } elseif ($outdatedImageReason !== null) {
+                $this->application_deployment_queue->addLogEntry(ucfirst($outdatedImageReason).'. Rebuilding image.');
             } elseif (! $configurationDiff->requiresBuild()) {
                 $sameCommit = $this->application->dockerfile ? '' : ' with the same Git Commit SHA';
                 $this->application_deployment_queue->addLogEntry("No build configuration changed & image found ({$this->production_image_name}){$sameCommit}. Build step skipped.");
@@ -2246,6 +2272,10 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         if (! is_array($compose)) {
             $this->stopComposeDeployment('the Docker Compose file has no content that Coolify can check. A pull request that can come from a fork needs this check.');
         }
+        $unreadablePart = ComposeIncludeFlattener::unreadablePart($compose);
+        if ($unreadablePart !== null) {
+            $this->stopComposeDeployment("the Docker Compose file has \"{$unreadablePart}\", which Coolify cannot check. A pull request that can come from a fork needs this check. Write the key as plain text.");
+        }
 
         return $compose;
     }
@@ -2280,6 +2310,31 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             $outside = str($location)->after('outside ')->after("{$this->basedir}/")->value() ?: 'of a service';
         }
         $this->stopComposeDeployment("the build path {$outside} in the Docker Compose file leads to a place outside of the repository, or it cannot be resolved. A pull request that can come from a fork builds only from paths inside the repository.");
+    }
+
+    /**
+     * The same check for the Dockerfile of an application. A missing file fails in the build.
+     *
+     * @throws DeploymentException
+     */
+    private function ensureForkDockerfileInsideRepository(): void
+    {
+        if (! $this->previewMayComeFromFork()) {
+            return;
+        }
+        $this->execute_remote_command([
+            executeInDocker($this->deployment_uuid, ComposeBuildPaths::outsideScript($this->basedir, $this->workdir, [".{$this->dockerfile_location}"])),
+            'hidden' => true,
+            'ignore_errors' => true,
+            'save' => 'dockerfile_path_location',
+        ]);
+        if (trim((string) $this->saved_outputs->get('dockerfile_path_location')) === 'inside') {
+            return;
+        }
+        $message = "Deployment stopped: the Dockerfile {$this->dockerfile_location} leads to a place outside of the repository, or it cannot be resolved. A pull request that can come from a fork builds only from paths inside the repository.";
+        $this->application_deployment_queue->addLogEntry($message, 'stderr');
+
+        throw DeploymentException::alreadyLogged($message);
     }
 
     /**
@@ -3907,11 +3962,14 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         }
         $this->markNewVersionHealthy(true);
         $this->generate_image_names();
-        $this->application_deployment_queue->addLogEntry("Starting pull request (#{$this->pull_request_id}) deployment of {$this->customRepository}:{$this->application->git_branch}.");
+        $this->application_deployment_queue->addLogEntry("Starting pull request (#{$this->pull_request_id}) deployment of ".gitUrlWithoutCredentials($this->customRepository).":{$this->application->git_branch}.");
         $this->prepare_builder_image();
         $this->check_git_if_build_needed();
         $this->clone_repository();
         $this->cleanup_git();
+        if ($this->application->build_pack === 'dockerfile') {
+            $this->ensureForkDockerfileInsideRepository();
+        }
         $this->validateDeploymentEnvironmentVariableKeys(buildsImage: true);
         if ($this->application->build_pack === 'nixpacks') {
             $this->generate_nixpacks_confs();
@@ -4437,7 +4495,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     private function clone_repository()
     {
         $this->application_deployment_queue->addLogEntry("\n----------------------------------------");
-        $this->application_deployment_queue->addLogEntry("Importing {$this->customRepository}:{$this->application->git_branch} (commit sha {$this->commit}) to {$this->basedir}.");
+        $this->application_deployment_queue->addLogEntry('Importing '.gitUrlWithoutCredentials($this->customRepository).":{$this->application->git_branch} (commit sha {$this->commit}) to {$this->basedir}.");
         if ($this->pull_request_id !== 0) {
             $this->application_deployment_queue->addLogEntry("Checking out tag pull/{$this->pull_request_id}/head.");
         }
@@ -6912,6 +6970,31 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
         return $instructions;
     }
 
+    /**
+     * With "# check=error=true", BuildKit fails the build for an ARG with a name like a secret. Coolify adds
+     * such ARGs itself, so skip only that check. BuildKit uses the last skip list, so extend each list.
+     *
+     * @param  Collection<int, string>  $dockerfile
+     * @return Collection<int, string>
+     */
+    private function skipSecretArgBuildCheck(Collection $dockerfile): Collection
+    {
+        foreach ($dockerfile as $index => $line) {
+            // Parser directives end at the first line that is not a directive
+            if (preg_match('/^#\s*(syntax|escape|check)\s*=/i', $line, $matches) !== 1) {
+                break;
+            }
+
+            if (strtolower($matches[1]) === 'check' && preg_match('/[=;]\s*error=(1|t|true)\b/i', $line) === 1) {
+                return $dockerfile->put($index, str_contains($line, 'skip=')
+                    ? preg_replace('/\bskip=(?!all\b)/', 'skip=SecretsUsedInArgOrEnv,', $line)
+                    : preg_replace('/=\s*/', '$0skip=SecretsUsedInArgOrEnv;', $line, 1));
+            }
+        }
+
+        return $dockerfile;
+    }
+
     private function add_build_env_variables_to_dockerfile()
     {
         if ($this->dockerSecretsSupported) {
@@ -7011,6 +7094,7 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
 
         // Insert ARGs after each FROM instruction (in reverse order to maintain correct line numbers)
         if ($argsToInsert->isNotEmpty()) {
+            $dockerfile = $this->skipSecretArgBuildCheck($dockerfile);
             foreach (array_reverse($fromLines) as $fromLineIndex) {
                 // Insert all ARGs after this FROM instruction
                 foreach ($argsToInsert->reverse() as $arg) {
@@ -7045,8 +7129,11 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
 
         $dockerfile = str($this->saved_outputs->get('dockerfile_content'))->trim()->explode("\n");
 
-        // Add BuildKit syntax directive if not present
-        if (! str_starts_with($dockerfile->first(), '# syntax=')) {
+        // Add BuildKit syntax directive if not present. BuildKit rejects a second one.
+        $hasSyntaxDirective = $dockerfile
+            ->takeWhile(fn (string $line): bool => str_starts_with($line, '#'))
+            ->contains(fn (string $line): bool => preg_match('/^#\s*syntax\s*=/i', $line) === 1);
+        if (! $hasSyntaxDirective) {
             $dockerfile->prepend('# syntax=docker/dockerfile:1');
         }
 
@@ -7248,6 +7335,7 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
             }
 
             if ($totalAdded > 0) {
+                $dockerfile_lines = $this->skipSecretArgBuildCheck($dockerfile_lines);
                 $dockerfile_base64 = base64_encode($dockerfile_lines->implode("\n"));
                 $this->execute_remote_command([
                     executeInDocker($this->deployment_uuid, "echo '{$dockerfile_base64}' | base64 -d | tee {$fullDockerfilePath} > /dev/null"),

@@ -107,6 +107,54 @@ it('rejects files outside the repository also when the value has a Compose merge
     'include path' => ["include:\n  - path: !override ../x.yml\n"],
 ]);
 
+/** A flattener that reads the files of the repository from an array and runs no server commands. */
+function composeFlattenerFor(string $compose): ComposeIncludeFlattener
+{
+    return new class(Mockery::mock(Server::class), '/checkout', '/flat', $compose) extends ComposeIncludeFlattener
+    {
+        public function __construct(Server $server, string $checkoutDirectory, string $flatDirectory, private string $compose)
+        {
+            parent::__construct($server, $checkoutDirectory, $flatDirectory);
+        }
+
+        protected function ensureComposeVersion(): void {}
+
+        protected function copyFile(string $file): string
+        {
+            return $file === 'compose.yml' ? $this->compose : "services: {}\n";
+        }
+
+        protected function runComposeConfig(string $composeFile, string $projectDirectory, array $envFiles): string
+        {
+            return "services: {}\n";
+        }
+    };
+}
+
+it('rejects keys that Coolify cannot check', function (string $compose) {
+    expect(fn () => composeFlattenerFor($compose)->flatten('compose.yml', ''))->toThrow(DeploymentException::class, 'which Coolify cannot check');
+})->with([
+    'section' => ["include: [a.yml]\n&a services:\n  web: {image: nginx}\n"],
+    'service key' => ["services:\n  web:\n    &a extends: {file: b.yml}\n"],
+    'service key in a flow map' => ["services: {web: {&a extends: {file: b.yml}}}\n"],
+    'service key with an empty tag' => ["services:\n  web:\n    ! extends: {file: b.yml}\n"],
+    'service name with an empty tag' => ["services:\n  ! web: {extends: {file: b.yml}}\n"],
+    'extends key with an empty tag' => ["services:\n  web:\n    extends:\n      ! file: b.yml\n"],
+    'include key with an empty tag' => ["include:\n  - ! path: b.yml\n"],
+    'service key from an alias' => ["x-k: &k extends\nservices: {web: {*k : {file: b.yml}}}\n"],
+    'explicit service key' => ["services: {web: {? extends : {file: b.yml}}}\n"],
+    'merge key' => ["x-web: &web {extends: {file: b.yml}}\nservices:\n  web:\n    &a <<: *web\n"],
+    'key of a merged map' => ["x-web: &web\n  &a extends: {file: b.yml}\nservices:\n  web:\n    <<: *web\n"],
+    'extends key' => ["services:\n  web:\n    extends:\n      &a file: b.yml\n      service: web\n"],
+    'include key' => ["include:\n  - path: a.yml\n    &a project_directory: b\n"],
+]);
+
+it('accepts every key name that Docker Compose accepts', function () {
+    $compose = "include: [a.yml]\nx-any name: {'? q': 1}\nservices:\n  web_1.a-b: {extends: base, build: ./a, labels: {'*.x': a, '&k v': b}}\n  1:\n    build: {context: ., x-any name: 1}\n  empty:\n";
+
+    expect(composeFlattenerFor($compose)->flatten('compose.yml', ''))->toContain('services');
+});
+
 it('stages the nested includes of a shared file for each project directory that reaches it', function () {
     $repository = [
         'compose.yml' => "include:\n  - path: [a/base.yml, shared/override.yml]\n  - path: [b/base.yml, shared/override.yml]\n",

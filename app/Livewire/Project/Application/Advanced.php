@@ -264,6 +264,12 @@ class Advanced extends Component
         try {
             $this->authorize('update', $this->application);
             $reset = false;
+            if ($this->isRawComposeDeploymentEnabled && ! $this->application->settings->is_raw_compose_deployment_enabled && $this->application->is_http_basic_auth_enabled) {
+                $this->isRawComposeDeploymentEnabled = false;
+                $this->dispatch('error', 'Raw Compose deployment does not support HTTP basic authentication.', 'Turn off HTTP basic authentication on the General page first, and add the proxy labels to the Compose file.');
+
+                return;
+            }
             if ($this->isLogDrainEnabled) {
                 if (! $this->application->destination->server->isLogDrainEnabled()) {
                     $this->isLogDrainEnabled = false;

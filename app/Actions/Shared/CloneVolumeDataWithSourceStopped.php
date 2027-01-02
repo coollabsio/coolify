@@ -21,6 +21,7 @@ use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
 use App\Notifications\Internal\GeneralNotification;
+use App\Services\Access\BuildServerAccess;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -58,18 +59,20 @@ class CloneVolumeDataWithSourceStopped
         }
 
         $wasRunning = filled($source->status) && ! $source->isExited();
+        // The jobs of the chain have no user, so the build settings that the user approves are stored now.
+        $configuration = $source instanceof Application ? BuildServerAccess::queuedConfiguration($source) : null;
 
         // One closure per line: a serialized closure is found by its line, so two closures on one line run the same code.
         $chain = $wasRunning ? [
             static fn () => self::stopSource($source),
             ...$volumeJobs,
-            static fn () => self::startSource($source),
+            static fn () => self::startSource($source, $configuration),
         ] : $volumeJobs;
 
         // The jobs load the new volume rows, so they must not run before the transaction of the caller commits.
         DB::afterCommit(fn () => Bus::chain($chain)
             ->onQueue('high')
-            ->catch(static fn (Throwable $e) => self::recoverSource($source, $wasRunning, $e))
+            ->catch(static fn (Throwable $e) => self::recoverSource($source, $wasRunning, $e, $configuration))
             ->dispatch());
     }
 
@@ -177,10 +180,13 @@ class CloneVolumeDataWithSourceStopped
     /**
      * Starts the source again. The start actions return their errors instead of throwing.
      *
+     * @param  array<string, mixed>|null  $configuration  see BuildServerAccess::queuedConfiguration()
+     *
      * @throws RuntimeException when the source does not start or its deployment is not queued
      */
     public static function startSource(
         Application|Service|StandaloneClickhouse|StandaloneDragonfly|StandaloneKeydb|StandaloneMariadb|StandaloneMongodb|StandaloneMysql|StandalonePostgresql|StandaloneRedis|StandaloneSqlite $source,
+        ?array $configuration = null,
     ): void {
         try {
             if ($source instanceof Application) {
@@ -190,6 +196,7 @@ class CloneVolumeDataWithSourceStopped
                     server: $source->destination->server,
                     destination: $source->destination,
                     no_questions_asked: true,
+                    approved_configuration: $configuration,
                 );
                 $error = ($result['status'] ?? null) === 'queued' ? null : ($result['message'] ?? 'The deployment was not queued.');
             } elseif ($source instanceof Service) {
@@ -211,9 +218,10 @@ class CloneVolumeDataWithSourceStopped
         Application|Service|StandaloneClickhouse|StandaloneDragonfly|StandaloneKeydb|StandaloneMariadb|StandaloneMongodb|StandaloneMysql|StandalonePostgresql|StandaloneRedis|StandaloneSqlite $source,
         bool $wasRunning,
         Throwable $e,
+        ?array $configuration = null,
     ): void {
         if (in_array($e->getCode(), [self::STOP_FAILED, self::APPLICATION_PARTLY_STOPPED], true)) {
-            self::recoverFromFailedStop($source, $e);
+            self::recoverFromFailedStop($source, $e, $configuration);
 
             return;
         }
@@ -230,7 +238,7 @@ class CloneVolumeDataWithSourceStopped
 
         if ($wasRunning) {
             try {
-                self::startSource($source);
+                self::startSource($source, $configuration);
                 $message .= " Coolify started '{$source->name}' again.";
             } catch (Throwable $startError) {
                 Log::error("Failed to start {$source->name} again after a failed volume clone: ".$startError->getMessage());
@@ -252,6 +260,7 @@ class CloneVolumeDataWithSourceStopped
     private static function recoverFromFailedStop(
         Application|Service|StandaloneClickhouse|StandaloneDragonfly|StandaloneKeydb|StandaloneMariadb|StandaloneMongodb|StandaloneMysql|StandalonePostgresql|StandaloneRedis|StandaloneSqlite $source,
         Throwable $e,
+        ?array $configuration,
     ): void {
         $message = "Coolify did not copy the volume data of '{$source->name}' to its clone, because stopping '{$source->name}' failed. The clone has no copied data.";
 
@@ -270,12 +279,12 @@ class CloneVolumeDataWithSourceStopped
                 $message .= " Some containers of '{$source->name}' are still running. Coolify could not start its stopped containers again. Start '{$source->name}' manually.";
             }
         } elseif ($stillRunning && $source instanceof Application && $e->getCode() === self::APPLICATION_PARTLY_STOPPED) {
-            $message .= ' '.self::redeployPartlyStoppedApplication($source);
+            $message .= ' '.self::redeployPartlyStoppedApplication($source, $configuration);
         } elseif ($stillRunning) {
             $message .= " '{$source->name}' is still running.";
         } else {
             try {
-                self::startSource($source);
+                self::startSource($source, $configuration);
                 $message .= " Coolify started '{$source->name}' again.";
             } catch (Throwable $startError) {
                 Log::error("Failed to start {$source->name} again after a failed stop for a volume clone: ".$startError->getMessage());
@@ -296,7 +305,7 @@ class CloneVolumeDataWithSourceStopped
      *
      * @return string The sentence for the notification.
      */
-    private static function redeployPartlyStoppedApplication(Application $application): string
+    private static function redeployPartlyStoppedApplication(Application $application, ?array $configuration): string
     {
         $commit = $application->deployment_queue()
             ->where('status', ApplicationDeploymentStatus::FINISHED->value)
@@ -313,6 +322,7 @@ class CloneVolumeDataWithSourceStopped
                 deployment_uuid: new_public_id(),
                 commit: $commit,
                 no_questions_asked: true,
+                approved_configuration: $configuration,
             );
             if (($result['status'] ?? null) !== 'queued') {
                 throw new RuntimeException($result['message'] ?? 'The deployment was not queued.');

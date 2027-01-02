@@ -4,6 +4,7 @@ use App\Models\GithubRunnerConfig;
 use App\Models\GithubRunnerExecution;
 use App\Models\Server;
 use App\Services\GithubRunner\GithubRunnerContainer;
+use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
@@ -141,25 +142,50 @@ it('does not install the pull request hook when pull request jobs are allowed', 
         ->not->toContain('ACTIONS_RUNNER_HOOK_JOB_STARTED');
 });
 
-it('fails pull request jobs in the job-started hook and lets other jobs run', function (?string $eventName, int $expectedExitCode) {
+/**
+ * Runs the job-started hook the way a GitHub Actions runner does: a worker process starts it with `bash -e`.
+ */
+function runJobStartedHookInWorker(?string $eventName, string $workerRedirect = ''): Process
+{
     $hook = tempnam(sys_get_temp_dir(), 'hook');
     file_put_contents($hook, GithubRunnerContainer::pullRequestHookScript());
 
-    $environment = $eventName === null ? [] : ['GITHUB_EVENT_NAME' => $eventName];
     // false removes the variable that a GitHub Actions runner sets for the test process itself.
-    $process = new Process(['bash', $hook], env: ['PATH' => getenv('PATH'), 'GITHUB_EVENT_NAME' => false, ...$environment]);
-    $process->run();
+    $process = new Process(
+        ['bash', '-c', "exec {$workerRedirect}\nbash -e \"\$1\"\necho later-step", 'worker', $hook],
+        env: ['PATH' => getenv('PATH'), 'GITHUB_EVENT_NAME' => $eventName ?? false],
+    );
+    try {
+        $process->run();
+    } catch (ProcessSignaledException) {
+        // The hook killed the worker.
+    }
     unlink($hook);
 
-    expect($process->getExitCode())->toBe($expectedExitCode);
+    return $process;
+}
+
+it('runs no later step of a job that the job-started hook refuses', function (?string $eventName) {
+    $worker = runJobStartedHookInWorker($eventName);
+
+    expect($worker->getOutput())->not->toContain('later-step')
+        ->and($worker->getErrorOutput())->toContain('This Coolify runner does not run pull request jobs.')
+        ->and($worker->isSuccessful())->toBeFalse();
 })->with([
-    'pull_request' => ['pull_request', 1],
-    'pull_request_target' => ['pull_request_target', 1],
-    'pull_request_review' => ['pull_request_review', 1],
-    'pull_request_review_comment' => ['pull_request_review_comment', 1],
-    'unknown event fails closed' => [null, 1],
-    'push' => ['push', 0],
-    'workflow_dispatch' => ['workflow_dispatch', 0],
-    'schedule' => ['schedule', 0],
-    'merge_group' => ['merge_group', 0],
+    'pull_request' => ['pull_request'],
+    'pull_request_target' => ['pull_request_target'],
+    'pull_request_review' => ['pull_request_review'],
+    'pull_request_review_comment' => ['pull_request_review_comment'],
+    'unknown event fails closed' => [null],
 ]);
+
+it('runs no later step of a refused job when the reason cannot be reported', function () {
+    expect(runJobStartedHookInWorker('pull_request', '2>&-')->getOutput())->not->toContain('later-step');
+});
+
+it('runs the steps of jobs that no pull request started', function (string $eventName) {
+    $worker = runJobStartedHookInWorker($eventName);
+
+    expect($worker->getOutput())->toBe("later-step\n")
+        ->and($worker->isSuccessful())->toBeTrue();
+})->with(['push', 'workflow_dispatch', 'schedule', 'merge_group']);

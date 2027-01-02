@@ -44,6 +44,7 @@
             };
 
             $patchStatus = auth()->user()?->can('viewSecurity', $server) ? $server->settings->patchStatus() : null;
+            $rebooting = $patchStatus !== null && \App\Actions\Server\RebootServer::isRebooting($server);
             $patchBadges = [];
             if ($patchStatus !== null) {
                 $patchBadges[] = match (true) {
@@ -52,7 +53,9 @@
                     $patchStatus['updates'] > 0 => ['label' => $patchStatus['updates'].' '.str('update')->plural($patchStatus['updates']), 'type' => 'warning'],
                     default => ['label' => 'Up to date', 'type' => 'success'],
                 };
-                if ($patchStatus['error'] === null && $patchStatus['reboot_required']) {
+                if ($rebooting) {
+                    $patchBadges[] = ['label' => 'Rebooting…', 'type' => 'warning'];
+                } elseif ($patchStatus['error'] === null && $patchStatus['reboot_required']) {
                     $patchBadges[] = ['label' => 'Reboot required', 'type' => 'warning'];
                 }
             }
@@ -73,6 +76,7 @@
                     'rebootRequired' => $patchStatus['error'] === null && $patchStatus['reboot_required'],
                 ],
                 'patchBadges' => $patchBadges,
+                'rebooting' => $rebooting,
                 'patchCheckedAt' => $patchStatus === null ? null : 'Patches checked '.$patchStatus['checked_at']->diffForHumans(),
             ];
         })->values();
@@ -84,7 +88,7 @@
     <div x-data="{
         search: '',
         viewMode: @js($this->listView('servers', 'table')),
-        servers: @js($serverRows),
+        servers: [],
         get filteredServers() {
             const query = this.search.trim().toLowerCase();
             if (!query) return this.servers;
@@ -101,6 +105,11 @@
             this.$wire.saveListView('servers', mode);
         }
     }">
+        {{-- The rows are not in x-data: a changed x-data attribute makes Alpine create new data that the shown rows do not use. --}}
+        <div hidden wire:key="server-rows-{{ md5($serverRows->toJson()) }}" x-init="servers = @js($serverRows)"></div>
+        @if ($serverRows->contains('rebooting', true))
+            <div hidden wire:key="server-rows-poll" wire:poll.10s="loadServers"></div>
+        @endif
         @if ($servers->isEmpty())
             <x-empty title="No servers yet"
                 description="Add a server to deploy applications, databases, and services."

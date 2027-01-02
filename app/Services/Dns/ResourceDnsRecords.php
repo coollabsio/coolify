@@ -6,6 +6,7 @@ use App\Enums\ManagedDnsDeletionResult;
 use App\Exceptions\DnsRecordConflictException;
 use App\Jobs\ConfigureDnsRecordJob;
 use App\Models\Application;
+use App\Models\ApplicationPreview;
 use App\Models\DnsProviderZone;
 use App\Models\ManagedDnsRecord;
 use App\Models\Service;
@@ -38,7 +39,7 @@ class ResourceDnsRecords
      *
      * @return array<string, array<int, Model>>
      */
-    public function hostnameUsers(Application|Service $resource): array
+    public function hostnameUsers(Application|ApplicationPreview|Service $resource): array
     {
         $users = [];
         foreach ($this->domainModels($resource) as $model) {
@@ -51,9 +52,13 @@ class ResourceDnsRecords
         return $users;
     }
 
-    public function addresses(Application|Service $resource): ServerDnsAddresses
+    public function addresses(Application|ApplicationPreview|Service $resource): ServerDnsAddresses
     {
-        return ServerDnsAddresses::forServer($resource instanceof Service ? $resource->server : $resource->destination?->server);
+        return ServerDnsAddresses::forServer(match (true) {
+            $resource instanceof Service => $resource->server,
+            $resource instanceof ApplicationPreview => $resource->application?->destination?->server,
+            default => $resource->destination?->server,
+        });
     }
 
     /**
@@ -167,7 +172,7 @@ class ResourceDnsRecords
      * @param  array<int, string>  $previousHostnames
      * @return array<int, string> the hostnames that were queued
      */
-    public function queueAutomaticRecords(Application|Service $resource, array $previousHostnames): array
+    public function queueAutomaticRecords(Application|ApplicationPreview|Service $resource, array $previousHostnames): array
     {
         $addedUsers = array_filter(
             array_diff_key($this->hostnameUsers($resource), array_flip($previousHostnames)),
@@ -198,10 +203,28 @@ class ResourceDnsRecords
     }
 
     /**
+     * Queues the DNS records of a preview when it is deployed. A hostname whose record already points to the server
+     * is skipped, so a redeploy does not ask the DNS provider again.
+     *
+     * @return array<int, string> the hostnames that were queued
+     */
+    public function queuePreviewRecords(ApplicationPreview $preview): array
+    {
+        $configuredHostnames = ManagedDnsRecord::query()
+            ->where('team_id', $this->teamId($preview))
+            ->where('content', $this->addresses($preview)->recordContent())
+            ->whereHas('references', fn (Builder $query) => $query
+                ->where('resource_type', $preview->getMorphClass())->where('resource_id', $preview->getKey()))
+            ->pluck('name')->all();
+
+        return $this->queueAutomaticRecords($preview, $configuredHostnames);
+    }
+
+    /**
      * Whether the actor may point the hostname at the resource with the team's integration token: with write access on
      * the whole team, or when no other resource (in any team) uses the hostname.
      */
-    public function mayClaimHostname(Application|Service $resource, string $hostname): bool
+    public function mayClaimHostname(Application|ApplicationPreview|Service $resource, string $hostname): bool
     {
         if ($this->canUseTeamDns($resource)) {
             return true;
@@ -212,7 +235,7 @@ class ResourceDnsRecords
         return $this->cleanup->resourcesUsingHostname($hostname, $ownKeys)->isEmpty();
     }
 
-    public function canUseTeamDns(Application|Service $resource): bool
+    public function canUseTeamDns(Application|ApplicationPreview|Service $resource): bool
     {
         return Gate::allows('useTeamCredentials', $resource);
     }
@@ -277,16 +300,16 @@ class ResourceDnsRecords
     }
 
     /**
-     * Models that hold the domains: the application, or the applications of a service.
+     * Models that hold the domains: the application, the preview, or the applications of a service.
      *
      * @return array<int, Model>
      */
-    private function domainModels(Application|Service $resource): array
+    private function domainModels(Application|ApplicationPreview|Service $resource): array
     {
         return $resource instanceof Service ? $resource->applications()->get()->all() : [$resource];
     }
 
-    private function teamId(Application|Service $resource): int
+    private function teamId(Application|ApplicationPreview|Service $resource): int
     {
         return $resource->team()?->id ?? throw new RuntimeException('The resource has no team.');
     }

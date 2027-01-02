@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\PrepareImageScannerJob;
 use App\Models\InstanceSettings;
 use App\Models\Server;
 use App\Models\Team;
@@ -91,6 +92,49 @@ test('a write and deploy token can turn on unused volume deletion', function (ar
         ->assertJsonPath('delete_unused_volumes', true);
 
     expect((bool) $this->server->settings->fresh()->delete_unused_volumes)->toBeTrue();
+})->with([
+    'write and deploy' => [['write', 'deploy']],
+    'root' => [['root']],
+]);
+
+test('a write-only token cannot turn on image scanning', function (bool $enabledBefore, array $payload) {
+    $this->server->settings->update(['is_image_scan_enabled' => $enabledBefore]);
+
+    $this->withHeaders(serverSubsystemsDeployHeaders(['write']))
+        ->patchJson("/api/v1/servers/{$this->server->uuid}/image-scanning", $payload)
+        ->assertForbidden()
+        ->assertJsonPath('message', 'Missing required permissions: deploy. Turning on image scanning gets the scanner on the server, so it needs a token with the deploy permission.');
+
+    $settings = $this->server->settings->fresh();
+    expect((bool) $settings->is_image_scan_enabled)->toBe($enabledBefore)
+        ->and($settings->image_scan_memory_mb)->toBe(1024);
+    Queue::assertNothingPushed();
+})->with([
+    'scanning is off' => [false, ['is_image_scan_enabled' => true]],
+    'scanning is already on' => [true, ['is_image_scan_enabled' => true]],
+    'the value is a number' => [false, ['is_image_scan_enabled' => 1]],
+    'with a new limit' => [false, ['is_image_scan_enabled' => true, 'image_scan_memory_mb' => 2048]],
+]);
+
+test('a write-only token can turn off image scanning and change its limits', function () {
+    $this->server->settings->update(['is_image_scan_enabled' => true]);
+
+    $this->withHeaders(serverSubsystemsDeployHeaders(['write']))
+        ->patchJson("/api/v1/servers/{$this->server->uuid}/image-scanning", ['is_image_scan_enabled' => false, 'image_scan_memory_mb' => 2048])
+        ->assertOk()
+        ->assertJsonPath('is_image_scan_enabled', false)
+        ->assertJsonPath('image_scan_memory_mb', 2048);
+
+    Queue::assertNothingPushed();
+});
+
+test('a token with the deploy permission can turn on image scanning', function (array $abilities) {
+    $this->withHeaders(serverSubsystemsDeployHeaders($abilities))
+        ->patchJson("/api/v1/servers/{$this->server->uuid}/image-scanning", ['is_image_scan_enabled' => true])
+        ->assertOk()
+        ->assertJsonPath('is_image_scan_enabled', true);
+
+    Queue::assertPushed(PrepareImageScannerJob::class, 1);
 })->with([
     'write and deploy' => [['write', 'deploy']],
     'root' => [['root']],

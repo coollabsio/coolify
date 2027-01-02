@@ -52,6 +52,41 @@ function serviceMagicEnvValue(Service $service, string $key): ?string
     return $service->environment_variables()->where('key', $key)->value('value');
 }
 
+it('keeps the service name and earlier domains when a later URL names an unknown container', function () {
+    $path = "/api/v1/services/{$this->service->uuid}";
+    $before = $this->withToken($this->bearerToken)->getJson($path)->assertOk();
+
+    $this->withToken($this->bearerToken)->patchJson($path, [
+        'name' => 'new-name',
+        'urls' => [
+            ['name' => 'frontend', 'url' => 'https://changed.example.com'],
+            ['name' => 'missing', 'url' => 'https://probe.invalid'],
+        ],
+    ])->assertUnprocessable()
+        ->assertJsonPath('errors.0', "Service container with 'missing' not found.");
+
+    $this->withToken($this->bearerToken)->getJson($path)->assertOk()
+        ->assertJsonPath('name', $before->json('name'))
+        ->assertJsonPath('applications.0.fqdn', $before->json('applications.0.fqdn'));
+});
+
+it('keeps the service name when a URL conflicts with another container', function () {
+    $this->service->applications()->create([
+        'name' => 'admin',
+        'image' => 'nginx:alpine',
+        'fqdn' => 'https://used.example.com',
+    ]);
+    $path = "/api/v1/services/{$this->service->uuid}";
+
+    $this->withToken($this->bearerToken)->patchJson($path, [
+        'name' => 'new-name',
+        'urls' => [['name' => 'frontend', 'url' => 'https://used.example.com']],
+    ])->assertConflict()->assertJsonStructure(['conflicts', 'warning']);
+
+    $this->withToken($this->bearerToken)->getJson($path)->assertOk()
+        ->assertJsonPath('name', $this->service->name);
+});
+
 it('keeps a domain set through the services API urls field after the compose is parsed again', function () {
     $this->withHeaders(['Authorization' => 'Bearer '.$this->bearerToken])
         ->patchJson("/api/v1/services/{$this->service->uuid}", [

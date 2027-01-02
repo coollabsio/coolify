@@ -5,21 +5,24 @@ use App\Models\PrivateKey;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
-function refreshGitlabToken(GitlabApp $source): void
+/**
+ * @param  string  $prefix  Column prefix of the token: empty for the main token, `clone_` for the clone token.
+ */
+function refreshGitlabToken(GitlabApp $source, string $prefix = ''): void
 {
-    if (! $source->refresh_token) {
+    if (! $source->{"{$prefix}refresh_token"}) {
         throw new RuntimeException('GitLab source has no refresh token. Please reconnect the GitLab app.');
     }
 
-    $safetyMargin = 60;
-    if ($source->expires_at && $source->expires_at > time() + $safetyMargin) {
+    $isFresh = fn (): bool => $source->{"{$prefix}expires_at"} && $source->{"{$prefix}expires_at"} > time() + 60;
+    if ($isFresh()) {
         return;
     }
 
-    $lock = Cache::lock("gitlab_token_refresh_{$source->id}", 20);
+    $lock = Cache::lock("gitlab_{$prefix}token_refresh_{$source->id}", 20);
     if (! $lock->block(20)) {
         $source->refresh();
-        if ($source->expires_at && $source->expires_at > time() + $safetyMargin) {
+        if ($isFresh()) {
             return;
         }
         throw new RuntimeException('GitLab token refresh timed out. Please try again.');
@@ -27,7 +30,7 @@ function refreshGitlabToken(GitlabApp $source): void
 
     try {
         $source->refresh();
-        if ($source->expires_at && $source->expires_at > time() + $safetyMargin) {
+        if ($isFresh()) {
             return;
         }
 
@@ -36,7 +39,7 @@ function refreshGitlabToken(GitlabApp $source): void
         $response = Http::GitSource($baseUrl)->asForm()->post("{$baseUrl}/oauth/token", [
             'client_id' => $source->client_id,
             'client_secret' => $source->client_secret,
-            'refresh_token' => $source->refresh_token,
+            'refresh_token' => $source->{"{$prefix}refresh_token"},
             'grant_type' => 'refresh_token',
             'redirect_uri' => $source->redirect_uri,
         ]);
@@ -46,15 +49,33 @@ function refreshGitlabToken(GitlabApp $source): void
             throw new RuntimeException("Failed to refresh GitLab token: {$error}");
         }
 
-        $data = $response->json();
-        $source->update([
-            'access_token' => $data['access_token'],
-            'refresh_token' => $data['refresh_token'],
-            'expires_at' => time() + ($data['expires_in'] ?? 7200),
-        ]);
+        storeGitlabToken($source, $response->json(), $prefix);
     } finally {
         $lock->release();
     }
+}
+
+/**
+ * @param  array<string, mixed>|null  $data  Answer of the GitLab token endpoint. It is null when the answer is not JSON, and the array access then throws an exception that the callers report.
+ */
+function storeGitlabToken(GitlabApp $source, ?array $data, string $prefix = ''): void
+{
+    $source->update([
+        "{$prefix}access_token" => $data['access_token'],
+        "{$prefix}refresh_token" => $data['refresh_token'],
+        "{$prefix}expires_at" => time() + ($data['expires_in'] ?? 7200),
+    ]);
+}
+
+function gitlabAuthorizationUrl(string $htmlUrl, ?string $clientId, ?string $redirectUri, string $scope, string $state): string
+{
+    return rtrim($htmlUrl, '/').'/oauth/authorize?'.http_build_query([
+        'client_id' => $clientId,
+        'redirect_uri' => $redirectUri,
+        'response_type' => 'code',
+        'scope' => $scope,
+        'state' => $state,
+    ]);
 }
 
 function gitlabApi(GitlabApp $source, string $endpoint, string $method = 'get', ?array $data = null): array
@@ -91,11 +112,15 @@ function gitlabAppPrivateKey(GitlabApp $source): ?PrivateKey
     return $privateKey?->team_id === $source->team_id ? $privateKey : null;
 }
 
+/**
+ * The token that git uses on a server. Sources from before the clone token use the main token until an admin approves one.
+ */
 function generateGitlabCloneToken(GitlabApp $source): string
 {
-    refreshGitlabToken($source);
+    $prefix = $source->hasCloneToken() ? 'clone_' : '';
+    refreshGitlabToken($source, $prefix);
 
-    return $source->access_token;
+    return $source->{"{$prefix}access_token"};
 }
 
 function loadGitlabRepositories(GitlabApp $source, int $page = 1): array

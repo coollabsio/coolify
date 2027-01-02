@@ -18,7 +18,7 @@ services:
       - SQL_DSN=postgres://$SERVICE_USER_POSTGRES:$SERVICE_PASSWORD_POSTGRES@postgresql:5432/${POSTGRES_DATABASE:-newapi}?sslmode=disable&TimeZone=${TZ:-Asia/Shanghai}
       - REDIS_CONN_STRING=redis://redis:6379
       - TZ=${TZ:-Asia/Shanghai}
-      - SESSION_SECRET=$SERVICE_BASE64_64_SESSION_SECRET
+      - SESSION_SECRET=$SERVICE_BASE64_64_SESSIONSECRET
       - ERROR_LOG_ENABLED=${ERROR_LOG_ENABLED:-true}
     healthcheck:
       test:

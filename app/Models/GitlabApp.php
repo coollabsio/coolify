@@ -11,6 +11,12 @@ class GitlabApp extends BaseModel
 {
     use Auditable;
 
+    /** Scope of the main token. Coolify uses it for the GitLab API and never sends it to a server. */
+    public const API_SCOPE = 'read_api';
+
+    /** Scope of the clone token. Git on the servers uses it, and everyone with root on a server can read it. */
+    public const CLONE_SCOPE = 'read_repository';
+
     protected $fillable = [
         'name',
         'organization',
@@ -28,6 +34,9 @@ class GitlabApp extends BaseModel
         'access_token',
         'refresh_token',
         'expires_at',
+        'clone_access_token',
+        'clone_refresh_token',
+        'clone_expires_at',
         'redirect_uri',
         'group_name',
         'public_key',
@@ -43,6 +52,8 @@ class GitlabApp extends BaseModel
         'client_secret',
         'access_token',
         'refresh_token',
+        'clone_access_token',
+        'clone_refresh_token',
     ];
 
     protected function casts(): array
@@ -50,6 +61,8 @@ class GitlabApp extends BaseModel
         return [
             'access_token' => 'encrypted',
             'refresh_token' => 'encrypted',
+            'clone_access_token' => 'encrypted',
+            'clone_refresh_token' => 'encrypted',
             'client_secret' => 'encrypted',
             'app_secret' => 'encrypted',
             'is_system_wide' => 'boolean',
@@ -148,6 +161,11 @@ class GitlabApp extends BaseModel
     public function isConnected(): bool
     {
         return ! empty($this->access_token) && ! empty($this->refresh_token);
+    }
+
+    public function hasCloneToken(): bool
+    {
+        return filled($this->clone_access_token) && filled($this->clone_refresh_token);
     }
 
     public function apiUrlBase(): string

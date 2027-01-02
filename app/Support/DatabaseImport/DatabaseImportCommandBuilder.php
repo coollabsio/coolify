@@ -4,6 +4,7 @@ namespace App\Support\DatabaseImport;
 
 use App\Models\ServiceDatabase;
 use App\Support\PostgresUser;
+use App\Support\ValidationPatterns;
 use Illuminate\Database\Eloquent\Model;
 use InvalidArgumentException;
 
@@ -190,11 +191,14 @@ AWK;
      * @param  bool  $restoreMysqlUsers  MySQL and MariaDB all-databases backups: also restore the system databases
      *                                   (users, passwords and privileges). Off by default, because the source
      *                                   passwords would replace the ones Coolify stores for this database.
+     * @param  string|null  $postgresDatabase  PostgreSQL backups of one database: the database to restore into.
+     *                                         Defaults to POSTGRES_DB of the container.
+     * @param  bool  $createDatabase  Create $postgresDatabase when it does not exist.
      */
-    public function buildRestoreCommand(object $resource, string $path, bool $dumpAll, bool $replaceExisting = false, bool $keepOwners = false, ?string $sqliteDatabase = null, bool $restoreMysqlUsers = false): string
+    public function buildRestoreCommand(object $resource, string $path, bool $dumpAll, bool $replaceExisting = false, bool $keepOwners = false, ?string $sqliteDatabase = null, bool $restoreMysqlUsers = false, ?string $postgresDatabase = null, bool $createDatabase = false): string
     {
         $script = match ($this->databaseType($resource)) {
-            'postgresql' => $this->postgresqlPrelude($resource).($dumpAll ? $this->postgresqlDumpAll() : $this->postgresqlSingle($replaceExisting, $keepOwners)),
+            'postgresql' => $this->postgresqlPrelude($resource).($dumpAll ? $this->postgresqlDumpAll() : $this->postgresqlSingle($replaceExisting, $keepOwners, $postgresDatabase, $createDatabase)),
             'mysql' => $this->mysql('mysql', 'MYSQL', $dumpAll, $restoreMysqlUsers),
             'mariadb' => $this->mysql('mariadb', 'MARIADB', $dumpAll, $restoreMysqlUsers),
             'mongodb' => $this->mongodb($replaceExisting),
@@ -358,8 +362,9 @@ SH;
      * Archives skip owners and privileges unless they are kept, because a single missing
      * role would roll back the whole single-transaction restore.
      */
-    private function postgresqlSingle(bool $replaceExisting, bool $keepOwners): string
+    private function postgresqlSingle(bool $replaceExisting, bool $keepOwners, ?string $database, bool $createDatabase): string
     {
+        $target = $this->postgresqlTarget($database, $createDatabase);
         // Every restore runs in one transaction, so a failure part-way rolls back and leaves the
         // current data as it was, also when --clean dropped objects first.
         $owners = $keepOwners ? '' : ' --no-owner --no-acl';
@@ -367,7 +372,7 @@ SH;
         $suffix = bin2hex(random_bytes(16));
         $sqlRestore = $replaceExisting ? "\n  new=coolify_restore_new_{$suffix}\n  old=coolify_restore_old_{$suffix}\n".<<<'SH'
 
-  check_connection
+  check_target
   echo 'SQL backups cannot replace single objects. The backup is restored into a new database first; the current database is replaced only when that restore succeeds.'
   if ! existing=$(printf '%s\n' "SELECT 1 FROM pg_database WHERE datname IN (:'new', :'old');" | psql -v ON_ERROR_STOP=1 -At -v new="$new" -v old="$old" -U "$pg_user" -d template1); then
     fail 'The temporary database names could not be checked. Nothing was changed.'
@@ -378,7 +383,7 @@ SH;
     PGOPTIONS='-c client_min_messages=warning' dropdb --maintenance-db=template1 -U "$pg_user" --if-exists "$new"
     fail 'The SQL restore failed. The current database was not changed.'
   fi
-  if ! printf '%s\n' "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = :'db' AND pid <> pg_backend_pid();" 'ALTER DATABASE :"db" RENAME TO :"old";' 'ALTER DATABASE :"new" RENAME TO :"db";' | psql -v ON_ERROR_STOP=1 -v db="$db" -v old="$old" -v new="$new" -U "$pg_user" -d template1 >/dev/null; then
+  if ! printf '%s\n' "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = :'db' AND pid <> pg_backend_pid();" "SELECT format('ALTER DATABASE %I OWNER TO %I', :'new', pg_get_userbyid(datdba)) FROM pg_database WHERE datname = :'db' \gexec" 'ALTER DATABASE :"db" RENAME TO :"old";' 'ALTER DATABASE :"new" RENAME TO :"db";' | psql -v ON_ERROR_STOP=1 -v db="$db" -v old="$old" -v new="$new" -U "$pg_user" -d template1 >/dev/null; then
     # Undo a half-done swap: the current database keeps its name and data.
     printf '%s\n' 'ALTER DATABASE :"old" RENAME TO :"db";' | psql -v db="$db" -v old="$old" -U "$pg_user" -d template1 >/dev/null 2>&1
     PGOPTIONS='-c client_min_messages=warning' dropdb --maintenance-db=template1 -U "$pg_user" --if-exists "$new"
@@ -387,14 +392,14 @@ SH;
   PGOPTIONS='-c client_min_messages=warning' dropdb --maintenance-db=template1 -U "$pg_user" --if-exists "$old" || exit 1
 SH : <<<'SH'
 
-  check_connection
+  check_target
   stream | psql -v ON_ERROR_STOP=1 --single-transaction -U "$pg_user" -d "$db"
 SH;
 
         return <<<SH
-db=\${POSTGRES_DB:-\$pg_user}
+{$target}
 if [ "\$(stream | head -c 5)" = PGDMP ] || is_tar; then
-  check_connection
+  check_target
   stream | pg_restore --exit-on-error --single-transaction{$owners}{$clean} -U "\$pg_user" -d "\$db"
 elif ! is_text; then
   fail 'Unsupported PostgreSQL backup format. Use a pg_dump archive (custom or tar format) or an SQL file.'
@@ -402,6 +407,37 @@ elif stream | head -c 4096 | grep -q 'PostgreSQL database cluster dump'; then
   fail 'This backup contains all databases. Select "Backup contains all databases" to restore it.'
 else{$sqlRestore}
 fi
+SH;
+    }
+
+    /**
+     * Sets the database of a single-database restore and defines the check that runs after the
+     * backup format is accepted and before the first change.
+     */
+    private function postgresqlTarget(?string $database, bool $createDatabase): string
+    {
+        if ($database === null) {
+            return <<<'SH'
+db=${POSTGRES_DB:-$pg_user}
+check_target() { check_connection; }
+SH;
+        }
+        if (! ValidationPatterns::isValidPostgresRestoreDatabase($database)) {
+            throw new InvalidArgumentException('The PostgreSQL database name is invalid.');
+        }
+
+        $missing = $createDatabase
+            ? 'createdb -U "$pg_user" "$db" || fail "The database \"$db\" could not be created. Nothing was changed."'
+            : 'fail "The database \"$db\" does not exist. Create it first, or select the option to create it. Nothing was changed."';
+
+        return 'db='.escapeshellarg($database)."\n".<<<SH
+check_target() {
+  check_connection
+  if ! existing=\$(printf '%s\\n' "SELECT 1 FROM pg_database WHERE datname = :'db';" | psql -v ON_ERROR_STOP=1 -At -v db="\$db" -U "\$pg_user" -d template1); then
+    fail 'The database could not be checked. Nothing was changed.'
+  fi
+  [ -n "\$existing" ] || {$missing}
+}
 SH;
     }
 

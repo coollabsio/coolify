@@ -29,6 +29,7 @@ class DeleteService
         // also when a volume could not be removed.
         if ($deleteConfigurations) {
             $service->deleteConfigurations();
+            $this->removeProxyFolders($service, $service->databases()->pluck('uuid')->all());
         }
 
         if ($failedVolumes !== []) {
@@ -77,6 +78,35 @@ class DeleteService
     }
 
     /**
+     * Removes the folder with the public proxy files of each database, and then the database folder when it is
+     * empty. The database folder can hold directories of the user, so it is never removed recursively.
+     *
+     * @param  array<int, string|null>  $databaseUuids
+     */
+    public function removeProxyFolders(Service $service, array $databaseUuids): void
+    {
+        $commands = array_map(function (string $uuid): string {
+            $folder = database_proxy_dir($uuid);
+
+            return 'sh -c '.escapeshellarg('rm -rf '.escapeshellarg($folder).' && { rmdir '.escapeshellarg(dirname($folder)).' 2>/dev/null || true; }');
+        }, array_values(array_filter($databaseUuids)));
+        if ($commands === []) {
+            return;
+        }
+
+        try {
+            instant_remote_process($commands, $service->server);
+        } catch (Throwable $e) {
+            Log::warning('Could not remove the proxy files of a service database.', [
+                'service_uuid' => $service->uuid,
+                'database_uuids' => $databaseUuids,
+                'server_uuid' => $service->server->uuid,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
      * Removes the container of one service part. Returns false when the server does not respond,
      * also when it is still marked reachable but the SSH call fails: the container then stays until
      * the service starts again (compose up --remove-orphans), and the part can still be deleted from Coolify.
@@ -99,6 +129,10 @@ class DeleteService
             ]);
 
             return false;
+        }
+
+        if ($resource instanceof ServiceDatabase) {
+            $this->removeProxyFolders($service, [$resource->uuid]);
         }
 
         return true;

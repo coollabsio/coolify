@@ -532,13 +532,15 @@ class Application extends BaseModel
                     return null;
                 }
 
-                // If it's already a JSON string, decode it
-                if (is_string($value) && $this->isJson($value)) {
-                    $value = json_decode($value, true);
+                if (is_string($value)) {
+                    // A plain alias such as "2024" can also be a valid JSON number.
+                    $decoded = json_decode($value, true);
+                    if (is_array($decoded) || is_string($decoded)) {
+                        $value = $decoded;
+                    }
                 }
 
-                // If it's a string but not JSON, treat it as a comma-separated list
-                if (is_string($value) && ! is_array($value)) {
+                if (is_string($value)) {
                     $value = explode(',', $value);
                 }
 
@@ -550,8 +552,8 @@ class Application extends BaseModel
 
                         return null;
                     })
-                    ->filter()
-                    ->unique() // Remove duplicate values
+                    ->filter(fn ($alias) => $alias !== null && $alias !== '')
+                    ->uniqueStrict()
                     ->values()
                     ->toArray();
 
@@ -911,6 +913,13 @@ class Application extends BaseModel
     public function isGithubAppSource(): bool
     {
         return $this->source instanceof GithubApp;
+    }
+
+    /** A raw Compose deployment and an old Compose parser version do not get the proxy labels of these settings. */
+    public function supportsProxyAccessSettings(): bool
+    {
+        return $this->build_pack !== 'dockercompose'
+            || ((int) $this->compose_parsing_version >= 3 && ! $this->settings?->is_raw_compose_deployment_enabled);
     }
 
     public function usesArgon2idBasicAuth(): bool
@@ -2027,6 +2036,51 @@ class Application extends BaseModel
     }
 
     /**
+     * Why the image of a commit on the server can differ from the last successful deployment, although no build setting
+     * changed since then. Null when the image can be used again.
+     */
+    public function outdatedImageReason(string $commit, int $serverId): ?string
+    {
+        $lastDeployment = $this->get_last_successful_deployment(['id', 'configuration_snapshot']);
+        // Compose images have a label with their build inputs.
+        if (! $lastDeployment || $this->build_pack === 'dockercompose') {
+            return null;
+        }
+
+        $deployments = $this->deployment_queue()
+            ->where('server_id', $serverId)
+            ->where('pull_request_id', 0)
+            ->where('commit', $commit);
+
+        // A build replaces the image of the commit before the new container starts.
+        $isReplaced = (clone $deployments)
+            ->where('id', '>', $lastDeployment->id)
+            ->whereIn('status', [ApplicationDeploymentStatus::FAILED->value, ApplicationDeploymentStatus::CANCELLED_BY_USER->value])
+            ->exists();
+        if ($isReplaced) {
+            return 'a later deployment of this commit did not finish';
+        }
+
+        // An older version deployed changes of these settings without a build. The next deployment stores the new impact.
+        $previousImpacts = ApplicationConfigurationSnapshot::impacts($lastDeployment->configuration_snapshot ?? []);
+        $newBuildSettings = collect(ApplicationConfigurationSnapshot::impacts($this->deploymentConfigurationSnapshot()))
+            ->filter(fn (string $impact, string $key): bool => $impact === 'build' && ($previousImpacts[$key] ?? null) === 'redeploy');
+        if ($newBuildSettings->isEmpty()) {
+            return null;
+        }
+
+        $change = (clone $deployments)
+            ->where('status', ApplicationDeploymentStatus::FINISHED->value)
+            ->whereNotNull('configuration_diff')
+            ->select(['id', 'configuration_diff'])
+            ->lazyById(50)
+            ->flatMap(fn (ApplicationDeploymentQueue $deployment): array => data_get($deployment->configuration_diff, 'changes', []))
+            ->first(fn (array $change): bool => $change['impact'] === 'redeploy' && $newBuildSettings->has($change['key']));
+
+        return $change ? "the image can have an outdated {$change['label']}" : null;
+    }
+
+    /**
      * Whether the last successful deployment that used a build server had the build settings of now.
      */
     public function builtOnBuildServerWithCurrentSettings(): bool
@@ -2378,7 +2432,7 @@ class Application extends BaseModel
                     $fullRepoUrl = "{$this->source->html_url}/{$customRepository}";
                     $base_command = "{$base_command} {$escapedRepoUrl}";
                 } else {
-                    $github_access_token = generateGithubInstallationToken($this->source);
+                    $github_access_token = generateGithubCloneToken($this->source);
                     $encodedToken = rawurlencode($github_access_token);
 
                     if ($exec_in_docker) {
@@ -2777,7 +2831,7 @@ class Application extends BaseModel
                         $commands->push($this->gitCommand($git_clone_command));
                     }
                 } else {
-                    $github_access_token = generateGithubInstallationToken($this->source);
+                    $github_access_token = generateGithubCloneToken($this->source);
                     $encodedToken = rawurlencode($github_access_token);
 
                     $untrustedCloneUrl = "{$source_html_url_scheme}://{$source_html_url_host}/{$customRepository}.git";

@@ -763,17 +763,10 @@ function isGeneratedContainerName(string $containerName): bool
 
 function get_port_from_dockerfile($dockerfile): ?int
 {
-    $dockerfile_array = explode("\n", $dockerfile);
-    $found_exposed_port = null;
-    foreach ($dockerfile_array as $line) {
-        $line_str = str($line)->trim();
-        if ($line_str->startsWith('EXPOSE')) {
-            $found_exposed_port = $line_str->replace('EXPOSE', '')->trim();
-            break;
-        }
-    }
-    if ($found_exposed_port) {
-        return (int) $found_exposed_port->value();
+    if (preg_match('/^[ \t]*EXPOSE[ \t]+(\S+)/im', $dockerfile, $matches)) {
+        $port = (int) $matches[1];
+
+        return $port > 0 ? $port : null;
     }
 
     return null;
@@ -947,7 +940,46 @@ function caddySiteAddress(string $scheme, string $host, bool $isForceHttpsEnable
     return "{$scheme}://{$host}";
 }
 
-function fqdnLabelsForCaddy(string $network, string $uuid, Collection $domains, bool $is_force_https_enabled = false, $onlyPort = null, ?Collection $serviceLabels = null, ?bool $is_gzip_enabled = true, ?bool $is_stripprefix_enabled = true, ?string $service_name = null, ?string $image = null, string $redirect_direction = 'both', ?string $predefinedPort = null, bool $is_http_basic_auth_enabled = false, ?string $http_basic_auth_username = null, ?string $http_basic_auth_password = null, ?Collection $noindex_domains = null, bool $is_traffic_analytics_enabled = false, array $domainPortOverrides = [], bool $supports_log_append = false, bool $supports_basic_auth_directive = false, ?int $http_basic_auth_bcrypt_cost = null, array $http_basic_auth_argon2id_options = [], bool $is_permanent_redirect_enabled = false)
+/**
+ * Caddy reads "{$" as an environment variable, also in quotes. The other parts of the pattern are combinations of
+ * backticks, quotes, backslashes, "#" and "}" that caddy-docker-proxy or Caddy splits or changes. Some of them make
+ * Caddy refuse its whole configuration.
+ */
+function caddyBasicAuthUsernameError(?string $username, Server $server): ?string
+{
+    if ($username === null || $server->proxyType() !== ProxyTypes::CADDY->value
+        || preg_match('/\{\$|^[`#]|^}$|[\\\\]["`#}]|`.*("|\\\\$)|".*`/sD', $username) !== 1) {
+        return null;
+    }
+
+    return 'The Caddy proxy cannot read this username for HTTP basic authentication. Use letters, numbers, and characters such as @ . _ and -.';
+}
+
+/**
+ * The part of a Caddy basic authentication label between the directive and the password hash.
+ *
+ * A label key ends at "=", and caddy-docker-proxy splits it on dots and stops on an empty part. So such a username goes
+ * into the value, and Caddy replaces the key, an unset variable, with nothing.
+ */
+function caddyBasicAuthUser(string $username, string $dollar): string
+{
+    $endsWithBackslash = str_ends_with($username, '\\');
+    if ($username !== '' && ! $endsWithBackslash && strpbrk($username, '.={') === false) {
+        return "{$username}=";
+    }
+
+    // Caddy reads "{text}" as a placeholder. Old versions keep the backslash before "}" in a name without "{".
+    $value = str_contains($username, '{') ? strtr($username, ['{' => '\{', '}' => '\}']) : $username;
+    if ($endsWithBackslash) {
+        // caddy-docker-proxy drops a backslash before the closing quote. The quote in the name of this unset variable
+        // makes it write the value between backticks, which keep the backslash.
+        $value .= '{'.$dollar.'COOLIFY_NO_VALUE"}';
+    }
+
+    return '{'.$dollar.'COOLIFY_NO_VALUE}="'.str_replace('"', '\"', $value).'" ';
+}
+
+function fqdnLabelsForCaddy(string $network, string $uuid, Collection $domains, bool $is_force_https_enabled = false, $onlyPort = null, ?Collection $serviceLabels = null, ?bool $is_gzip_enabled = true, ?bool $is_stripprefix_enabled = true, ?string $service_name = null, ?string $image = null, string $redirect_direction = 'both', ?string $predefinedPort = null, bool $is_http_basic_auth_enabled = false, ?string $http_basic_auth_username = null, ?string $http_basic_auth_password = null, ?Collection $noindex_domains = null, bool $is_traffic_analytics_enabled = false, array $domainPortOverrides = [], bool $supports_log_append = false, bool $supports_basic_auth_directive = false, ?int $http_basic_auth_bcrypt_cost = null, array $http_basic_auth_argon2id_options = [], bool $is_permanent_redirect_enabled = false, ?string $http_basic_auth_password_hash = null)
 {
     $labels = collect([]);
     if ($serviceLabels) {
@@ -958,9 +990,11 @@ function fqdnLabelsForCaddy(string $network, string $uuid, Collection $domains, 
 
     $is_http_basic_auth_enabled = $is_http_basic_auth_enabled && $http_basic_auth_username !== null && $http_basic_auth_password !== null;
     if ($is_http_basic_auth_enabled) {
-        $hashedPassword = $http_basic_auth_argon2id_options
+        $hashedPassword = $http_basic_auth_password_hash ?? ($http_basic_auth_argon2id_options
             ? password_hash($http_basic_auth_password, PASSWORD_ARGON2ID, $http_basic_auth_argon2id_options)
-            : password_hash($http_basic_auth_password, PASSWORD_BCRYPT, ['cost' => $http_basic_auth_bcrypt_cost ?? 10]);
+            : password_hash($http_basic_auth_password, PASSWORD_BCRYPT, ['cost' => $http_basic_auth_bcrypt_cost ?? 10]));
+        // A given hash is escaped for Docker Compose, so the username part is escaped too.
+        $basicAuthUser = caddyBasicAuthUser($http_basic_auth_username, $http_basic_auth_password_hash === null ? '$' : '$$');
     }
 
     $trafficAppKey = caddyTrafficAppKey($uuid, $service_name);
@@ -1019,7 +1053,7 @@ function fqdnLabelsForCaddy(string $network, string $uuid, Collection $domains, 
             if ($http_basic_auth_argon2id_options) {
                 $labels->push("caddy_{$loop}.{$basicAuthDirective}=argon2id");
             }
-            $labels->push("caddy_{$loop}.{$basicAuthDirective}.{$http_basic_auth_username}=\"{$hashedPassword}\"");
+            $labels->push("caddy_{$loop}.{$basicAuthDirective}.{$basicAuthUser}\"{$hashedPassword}\"");
         }
         if ($is_traffic_analytics_enabled) {
             $labels->push("caddy_{$loop}.log.output=file /traffic/access.log");
@@ -1105,7 +1139,7 @@ function traefikHostRulesWithoutIpv6Brackets(Collection $labels): Collection
     ) : $label);
 }
 
-function fqdnLabelsForTraefik(string $uuid, Collection $domains, bool $is_force_https_enabled = false, $onlyPort = null, ?Collection $serviceLabels = null, ?bool $is_gzip_enabled = true, ?bool $is_stripprefix_enabled = true, ?string $service_name = null, bool $generate_unique_uuid = false, ?string $image = null, string $redirect_direction = 'both', bool $is_http_basic_auth_enabled = false, ?string $http_basic_auth_username = null, ?string $http_basic_auth_password = null, ?Collection $noindex_domains = null, bool $escape_redirect_replacement_for_compose = true, array $domainPortOverrides = [], ?string $certificate_resolver = 'letsencrypt', ?int $http_basic_auth_bcrypt_cost = null, bool $is_permanent_redirect_enabled = false)
+function fqdnLabelsForTraefik(string $uuid, Collection $domains, bool $is_force_https_enabled = false, $onlyPort = null, ?Collection $serviceLabels = null, ?bool $is_gzip_enabled = true, ?bool $is_stripprefix_enabled = true, ?string $service_name = null, bool $generate_unique_uuid = false, ?string $image = null, string $redirect_direction = 'both', bool $is_http_basic_auth_enabled = false, ?string $http_basic_auth_username = null, ?string $http_basic_auth_password = null, ?Collection $noindex_domains = null, bool $escape_redirect_replacement_for_compose = true, array $domainPortOverrides = [], ?string $certificate_resolver = 'letsencrypt', ?int $http_basic_auth_bcrypt_cost = null, bool $is_permanent_redirect_enabled = false, ?string $http_basic_auth_password_hash = null)
 {
     $labels = collect([]);
     $labels->push('traefik.enable=true');
@@ -1124,8 +1158,12 @@ function fqdnLabelsForTraefik(string $uuid, Collection $domains, bool $is_force_
 
     $is_http_basic_auth_enabled = $is_http_basic_auth_enabled && $http_basic_auth_username !== null && $http_basic_auth_password !== null;
     $http_basic_auth_label = "http-basic-auth-{$uuid}";
+    if ($service_name) {
+        // Traefik drops a middleware that two containers declare with different values, for example during a deployment.
+        $http_basic_auth_label .= '-'.traefikSafeServiceNameSegment($service_name);
+    }
     if ($is_http_basic_auth_enabled) {
-        $hashedPassword = password_hash($http_basic_auth_password, PASSWORD_BCRYPT, ['cost' => $http_basic_auth_bcrypt_cost ?? 10]);
+        $hashedPassword = $http_basic_auth_password_hash ?? password_hash($http_basic_auth_password, PASSWORD_BCRYPT, ['cost' => $http_basic_auth_bcrypt_cost ?? 10]);
     }
 
     if ($is_http_basic_auth_enabled) {
@@ -1383,6 +1421,42 @@ function fqdnLabelsForTraefik(string $uuid, Collection $domains, bool $is_force_
 
     return $labels->sort();
 }
+/**
+ * The basic authentication arguments of fqdnLabelsForTraefik() and fqdnLabelsForCaddy() for the services of a Compose
+ * application. All services share one hash, because Caddy merges the services of one host into one site and rejects a
+ * user with two hashes. Docker Compose reads "$$" as "$".
+ *
+ * @return array{traefik: array<string, mixed>, caddy: array<string, mixed>}
+ */
+function composeBasicAuthLabelArguments(Application $application): array
+{
+    $password = $application->http_basic_auth_password;
+    if (! $application->is_http_basic_auth_enabled || $application->http_basic_auth_username === null || $password === null) {
+        return ['traefik' => [], 'caddy' => []];
+    }
+
+    $bcryptHash = password_hash($password, PASSWORD_BCRYPT, ['cost' => $application->http_basic_auth_bcrypt_cost ?? 10]);
+    $argon2idOptions = $application->usesArgon2idBasicAuth() ? [
+        'memory_cost' => $application->http_basic_auth_argon2id_memory_cost,
+        'time_cost' => $application->http_basic_auth_argon2id_time_cost,
+    ] : [];
+    $arguments = [
+        'is_http_basic_auth_enabled' => true,
+        'http_basic_auth_username' => escapeDollarSign($application->http_basic_auth_username),
+        'http_basic_auth_password' => $password,
+    ];
+
+    return [
+        'traefik' => [...$arguments, 'http_basic_auth_password_hash' => escapeDollarSign($bcryptHash)],
+        'caddy' => [
+            ...$arguments,
+            'http_basic_auth_password_hash' => escapeDollarSign($argon2idOptions ? password_hash($password, PASSWORD_ARGON2ID, $argon2idOptions) : $bcryptHash),
+            'http_basic_auth_argon2id_options' => $argon2idOptions,
+            'supports_basic_auth_directive' => $application->destination->server->caddySupportsBasicAuthDirective(),
+        ],
+    ];
+}
+
 function generateLabelsApplication(Application $application, ?ApplicationPreview $preview = null): array
 {
     $ports = $application->settings->is_static ? [80] : $application->ports_exposes_array;

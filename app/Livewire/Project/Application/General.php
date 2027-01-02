@@ -173,6 +173,8 @@ class General extends Component
 
     protected function rules(): array
     {
+        $credentialRule = $this->isHttpBasicAuthEnabled ? 'required|string' : 'string|nullable';
+
         return [
             'name' => ValidationPatterns::nameRules(),
             'description' => ValidationPatterns::descriptionRules(),
@@ -219,10 +221,10 @@ class General extends Component
             'isContainerLabelReadonlyEnabled' => 'boolean|required',
             'isPreserveRepositoryEnabled' => 'boolean|required',
             'isHttpBasicAuthEnabled' => 'boolean|required',
-            'httpBasicAuthUsername' => 'string|nullable',
+            'httpBasicAuthUsername' => $credentialRule,
             // bcrypt ignores everything after 72 bytes. Labels for Traefik always use bcrypt and are also generated on
             // Caddy servers when "Labels for all supported proxies" is selected, so that the proxy can be switched easily.
-            'httpBasicAuthPassword' => 'string|nullable|max:72',
+            'httpBasicAuthPassword' => $credentialRule.'|max:72',
             'httpBasicAuthHashAlgorithm' => ['required', Rule::enum(HttpBasicAuthHashAlgorithm::class)],
             'httpBasicAuthBcryptCost' => 'required|integer|min:4|max:14',
             'httpBasicAuthArgon2idMemoryCost' => 'required|integer|min:8192|max:262144',
@@ -285,6 +287,8 @@ class General extends Component
                 'isPreserveRepositoryEnabled.boolean' => 'The Preserve Repository setting must be true or false.',
                 'isHttpBasicAuthEnabled.required' => 'The HTTP Basic Auth setting is required.',
                 'isHttpBasicAuthEnabled.boolean' => 'The HTTP Basic Auth setting must be true or false.',
+                'httpBasicAuthUsername.required' => 'The Username field is required for HTTP basic authentication.',
+                'httpBasicAuthPassword.required' => 'The Password field is required for HTTP basic authentication.',
                 'redirect.required' => 'The Redirect setting is required.',
                 'redirect.string' => 'The Redirect setting must be a string.',
             ]
@@ -415,6 +419,9 @@ class General extends Component
         if ($toModel) {
             $this->validate();
             $this->validateChangedDockerComposeRaw();
+            if ($this->isHttpBasicAuthEnabled && ($error = caddyBasicAuthUsernameError($this->httpBasicAuthUsername, $this->application->destination->server))) {
+                throw new Exception($error);
+            }
             if ($this->httpBasicAuthHashAlgorithm === HttpBasicAuthHashAlgorithm::ARGON2ID->value && ! $this->application->destination->server->caddySupportsArgon2idBasicAuth()) {
                 throw new Exception('Argon2id needs a server that runs the Caddy proxy, version 2.11 or newer.');
             }
@@ -468,6 +475,10 @@ class General extends Component
             $this->application->http_basic_auth_argon2id_time_cost = $this->httpBasicAuthArgon2idTimeCost;
             $this->application->watch_paths = $this->watchPaths;
             $this->application->redirect = $this->redirect;
+
+            if ($this->application->is_http_basic_auth_enabled && $this->application->isDirty(['build_pack', 'is_http_basic_auth_enabled']) && ! $this->application->supportsProxyAccessSettings()) {
+                throw new Exception('HTTP basic authentication is not supported for a raw Docker Compose deployment or an old Compose parser version. Turn it off first, and add the proxy labels to the Compose file.');
+            }
 
             // Application settings properties
             $this->application->settings->is_static = $this->isStatic;
@@ -574,6 +585,14 @@ class General extends Component
                 return;
             }
             $this->labelHostsLostOnManagedLabels = [];
+
+            // The credential fields appear only now. Without credentials the proxy gets no authentication labels, so a saved
+            // setting would show a public application as protected.
+            if ($this->isHttpBasicAuthEnabled && ! $this->application->is_http_basic_auth_enabled && (blank($this->httpBasicAuthUsername) || blank($this->httpBasicAuthPassword))) {
+                $this->dispatch('info', 'Enter a username and a password, then save to turn on HTTP basic authentication.');
+
+                return;
+            }
 
             $oldPortsExposes = $this->application->ports_exposes;
             $oldIsContainerLabelEscapeEnabled = $this->application->settings->is_container_label_escape_enabled;

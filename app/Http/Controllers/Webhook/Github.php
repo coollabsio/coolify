@@ -305,6 +305,7 @@ class Github extends Controller
             $labels = array_values(array_filter((array) data_get($payload, 'workflow_job.labels', []), 'is_string'));
             $matchingConfigs = $githubApp->runnerConfigs()
                 ->where('is_enabled', true)
+                ->with('server')
                 ->get()
                 ->filter(fn (GithubRunnerConfig $config) => $config->matchesLabels($labels));
             if ($matchingConfigs->isEmpty()) {

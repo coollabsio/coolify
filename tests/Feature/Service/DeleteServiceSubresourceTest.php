@@ -136,6 +136,20 @@ it('removes the public port proxy when a public service database is converted to
     expect(ServiceDatabase::find($this->database->id))->toBeNull()
         ->and($this->service->applications()->where('name', 'postgres')->exists())->toBeTrue();
     Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "docker rm -f '\\''{$this->database->uuid}-proxy"));
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "rm -rf '\\''/data/coolify/databases/{$this->database->uuid}/proxy'\\''"));
+});
+
+it('removes the old proxy files when a private service database is converted to an application', function () {
+    markServerReachable($this->server);
+    $this->database->update(['is_public' => false, 'public_port' => 15432]);
+    fakeRemoteProcesses([]);
+
+    Livewire::test(Index::class, ['serviceApplication' => $this->database->fresh(), 'embedded' => true])
+        ->call('convertToApplication')
+        ->assertHasNoErrors();
+
+    expect(ServiceDatabase::find($this->database->id))->toBeNull();
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "rm -rf '\\''/data/coolify/databases/{$this->database->uuid}/proxy'\\''"));
 });
 
 it('removes the public port proxies of the databases when the whole service is deleted', function () {
@@ -146,4 +160,63 @@ it('removes the public port proxies of the databases when the whole service is d
     app(DeleteService::class)->cleanupRemote($this->service->fresh(), deleteVolumes: false, deleteConnectedNetworks: false, deleteConfigurations: false);
 
     Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "docker rm -f '\\''{$this->database->uuid}-proxy"));
+});
+
+it('removes the proxy folder when a single service database is removed', function () {
+    markServerReachable($this->server);
+    $this->database->forceFill(['uuid' => 'service-db-uuid'])->save();
+
+    $commands = collect();
+    Process::fake(function ($process) use ($commands) {
+        $commands->push(remoteProcessScript($process));
+
+        return Process::result(output: '');
+    });
+
+    expect(app(DeleteService::class)->removeSubresourceContainer($this->database->fresh()))->toBeTrue();
+
+    $databaseCommands = $commands
+        ->flatMap(fn (string $script) => explode("\n", $script))
+        ->filter(fn (string $line) => str_contains($line, '/data/coolify/databases/'))
+        ->values()
+        ->all();
+
+    expect($databaseCommands)->toBe([
+        <<<'SH'
+sh -c 'rm -rf '\''/data/coolify/databases/service-db-uuid/proxy'\'' && { rmdir '\''/data/coolify/databases/service-db-uuid'\'' 2>/dev/null || true; }'
+SH,
+    ]);
+});
+
+it('keeps the successful result when the database proxy folder cannot be removed', function () {
+    markServerReachable($this->server);
+    $folderCleanupRan = false;
+    Process::fake(function ($process) use (&$folderCleanupRan) {
+        if (str_contains(remoteProcessScript($process), '/data/coolify/databases/')) {
+            $folderCleanupRan = true;
+
+            return Process::result(errorOutput: 'rm: cannot remove directory: Permission denied', exitCode: 1);
+        }
+
+        return Process::result(output: '');
+    });
+
+    expect(app(DeleteService::class)->removeSubresourceContainer($this->database->fresh()))->toBeTrue()
+        ->and($folderCleanupRan)->toBeTrue();
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "docker rm -f '\\''{$this->database->uuid}-proxy"));
+});
+
+it('does not remove a database proxy folder when a service application is removed', function () {
+    markServerReachable($this->server);
+
+    $commands = collect();
+    Process::fake(function ($process) use ($commands) {
+        $commands->push(remoteProcessScript($process));
+
+        return Process::result(output: '');
+    });
+
+    expect(app(DeleteService::class)->removeSubresourceContainer($this->application->fresh()))->toBeTrue()
+        ->and($commands->implode("\n"))->not->toContain('/data/coolify/databases/');
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "coolify.service.subUuid={$this->application->uuid}"));
 });

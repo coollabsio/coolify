@@ -272,12 +272,14 @@ class Select extends Component
                 'name' => 'ClickHouse',
                 'description' => 'A column-oriented database for real-time analytics.',
                 'logo' => resource_logo_url('clickhouse'),
+                'logoDark' => resource_logo_url('clickhouse-dark'),
             ],
             [
                 'id' => 'sqlite',
                 'name' => 'SQLite',
                 'description' => 'A lightweight relational database stored in a single file.',
                 'logo' => resource_logo_url('sqlite'),
+                'logoDark' => resource_logo_url('sqlite-dark'),
                 'experimental' => true,
             ],
 
@@ -318,12 +320,16 @@ class Select extends Component
             return null;
         }
 
-        $projectPathSegments = [
+        $host = str($url['host'])->lower()->chopStart('www.')->value();
+        $projectPathSegments = str_ends_with($host, '.github.io') ? PHP_INT_MAX : ([
             'github.com' => 2,
             'gitlab.com' => 2,
             'codeberg.org' => 2,
             'hub.docker.com' => 3,
-        ][str($url['host'])->lower()->chopStart('www.')->value()] ?? 0;
+            'docs.linuxserver.io' => 2,
+            'crazymax.dev' => 1,
+            'maplibre.org' => 1,
+        ][$host] ?? 0);
 
         $projectPath = str($url['path'] ?? '')->explode('/')->filter()->take($projectPathSegments)->implode('/');
 
