@@ -47,7 +47,7 @@ export async function validateServer(page: Page): Promise<Locator> {
 }
 
 /** The warning on the page of a server whose IP address Coolify replaced with a placeholder. */
-export const restorePreviousIpButton = (page: Page) => page.getByRole('button', { name: 'Restore previous IP', exact: true });
+export const restorePreviousIpButton = (page: Page) => page.getByRole('button', { name: /^Restore previous IP( and validate)?$/ });
 
 /** Server page > Restore previous IP. Returns the dialog that shows the validation, which starts by itself. */
 export async function restorePreviousIp(page: Page): Promise<Locator> {
