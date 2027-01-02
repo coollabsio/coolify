@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Actions\Settings\SaveInstanceEmailSettings;
 use App\Http\Controllers\Controller;
 use App\Models\InstanceSettings;
 use App\Rules\ValidHostname;
@@ -41,7 +42,7 @@ class InstanceEmailSettingsController extends Controller
 
     #[OA\Patch(
         summary: 'Update instance email settings',
-        description: 'Update instance-wide SMTP and Resend settings. Requires `write:sensitive` and a root-team token belonging to a root-team admin or owner.',
+        description: 'Update instance-wide SMTP and Resend settings. Only one provider can be enabled: enabling one disables the other. An enabled provider needs its required fields (SMTP: `smtp_host`, `smtp_port`, `smtp_encryption`, `smtp_from_address`, and `smtp_from_name`; Resend: `resend_api_key`, `resend_from_address`, and `resend_from_name`), in the request or saved before. Requires `write:sensitive` and a root-team token belonging to a root-team admin or owner.',
         path: '/settings/email', operationId: 'update-instance-email-settings',
         security: [['bearerAuth' => []]], tags: ['Settings'],
         responses: [
@@ -79,10 +80,28 @@ class InstanceEmailSettingsController extends Controller
             return response()->json(['message' => 'Validation failed.', 'errors' => $validator->errors()], 422);
         }
 
-        $settings->fill($validator->validated());
+        $data = $validator->validated();
+        $enablesSmtp = (bool) ($data['smtp_enabled'] ?? false);
+        $enablesResend = (bool) ($data['resend_enabled'] ?? false);
+        if ($enablesSmtp && $enablesResend) {
+            $message = 'SMTP and Resend cannot be enabled at the same time.';
+
+            return response()->json(['message' => 'Validation failed.', 'errors' => ['smtp_enabled' => [$message], 'resend_enabled' => [$message]]], 422);
+        }
+
+        $settings->fill($data);
+        // Only one provider sends email, so enabling one turns the other off, as on the settings page.
+        if ($enablesSmtp) {
+            $settings->resend_enabled = false;
+        } elseif ($enablesResend) {
+            $settings->smtp_enabled = false;
+        }
+        if ($errors = SaveInstanceEmailSettings::enabledProviderErrors($settings)) {
+            return response()->json(['message' => 'Validation failed.', 'errors' => $errors], 422);
+        }
         $settings->save();
 
-        auditLog('api.settings.email.updated', ['changed_fields' => array_keys($validator->validated())]);
+        auditLog('api.settings.email.updated', ['changed_fields' => array_keys($data)]);
 
         return response()->json($this->serialize($settings->refresh()));
     }

@@ -130,19 +130,23 @@ describe('proxy type', function () {
 describe('proxy settings', function () {
     test('write-only token cannot change proxy settings that Coolify applies on the server', function (array $payload) {
         $this->server->settings->update(['traefik_certificate_resolver' => 'letsencrypt']);
+        $this->server->proxy->set('unknown_host_status', 404);
+        $this->server->save();
 
         $this->withHeaders(serverDeployAbilityHeaders($this->user, $this->team->id, ['write']))
             ->patchJson("/api/v1/servers/{$this->server->uuid}/proxy", $payload)
             ->assertForbidden()
-            ->assertJsonPath('message', 'Missing required permissions: deploy. Coolify applies the redirect, the error page, and the certificate resolver on the server at once, so they need a token with the deploy permission.');
+            ->assertJsonPath('message', 'Missing required permissions: deploy. Coolify applies the redirect, the status for unknown hosts, the error page, and the certificate resolver on the server at once, so they need a token with the deploy permission.');
 
         $server = $this->server->fresh();
         expect(data_get($server->proxy, 'redirect_url'))->toBeNull()
+            ->and($server->proxy->get('unknown_host_status'))->toBe(404)
             ->and($server->proxy_error_page)->toBeNull()
             ->and($server->settings->traefik_certificate_resolver)->toBe('letsencrypt');
     })->with([
         'redirect url' => [['redirect_url' => 'https://example.com/landing']],
         'redirect enabled' => [['redirect_enabled' => false]],
+        'status for unknown hosts' => [['unknown_host_status' => 503]],
         'error page' => [['proxy_error_page' => '<h1>Down</h1>']],
         'certificate resolver' => [['traefik_certificate_resolver' => 'other']],
     ]);
@@ -155,6 +159,29 @@ describe('proxy settings', function () {
             ->assertSuccessful();
 
         expect($this->server->settings->fresh()->generate_exact_labels)->toBeTrue();
+    });
+
+    test('write-only token can send the stored status for unknown hosts', function () {
+        $this->server->proxy->set('unknown_host_status', 503);
+        $this->server->save();
+
+        $this->withHeaders(serverDeployAbilityHeaders($this->user, $this->team->id, ['write']))
+            ->patchJson("/api/v1/servers/{$this->server->uuid}/proxy", ['unknown_host_status' => 503])
+            ->assertSuccessful()
+            ->assertJsonPath('unknown_host_status', 503);
+    });
+
+    test('write and deploy token can change the status for unknown hosts', function () {
+        $this->server->proxy->set('unknown_host_status', 404);
+        $this->server->save();
+        $this->server->settings->update(['is_reachable' => false]);
+
+        $this->withHeaders(serverDeployAbilityHeaders($this->user, $this->team->id, ['write', 'deploy']))
+            ->patchJson("/api/v1/servers/{$this->server->uuid}/proxy", ['unknown_host_status' => 503])
+            ->assertSuccessful()
+            ->assertJsonPath('unknown_host_status', 503);
+
+        expect($this->server->fresh()->proxy->get('unknown_host_status'))->toBe(503);
     });
 });
 

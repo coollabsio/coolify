@@ -166,6 +166,21 @@ it('stops Sentinel before removing the SSH key through the API for Hostinger', f
     expect(Server::withTrashed()->find($server->id))->toBeNull();
 });
 
+it('returns 422 and keeps the Hostinger server and renewal when SSH key removal fails', function () {
+    $server = hostingerDeletionServer($this);
+    $server->settings()->update(['is_reachable' => true]);
+    fakeHostingerDeletionApi($this);
+    Process::fake(fn () => Process::result(errorOutput: 'Permission denied', exitCode: 1));
+
+    $this->withToken($this->bearerToken)
+        ->deleteJson("/api/v1/servers/{$server->uuid}?delete_from_provider=true&remove_ssh_key=true")
+        ->assertStatus(422)
+        ->assertJson(['message' => 'The SSH key was not removed from the server, so the server was not deleted: Permission denied']);
+
+    expect(Server::find($server->id))->not->toBeNull();
+    Http::assertNothingSent();
+});
+
 it('keeps the same remove_ssh_key checks through the API for a Hostinger server', function (string $case, string $message) {
     $server = hostingerDeletionServer($this);
     if ($case === 'resources') {

@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use OpenApi\Attributes as OA;
@@ -49,7 +50,7 @@ class SecretManagerController extends Controller
 
     #[OA\Get(
         summary: 'Get Secret Manager Source',
-        description: 'The secret manager source of an application, service, or database, and the secret manager tokens of its team that can be linked.',
+        description: 'The secret manager source of an application, service, or database, and the secret manager tokens of its team that can be linked. For users who cannot update the resource, `integration_token_uuid` and `settings` are null and `available_tokens` is empty.',
         path: '/{resource_type}/{uuid}/secret-manager',
         operationId: 'get-secret-manager-source',
         security: [['bearerAuth' => []]],
@@ -407,23 +408,28 @@ class SecretManagerController extends Controller
     }
 
     /**
+     * Users who cannot update the resource see the providers, but not the tokens and settings, as in the UI.
+     *
      * @return array<string, mixed>
      */
     private function sourceData(Model $resource, string $name): array
     {
+        $canUpdate = Gate::allows('update', $resource);
         $links = $resource->secretManagerLinks()->with('integrationToken')->get()->sortBy(fn (SecretManagerLink $link) => $link->sourceName())->values();
         $link = $links->first(fn (SecretManagerLink $link) => $link->sourceName() === $name);
 
         return [
             'name' => $name,
             'linked' => $link !== null,
-            ...$this->linkData($link),
-            'available_tokens' => $this->secretManager->availableTokens($resource)
-                ->map(fn (IntegrationToken $token): array => ['uuid' => $token->uuid, 'name' => $token->name, 'provider' => $token->provider])
-                ->all(),
+            ...$this->linkData($link, $canUpdate),
+            'available_tokens' => $canUpdate
+                ? $this->secretManager->availableTokens($resource)
+                    ->map(fn (IntegrationToken $token): array => ['uuid' => $token->uuid, 'name' => $token->name, 'provider' => $token->provider])
+                    ->all()
+                : [],
             'sources' => $links->map(fn (SecretManagerLink $link): array => [
                 'name' => $link->sourceName(),
-                ...$this->linkData($link),
+                ...$this->linkData($link, $canUpdate),
             ])->all(),
         ];
     }
@@ -433,15 +439,15 @@ class SecretManagerController extends Controller
      *
      * @return array{available: bool, integration_token_uuid: ?string, provider: ?string, settings: ?array<string, mixed>}
      */
-    private function linkData(?SecretManagerLink $link): array
+    private function linkData(?SecretManagerLink $link, bool $canUpdate): array
     {
         $available = (bool) $link?->isAvailable();
 
         return [
             'available' => $available,
-            'integration_token_uuid' => $available ? $link->integrationToken->uuid : null,
+            'integration_token_uuid' => $available && $canUpdate ? $link->integrationToken->uuid : null,
             'provider' => $available ? $link->integrationToken->provider : null,
-            'settings' => $available ? $link->settings : null,
+            'settings' => $available && $canUpdate ? $link->settings : null,
         ];
     }
 

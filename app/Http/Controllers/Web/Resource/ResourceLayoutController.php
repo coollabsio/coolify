@@ -419,6 +419,9 @@ class ResourceLayoutController extends Controller
     {
         $this->authorize('deploy', $service);
 
+        if ($reason = $service->startUnavailableReason()) {
+            return ['toasts' => [['error', 'Error', $reason]]];
+        }
         $activity = StartService::run($service, pullLatestImages: true);
         $this->auditService($service, 'ui.service.started');
 

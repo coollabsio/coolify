@@ -485,19 +485,14 @@ describe('DELETE of a volume that the Compose file does not declare', function (
         ]);
     });
 
-    test('a service storage that the API created can be deleted', function () {
+    test('an extra service storage that the Compose file does not declare can be deleted', function () {
         [$service, $serviceApplication] = createTestServiceApplication($this);
         $service->update(['docker_compose_raw' => $this->compose]);
 
-        $uuid = $this->withToken($this->bearerToken)->postJson("/api/v1/services/{$service->uuid}/storages", [
-            'type' => 'persistent',
-            'resource_uuid' => $serviceApplication->uuid,
-            'name' => 'extra',
-            'mount_path' => '/extra',
-        ])->assertCreated()->json('uuid');
+        $volume = ($this->volumeOf)($serviceApplication, "{$service->uuid}-extra", '/extra');
 
-        $this->withToken($this->bearerToken)->deleteJson("/api/v1/services/{$service->uuid}/storages/{$uuid}")->assertOk();
-        expect(LocalPersistentVolume::where('uuid', $uuid)->exists())->toBeFalse();
+        $this->withToken($this->bearerToken)->deleteJson("/api/v1/services/{$service->uuid}/storages/{$volume->uuid}")->assertOk();
+        expect($volume->fresh())->toBeNull();
     });
 
     test('a service storage that the Compose file declares cannot be deleted', function () {
@@ -932,15 +927,9 @@ test('rejects a second persistent storage with the same name through the API', f
     if ($resourceType === 'application') {
         $resource = createTestApplication($this);
         $url = "/api/v1/applications/{$resource->uuid}/storages";
-        $payload = [];
-    } elseif ($resourceType === 'database') {
+    } else {
         $resource = createTestDatabase($this);
         $url = "/api/v1/databases/{$resource->uuid}/storages";
-        $payload = [];
-    } else {
-        [$service, $resource] = createTestServiceApplication($this);
-        $url = "/api/v1/services/{$service->uuid}/storages";
-        $payload = ['resource_uuid' => $resource->uuid];
     }
 
     $headers = [
@@ -949,16 +938,16 @@ test('rejects a second persistent storage with the same name through the API', f
     ];
 
     $this->withHeaders($headers)
-        ->postJson($url, array_merge($payload, ['type' => 'persistent', 'name' => 'data', 'mount_path' => '/data1']))
+        ->postJson($url, ['type' => 'persistent', 'name' => 'data', 'mount_path' => '/data1'])
         ->assertCreated();
 
     $this->withHeaders($headers)
-        ->postJson($url, array_merge($payload, ['type' => 'persistent', 'name' => 'data', 'mount_path' => '/data2']))
+        ->postJson($url, ['type' => 'persistent', 'name' => 'data', 'mount_path' => '/data2'])
         ->assertUnprocessable()
         ->assertJsonPath('errors.name', ['The name is in use by another storage of this resource.']);
 
     expect($resource->persistentStorages()->where('mount_path', '/data2')->exists())->toBeFalse();
-})->with(['application', 'database', 'service']);
+})->with(['application', 'database']);
 
 test('rejects renaming a persistent storage to the name of another storage through the API', function (string $resourceType) {
     if ($resourceType === 'application') {

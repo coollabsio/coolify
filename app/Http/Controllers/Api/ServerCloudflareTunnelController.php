@@ -308,7 +308,7 @@ class ServerCloudflareTunnelController extends Controller
         // The messages are HTML for the UI.
         return collect($toasts)
             ->filter(fn (array $toast): bool => $toast[0] === 'warning')
-            ->map(fn (array $toast): string => html_entity_decode(strip_tags(preg_replace('/(<br\s*\/?>)+/i', ' ', $toast[1])), ENT_QUOTES))
+            ->map(fn (array $toast): string => htmlToPlainText($toast[1]))
             ->values()
             ->all();
     }

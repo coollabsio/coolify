@@ -7126,3 +7126,11 @@ function gitUrlWithoutCredentials(?string $url): ?string
 
     return $matches[1].substr($url, strlen($matches[0]));
 }
+
+/**
+ * The text of a UI message (toast) for an API response: line breaks become spaces, and tags and entities are removed.
+ */
+function htmlToPlainText(string $html): string
+{
+    return html_entity_decode(strip_tags(preg_replace('/(<br\s*\/?>)+/i', ' ', $html)), ENT_QUOTES);
+}

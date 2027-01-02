@@ -10,6 +10,7 @@ use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
 use App\Rules\DockerImageFormat;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 
 /**
@@ -475,17 +476,58 @@ final class DatabaseGeneralSettings
     }
 
     /**
-     * Saves validated form values to the database (Livewire syncData(true) after validate()). KeyDB, Dragonfly,
-     * ClickHouse, and InfluxDB keep their credentials after the first start: the form shows them read-only there.
+     * Tells what sets the password of a KeyDB or Dragonfly database instead of the stored password, or null when the
+     * stored password is used. A new stored password then has no effect.
+     */
+    public static function passwordOverrideMessage(Model $database, ?string $keydbConf = null): ?string
+    {
+        if (! $database instanceof StandaloneKeydb && ! $database instanceof StandaloneDragonfly) {
+            return null;
+        }
+        if ($database instanceof StandaloneKeydb && self::configurationSetsRequirePass($keydbConf ?? $database->keydb_conf)) {
+            return 'The requirepass directive in the KeyDB configuration sets the password. Change it there.';
+        }
+        $variable = $database->serverPasswordEnvironmentVariable();
+        // An empty variable does not replace the stored password.
+        if ($variable === null || (! $database->environmentVariableUsesSecretManager($variable) && blank($database->resolveSecretManagerEnvironmentVariableValue($variable)))) {
+            return null;
+        }
+
+        return 'The REDIS_PASSWORD environment variable sets the password. Change it there.';
+    }
+
+    /**
+     * Whether a custom redis.conf or keydb.conf sets its own password with a `requirepass` directive. A comment or
+     * another directive that contains the word does not.
+     */
+    public static function configurationSetsRequirePass(?string $configuration): bool
+    {
+        return preg_match('/^[ \t]*requirepass[ \t]+\S/m', (string) $configuration) === 1;
+    }
+
+    /**
+     * Saves validated form values to the database (Livewire syncData(true) after validate()). ClickHouse and
+     * InfluxDB keep their credentials after the first start: the form shows them read-only there. KeyDB and Dragonfly
+     * get their password on each start, so a change applies after the next restart.
      *
      * @param  array<string, mixed>  $values
      */
     public static function write(Model $database, array $values): void
     {
         $fields = self::fields($database);
+        $passwordField = match (true) {
+            $database instanceof StandaloneKeydb => 'keydbPassword',
+            $database instanceof StandaloneDragonfly => 'dragonflyPassword',
+            default => null,
+        };
+        if ($passwordField !== null && array_key_exists($passwordField, $values) && $values[$passwordField] !== $database->{$fields[$passwordField]}) {
+            $keydbConf = array_key_exists('keydbConf', $values) ? (string) $values['keydbConf'] : null;
+            if ($message = self::passwordOverrideMessage($database, $keydbConf)) {
+                throw ValidationException::withMessages([$passwordField => $message]);
+            }
+        }
+
         $lockedAfterStart = match (true) {
-            $database instanceof StandaloneKeydb => ['keydbPassword'],
-            $database instanceof StandaloneDragonfly => ['dragonflyPassword'],
             $database instanceof StandaloneClickhouse => ['clickhouseAdminUser', 'clickhouseAdminPassword'],
             // InfluxDB applies these values only on the first start.
             $database instanceof StandaloneInfluxdb => ['influxdbAdminUser', 'influxdbAdminPassword', 'influxdbAdminToken', 'influxdbOrg', 'influxdbBucket'],

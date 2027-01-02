@@ -37,6 +37,7 @@ use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
 use App\Models\SwarmDocker;
 use App\Rules\DockerImageFormat;
+use App\Support\DatabaseGeneralSettings;
 use App\Support\ResourceStartActivity;
 use App\Support\StandaloneDatabaseList;
 use App\Support\ValidationPatterns;
@@ -649,10 +650,10 @@ class DatabasesController extends Controller
                         'influxdb_admin_token' => ['type' => 'string', 'description' => 'InfluxDB admin API token. Only before the first start.'],
                         'influxdb_org' => ['type' => 'string', 'description' => 'InfluxDB initial organization. Only before the first start.'],
                         'influxdb_bucket' => ['type' => 'string', 'description' => 'InfluxDB initial bucket. Only before the first start.'],
-                        'dragonfly_password' => ['type' => 'string', 'description' => 'DragonFly password'],
+                        'dragonfly_password' => ['type' => 'string', 'description' => 'DragonFly password. Refused while the REDIS_PASSWORD environment variable sets the password.'],
                         'redis_password' => ['type' => 'string', 'description' => 'Redis password'],
                         'redis_conf' => ['type' => 'string', 'description' => 'Redis conf'],
-                        'keydb_password' => ['type' => 'string', 'description' => 'KeyDB password'],
+                        'keydb_password' => ['type' => 'string', 'description' => 'KeyDB password. Refused while the REDIS_PASSWORD environment variable or a requirepass directive in keydb_conf sets the password.'],
                         'keydb_conf' => ['type' => 'string', 'description' => 'KeyDB conf'],
                         'mariadb_conf' => ['type' => 'string', 'description' => 'MariaDB conf'],
                         'mariadb_root_password' => ['type' => 'string', 'description' => 'MariaDB root password'],
@@ -784,6 +785,13 @@ class DatabasesController extends Controller
         $becomesPublic = $isPublic && ! $wasPublic;
         $publicPort = $request->has('public_port') ? $request->public_port : $database->public_port;
         $changesPublicAccess = $request->hasAny(['is_public', 'public_port']);
+        // The proxy publishes the port and has the timeout in its configuration, so it must start again with new values.
+        $publicPortTimeout = $request->has('public_port_timeout') ? $request->public_port_timeout : $database->public_port_timeout;
+        $changesProxy = $wasPublic && $isPublic && $publicPort
+            && ((int) $publicPort !== (int) $database->public_port || (int) $publicPortTimeout !== (int) $database->public_port_timeout);
+        if ($changesProxy && ($forbidden = $this->deployAbilityForbiddenResponse($request, 'Changing the public port or its timeout restarts the proxy of the database on the server, so it needs a token with the deploy permission.'))) {
+            return $forbidden;
+        }
         if ($changesPublicAccess && $isPublic && ! $publicPort) {
             return response()->json([
                 'message' => 'Validation failed.',
@@ -1031,6 +1039,17 @@ class DatabasesController extends Controller
                 'errors' => $errors,
             ], 422);
         }
+        foreach (['keydb_password', 'dragonfly_password'] as $passwordField) {
+            if (! $request->has($passwordField) || $request->input($passwordField) === $database->{$passwordField}) {
+                continue;
+            }
+            if ($passwordOverride = DatabaseGeneralSettings::passwordOverrideMessage($database, $request->input('keydb_conf'))) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => [$passwordField => [$passwordOverride]],
+                ], 422);
+            }
+        }
         $restartReservation = null;
         if ($instantDeploy) {
             $prerequisiteError = StartDatabase::prerequisiteError($database);
@@ -1046,7 +1065,8 @@ class DatabasesController extends Controller
         if ($wasPublic && ! $isPublic) {
             $whatToDoWithDatabaseProxy = 'stop';
         }
-        if ($becomesPublic && $publicPort) {
+        // The start of a stopped database also starts its proxy.
+        if (($becomesPublic && $publicPort) || ($changesProxy && str($database->status)->startsWith('running'))) {
             $whatToDoWithDatabaseProxy = 'start';
         }
 
@@ -5294,6 +5314,13 @@ class DatabasesController extends Controller
                 required: true,
                 schema: new OA\Schema(type: 'string')
             ),
+            new OA\Parameter(
+                name: 'delete_files',
+                in: 'query',
+                description: 'Also delete the files of a file storage from the server. Set it to false to keep them. Files outside the resource directory, host files, and files that are not in the Compose file anymore always stay.',
+                required: false,
+                schema: new OA\Schema(type: 'boolean', default: true)
+            ),
         ],
         responses: [
             new OA\Response(response: 200, description: 'Storage deleted.', content: new OA\JsonContent(
@@ -5344,7 +5371,8 @@ class DatabasesController extends Controller
 
         $storage->abortIfScheduledBackupsExist();
 
-        if ($storage instanceof LocalFileVolume) {
+        $deleteFiles = $storage instanceof LocalFileVolume && FileStorageMount::canDeleteFromServer($storage) && $request->boolean('delete_files', true);
+        if ($deleteFiles) {
             $storage->deleteStorageOnServer();
         }
 
@@ -5358,6 +5386,7 @@ class DatabasesController extends Controller
             'storage_uuid' => $storageUuid,
             'storage_type' => $storageType,
             'mount_path' => $storageMountPath,
+            'deleted_from_server' => $deleteFiles,
         ]);
 
         return response()->json(['message' => 'Storage deleted.']);
