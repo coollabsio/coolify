@@ -1,5 +1,8 @@
 1_deploy:
   applications:
+    anonymous-volumes:
+      exclude_from_status: false
+      ports: ''
     api:
       fqdn: 'http://api-referenceservice00000001.10.0.0.1.sslip.io/api'
       required_port: 3000
@@ -261,6 +264,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -354,6 +358,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -436,6 +441,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -495,6 +501,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -552,6 +559,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -616,6 +624,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -673,6 +682,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -733,6 +743,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -799,6 +810,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -849,6 +861,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -900,6 +913,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -977,6 +991,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -1025,12 +1040,66 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
           SERVICE_NAME_TARGET_VARIABLES: target-variables
         env_file:
           - .coolify.sidecar.env
+      anonymous-volumes:
+        image: 'nginx:alpine'
+        volumes:
+          - /data
+          -
+            type: volume
+            target: /cache
+        container_name: anonymous-volumes-referenceservice00000001
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.serviceUuid=referenceservice00000001
+          - coolify.type=service
+          - coolify.name=anonymous-volumes-referenceservice00000001
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=anonymous-volumes
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+          - 'coolify.service.subUuid=<uuid:anonymous-volumes>'
+          - coolify.service.subType=application
+          - coolify.service.subName=anonymous-volumes
+        stop_grace_period: 30s
+        networks:
+          referenceservice00000001: null
+        environment:
+          COOLIFY_RESOURCE_UUID: referenceservice00000001
+          COOLIFY_CONTAINER_NAME: anonymous-volumes-referenceservice00000001
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_WWW: www
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_GATEWAY: gateway
+          SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_SCHEDULER: scheduler
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
+        env_file:
+          - .coolify.anonymous-volumes.env
       empty-lists:
         image: 'nginx:alpine'
         container_name: empty-lists-referenceservice00000001
@@ -1072,6 +1141,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -1119,6 +1189,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -1166,6 +1237,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -1195,6 +1267,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -1264,6 +1337,9 @@
         external: true
 2_custom_domains:
   applications:
+    anonymous-volumes:
+      exclude_from_status: false
+      ports: ''
     api:
       fqdn: 'https://api.example.com/api'
       required_port: 3000
@@ -1525,6 +1601,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -1625,6 +1702,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -1714,6 +1792,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -1780,6 +1859,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -1842,6 +1922,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -1913,6 +1994,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -1975,6 +2057,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -2040,6 +2123,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -2120,6 +2204,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -2170,6 +2255,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -2221,6 +2307,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -2298,6 +2385,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -2346,12 +2434,66 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
           SERVICE_NAME_TARGET_VARIABLES: target-variables
         env_file:
           - .coolify.sidecar.env
+      anonymous-volumes:
+        image: 'nginx:alpine'
+        volumes:
+          - /data
+          -
+            type: volume
+            target: /cache
+        container_name: anonymous-volumes-referenceservice00000001
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.serviceUuid=referenceservice00000001
+          - coolify.type=service
+          - coolify.name=anonymous-volumes-referenceservice00000001
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=anonymous-volumes
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+          - 'coolify.service.subUuid=<uuid:anonymous-volumes>'
+          - coolify.service.subType=application
+          - coolify.service.subName=anonymous-volumes
+        stop_grace_period: 30s
+        networks:
+          referenceservice00000001: null
+        environment:
+          COOLIFY_RESOURCE_UUID: referenceservice00000001
+          COOLIFY_CONTAINER_NAME: anonymous-volumes-referenceservice00000001
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_WWW: www
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_GATEWAY: gateway
+          SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_SCHEDULER: scheduler
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
+        env_file:
+          - .coolify.anonymous-volumes.env
       empty-lists:
         image: 'nginx:alpine'
         container_name: empty-lists-referenceservice00000001
@@ -2393,6 +2535,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -2440,6 +2583,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -2487,6 +2631,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -2516,6 +2661,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -2585,6 +2731,10 @@
         external: true
 3_domain_on_applications_without_one:
   applications:
+    anonymous-volumes:
+      fqdn: 'https://anonymous-volumes-extra.example.com'
+      exclude_from_status: false
+      ports: ''
     api:
       fqdn: 'https://api.example.com/api'
       required_port: 3000
@@ -2853,6 +3003,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -2953,6 +3104,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -3042,6 +3194,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -3108,6 +3261,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -3170,6 +3324,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -3241,6 +3396,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -3303,6 +3459,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -3368,6 +3525,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -3450,6 +3608,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -3518,6 +3677,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -3585,6 +3745,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -3662,6 +3823,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -3723,12 +3885,80 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
           SERVICE_NAME_TARGET_VARIABLES: target-variables
         env_file:
           - .coolify.sidecar.env
+      anonymous-volumes:
+        image: 'nginx:alpine'
+        volumes:
+          - /data
+          -
+            type: volume
+            target: /cache
+        container_name: anonymous-volumes-referenceservice00000001
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.serviceUuid=referenceservice00000001
+          - coolify.type=service
+          - coolify.name=anonymous-volumes-referenceservice00000001
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=anonymous-volumes
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+          - 'coolify.service.subUuid=<uuid:anonymous-volumes>'
+          - coolify.service.subType=application
+          - coolify.service.subName=anonymous-volumes
+          - traefik.docker.network=referenceservice00000001
+          - traefik.enable=true
+          - 'traefik.http.middlewares.gzip-no-media.compress.excludedcontenttypes=text/event-stream,video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg,video/mp2t,video/3gpp,video/x-m4v,video/x-flv,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/opus,audio/webm,audio/wav,audio/x-wav,audio/flac,audio/x-m4a,image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,application/octet-stream,application/zip,application/gzip,application/x-gzip,application/zstd,application/x-7z-compressed,application/x-rar-compressed,application/x-bzip2,application/x-xz,application/x-tar'
+          - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https
+          - traefik.http.routers.http-0-referenceservice00000001-anonymous-volumes-712d.entryPoints=http
+          - traefik.http.routers.http-0-referenceservice00000001-anonymous-volumes-712d.middlewares=redirect-to-https
+          - 'traefik.http.routers.http-0-referenceservice00000001-anonymous-volumes-712d.rule=Host(`anonymous-volumes-extra.example.com`) && PathPrefix(`/`)'
+          - traefik.http.routers.https-0-referenceservice00000001-anonymous-volumes-712d.entryPoints=https
+          - traefik.http.routers.https-0-referenceservice00000001-anonymous-volumes-712d.middlewares=gzip-no-media
+          - 'traefik.http.routers.https-0-referenceservice00000001-anonymous-volumes-712d.rule=Host(`anonymous-volumes-extra.example.com`) && PathPrefix(`/`)'
+          - traefik.http.routers.https-0-referenceservice00000001-anonymous-volumes-712d.tls.certresolver=letsencrypt
+          - traefik.http.routers.https-0-referenceservice00000001-anonymous-volumes-712d.tls=true
+        stop_grace_period: 30s
+        networks:
+          referenceservice00000001: null
+        environment:
+          COOLIFY_RESOURCE_UUID: referenceservice00000001
+          COOLIFY_CONTAINER_NAME: anonymous-volumes-referenceservice00000001
+          COOLIFY_FQDN: anonymous-volumes-extra.example.com
+          COOLIFY_URL: 'https://anonymous-volumes-extra.example.com'
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_WWW: www
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_GATEWAY: gateway
+          SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_SCHEDULER: scheduler
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
+        env_file:
+          - .coolify.anonymous-volumes.env
       empty-lists:
         image: 'nginx:alpine'
         container_name: empty-lists-referenceservice00000001
@@ -3784,6 +4014,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -3845,6 +4076,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -3906,6 +4138,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
@@ -3937,6 +4170,7 @@
           SERVICE_NAME_DB: db
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_ANONYMOUS_VOLUMES: anonymous-volumes
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended

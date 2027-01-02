@@ -652,6 +652,32 @@ function keepSavedComposeNamedVolume(Stringable $source, string $mountPath, stri
 }
 
 /**
+ * Whether a Compose volume is anonymous: it has a container path, but no volume name and no host path.
+ * Before compose_parsing_version 6, the parsers mount the host directory with the same path for the short syntax,
+ * and the shared volume "{uuid}_" for the long syntax.
+ *
+ * @param  string|array<string, mixed>  $volume  The volume as written in the Compose file
+ * @param  string  $target  The container path with the values of its variables (resolveComposeVolumeTarget())
+ */
+function isComposeAnonymousVolume(string|array $volume, string $target): bool
+{
+    if (is_array($volume)) {
+        return data_get($volume, 'type') === 'volume' && blank(data_get($volume, 'source'));
+    }
+    // A colon in a variable, for example ${DATA:-/data}, does not separate a source from a container path.
+    $separators = preg_replace(COMPOSE_VOLUME_VARIABLE_PATTERN, '', $volume);
+
+    return ! str_contains($separators.$target, ':') && str_starts_with($target, '/');
+}
+
+function warnAboutAnonymousDockerSocket(Application|Service $resource, string $target): void
+{
+    if ($target === '/var/run/docker.sock') {
+        $resource->addComposeVolumeWarning('The volume /var/run/docker.sock has no host path, so the container does not get the Docker socket of the server. To mount it, use /var/run/docker.sock:/var/run/docker.sock.');
+    }
+}
+
+/**
  * The environment variables that Coolify writes to the `.env` file, where Docker Compose reads the variables of the Compose file.
  */
 function composeEnvironmentVariablesQuery(Application|Service $resource, bool $isPreview = false): mixed
@@ -2010,6 +2036,13 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         // Without is_directory, a bind without content is a directory. An explicit `is_directory: false` stays a file.
                         $isDirectory = is_null($isDirectory) ? is_null($content) : (bool) $isDirectory;
                     }
+                }
+                if ((int) $resource->compose_parsing_version >= 6 && isComposeAnonymousVolume($volume, (string) $target)) {
+                    warnAboutAnonymousDockerSocket($resource, (string) $target);
+                    // Docker makes the volume, so it gets no row.
+                    $volumesParsed->put($index, is_string($volume) ? $target->value() : $volume);
+
+                    continue;
                 }
                 if ($type->value() === 'bind') {
                     if (in_array($source->value(), ['/var/run/docker.sock', '/tmp', '/tmp/'], true)) {
@@ -3509,6 +3542,13 @@ function serviceParser(Service $resource): Collection
                         // Without is_directory, a bind without content is a directory. An explicit `is_directory: false` stays a file.
                         $isDirectory = is_null($isDirectory) ? is_null($content) : (bool) $isDirectory;
                     }
+                }
+                if ((int) $resource->compose_parsing_version >= 6 && isComposeAnonymousVolume($volume, (string) $target)) {
+                    warnAboutAnonymousDockerSocket($resource, (string) $target);
+                    // Docker makes the volume, so it gets no row.
+                    $volumesParsed->put($index, is_string($volume) ? $target->value() : $volume);
+
+                    continue;
                 }
                 if ($type->value() === 'bind') {
                     if (in_array($source->value(), ['/var/run/docker.sock', '/tmp', '/tmp/'], true)) {
