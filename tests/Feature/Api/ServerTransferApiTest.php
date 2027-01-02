@@ -353,6 +353,12 @@ describe('POST /api/v1/servers/import with an unsafe bundle', function () {
         Queue::assertNotPushed(ValidateAndInstallServerJob::class);
         Process::assertNothingRan();
     })->with([
+        'unsafe database run options' => [function (array &$bundle) {
+            $bundle['projects'][0]['environments'][0]['databases'] = [[
+                'uuid' => 'db-uuid', 'type' => 'StandalonePostgresql',
+                'attributes' => ['name' => 'postgres', 'postgres_password' => 'password', 'postgres_user' => 'postgres', 'postgres_db' => 'app', 'image' => 'postgres:16', 'custom_docker_run_options' => '--hostname=$(hostname)'],
+            ]];
+        }, 'The projects.0.environments.0.databases.0.attributes.custom_docker_run_options field format is invalid. Change it on the source instance, then export the server again.'],
         'server uuid with shell syntax' => [function (array &$bundle) {
             $bundle['server']['uuid'] = 'x;id;#';
         }, 'server.uuid is not a valid id'],

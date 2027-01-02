@@ -285,6 +285,12 @@ class ServerTransferBundle
                 }
 
                 foreach (self::items($environment['databases'] ?? null) as $d => $database) {
+                    $options = data_get($database, 'attributes.custom_docker_run_options');
+                    $optionErrors = [];
+                    self::check($optionErrors, "{$at}.databases.{$d}.attributes.custom_docker_run_options", $options, ValidationPatterns::shellSafeCommandRules(2000));
+                    foreach ($optionErrors as $message) {
+                        $errors[] = $message.' Change it on the source instance, then export the server again.';
+                    }
                     self::checkDatabasePorts($errors, "{$at}.databases.{$d}", (array) ($database['attributes'] ?? []));
                     self::checkStorages($errors, "{$at}.databases.{$d}", $database);
                     self::checkScheduledBackups($errors, "{$at}.databases.{$d}", $database);
