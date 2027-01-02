@@ -13,6 +13,8 @@ use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
@@ -119,13 +121,17 @@ it('removes the old value of a locked resource variable from the stored compose'
     $model = $this->{$resource};
     $variable = $model->environment_variables()->where('key', 'LOCKED_TOKEN')->firstOrFail();
     $path = str_replace(['{resource}', '{uuid}', '{env}'], [$resource.'s', $model->uuid, $variable->uuid], $path);
+    if ($method === 'DELETE') {
+        // The API deletes a variable of the Compose file only when another row has its key.
+        DB::table('environment_variables')->insert(['uuid' => 'legacy-copy', 'value' => null] + Arr::except($variable->getAttributes(), ['id']));
+    }
 
     $this->withToken($this->token)->json($method, '/api/v1/'.$path, $payload)->assertSuccessful();
 
     expect(storedGeneratedCompose($model))->not->toContain('resource-locked-value');
 })->with(['service', 'application'])->with([
     'new value' => ['PATCH', '{resource}/{uuid}/envs', ['key' => 'LOCKED_TOKEN', 'value' => 'resource-new-value']],
-    'deleted' => ['DELETE', '{resource}/{uuid}/envs/{env}', []],
+    'deleted while a copy stays' => ['DELETE', '{resource}/{uuid}/envs/{env}', []],
 ]);
 
 it('removes the value of a variable that gets locked from the stored compose', function (string $resource) {

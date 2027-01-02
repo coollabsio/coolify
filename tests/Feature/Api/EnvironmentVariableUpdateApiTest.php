@@ -12,6 +12,7 @@ use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
@@ -614,6 +615,7 @@ describe('env PATCH keeps the value when value is omitted', function () {
 
         $env = EnvironmentVariable::create([
             'key' => 'KEEP_ME',
+            'is_required' => true,
             'value' => 'secret-value',
             'resourceable_type' => $resource->getMorphClass(),
             'resourceable_id' => $resource->id,
@@ -633,6 +635,10 @@ describe('env PATCH keeps the value when value is omitted', function () {
             ->and((bool) $env->is_literal)->toBeTrue();
 
         $send(['key' => 'KEEP_ME', 'value' => 'new-value']);
+
+        $empty = ['key' => 'KEEP_ME', 'value' => $bulk ? null : ''];
+        $this->withHeaders($this->headers)->patchJson($url, $bulk ? ['data' => [$empty]] : $empty)
+            ->assertUnprocessable()->assertJsonPath('errors.value.0', 'Required environment variables cannot be empty.');
 
         expect($env->fresh()->value)->toBe('new-value');
     })->with([
@@ -826,3 +832,26 @@ describe('compose_services on application and service env APIs', function () {
         expect($service->environment_variables()->where('key', 'SCOPED')->sole()->compose_services)->toBeNull();
     });
 });
+
+test('only the last copy used by generated Compose is protected', function (string $endpoint, string $model) {
+    $resource = $model::factory()->create([
+        'environment_id' => $this->environment->id,
+        'destination_id' => $this->destination->id,
+        'destination_type' => $this->destination->getMorphClass(),
+        ...($model === Service::class ? ['server_id' => $this->server->id] : []),
+    ]);
+    $compose = 'services: {web: {environment: {OTHER: "$KEEP_ME"}}}';
+    $resource->forceFill(['docker_compose' => $compose, 'docker_compose_raw' => $compose])->saveQuietly();
+    $env = $resource->environment_variables()->create(['key' => 'KEEP_ME', 'value' => 'saved', 'is_preview' => false]);
+    $url = "/api/v1/{$endpoint}/{$resource->uuid}/envs";
+    $this->withToken($this->bearerToken);
+    $this->deleteJson("$url/$env->uuid")->assertUnprocessable()
+        ->assertJsonPath('errors.env_uuid.0', 'Remove the environment variable from the Docker Compose file first.');
+    $copy = $env->fresh()->replicate();
+    $copy->uuid = 'legacy-copy';
+    DB::table('environment_variables')->insert($copy->getAttributes());
+    $this->deleteJson("$url/legacy-copy")->assertOk();
+    $resource->forceFill(['docker_compose' => 'services: ['])->saveQuietly();
+    $this->deleteJson("$url/$env->uuid")->assertOk();
+    expect($env->fresh())->toBeNull();
+})->with([['applications', Application::class], ['services', Service::class]]);

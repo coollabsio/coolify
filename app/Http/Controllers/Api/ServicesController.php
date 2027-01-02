@@ -38,6 +38,7 @@ use Spatie\Activitylog\Models\Activity;
 class ServicesController extends Controller
 {
     use Concerns\HandlesTagsApi;
+    use Concerns\ProtectsEnvironmentVariables;
     use Concerns\RequiresDeployAbility;
     use Concerns\RequiresDeployForOutsideHostPaths;
 
@@ -1630,6 +1631,7 @@ class ServicesController extends Controller
         }
 
         if ($request->has('value')) {
+            $this->validateVariableValue($env, $request->value);
             $env->value = $request->value;
         }
         if ($request->has('is_literal')) {
@@ -1788,10 +1790,13 @@ class ServicesController extends Controller
                 ], 422);
             }
             $key = str($item['key'])->trim()->replace(' ', '_')->value;
-            $env = $service->environment_variables()->updateOrCreate(
-                ['key' => $key],
-                $item
-            );
+            $env = $service->environment_variables()->firstOrCreate(['key' => $key, 'is_preview' => false], $item);
+            if (! $env->wasRecentlyCreated) {
+                if (array_key_exists('value', $item)) {
+                    $this->validateVariableValue($env, $item['value']);
+                }
+                $env->update($item);
+            }
 
             $updatedEnvs->push($this->removeSensitiveData($env));
         }
@@ -2000,6 +2005,7 @@ class ServicesController extends Controller
                 response: 404,
                 ref: '#/components/responses/404',
             ),
+            new OA\Response(response: 422, ref: '#/components/responses/422'),
         ]
     )]
     public function delete_env_by_uuid(Request $request)
@@ -2025,6 +2031,7 @@ class ServicesController extends Controller
             return response()->json(['message' => 'Environment variable not found.'], 404);
         }
 
+        $this->validateVariableDeletion($env, $service->docker_compose);
         $envKey = $env->key;
         $envUuid = $env->uuid;
         $env->forceDelete();

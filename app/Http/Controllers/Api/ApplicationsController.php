@@ -53,6 +53,7 @@ use Spatie\Url\Url;
 class ApplicationsController extends Controller
 {
     use Concerns\HandlesTagsApi;
+    use Concerns\ProtectsEnvironmentVariables;
     use Concerns\RequiresDeployAbility;
     use Concerns\RequiresDeployForOutsideHostPaths;
     use HandlesTerminalApi;
@@ -4861,6 +4862,7 @@ class ApplicationsController extends Controller
         }
 
         if ($request->has('value')) {
+            $this->validateVariableValue($env, $request->value);
             $env->value = $request->value;
         }
         $env->fill($request->only(['is_literal', 'is_multiline', 'is_shown_once', 'is_runtime', 'is_buildtime', 'comment', 'compose_services']));
@@ -5062,6 +5064,7 @@ class ApplicationsController extends Controller
                 }
             }
             if ($item->has('value')) {
+                $this->validateVariableValue($env, $item->get('value'));
                 $env->value = $item->get('value');
             }
             $env->fill($item->only(['is_literal', 'is_multiline', 'is_shown_once', 'is_runtime', 'is_buildtime', 'comment', 'compose_services'])->all());
@@ -5305,6 +5308,7 @@ class ApplicationsController extends Controller
                 response: 404,
                 ref: '#/components/responses/404',
             ),
+            new OA\Response(response: 422, ref: '#/components/responses/422'),
         ]
     )]
     public function delete_env_by_uuid(Request $request)
@@ -5335,6 +5339,7 @@ class ApplicationsController extends Controller
                 'message' => 'Environment variable not found.',
             ], 404);
         }
+        $this->validateVariableDeletion($found_env, $application->docker_compose);
         $envKey = $found_env->key;
         $envUuid = $found_env->uuid;
         $found_env->forceDelete();

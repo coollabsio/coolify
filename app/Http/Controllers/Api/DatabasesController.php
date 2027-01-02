@@ -48,6 +48,7 @@ class DatabasesController extends Controller
 {
     use Concerns\HandlesDatabaseImportsApi;
     use Concerns\HandlesTagsApi;
+    use Concerns\ProtectsEnvironmentVariables;
     use Concerns\RequiresDeployAbility;
     use Concerns\RequiresDeployForOutsideHostPaths;
 
@@ -4228,6 +4229,7 @@ class DatabasesController extends Controller
         }
 
         if ($request->has('value')) {
+            $this->validateVariableValue($env, $request->value);
             $env->value = $request->value;
         }
         if ($request->has('is_literal')) {
@@ -4381,10 +4383,13 @@ class DatabasesController extends Controller
                 ], 422);
             }
             $key = str($item['key'])->trim()->replace(' ', '_')->value;
-            $env = $database->environment_variables()->updateOrCreate(
-                ['key' => $key],
-                $item
-            );
+            $env = $database->environment_variables()->firstOrCreate(['key' => $key, 'is_preview' => false], $item);
+            if (! $env->wasRecentlyCreated) {
+                if (array_key_exists('value', $item)) {
+                    $this->validateVariableValue($env, $item['value']);
+                }
+                $env->update($item);
+            }
 
             $updatedEnvs->push($this->removeSensitiveEnvData($env));
         }
