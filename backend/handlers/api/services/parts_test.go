@@ -87,6 +87,19 @@ func TestPartUpdates(t *testing.T) {
 		if len(jobs) != 1 || jobs[0] != `App\Actions\Database\StartDatabaseProxy` {
 			t.Fatalf("jobs while running: %v", jobs)
 		}
-
+		if _, err := api.DB.Exec("UPDATE service_databases SET status='exited',is_public=false WHERE uuid='db'"); err != nil {
+			t.Fatal(err)
+		}
+		patch(t, UpdateDatabase, `{"is_public":true}`, 422)
+		if len(jobs) != 1 {
+			t.Fatalf("jobs of a refused change: %v", jobs)
+		}
+		if _, err := api.DB.Exec("UPDATE service_databases SET status='running:healthy' WHERE uuid='db'"); err != nil {
+			t.Fatal(err)
+		}
+		patch(t, UpdateDatabase, `{"is_public":true}`, 200)
+		if len(jobs) != 2 || jobs[1] != `App\Actions\Database\StartDatabaseProxy` {
+			t.Fatalf("jobs after the change: %v", jobs)
+		}
 	})
 }

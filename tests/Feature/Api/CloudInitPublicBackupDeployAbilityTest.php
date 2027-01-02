@@ -187,6 +187,7 @@ test('service database is_public change needs the deploy permission', function (
         'name' => 'postgres',
         'service_id' => $service->id,
         'image' => 'postgres:17-alpine',
+        'status' => 'running:healthy',
         'is_public' => false,
     ]);
 
@@ -213,6 +214,7 @@ test('service database is_public sent as a number or string starts or stops the 
         'name' => 'postgres',
         'service_id' => $service->id,
         'image' => 'postgres:17-alpine',
+        'status' => 'running:healthy',
         'is_public' => $wasPublic,
         'public_port' => 25433,
     ]);

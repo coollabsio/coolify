@@ -96,7 +96,7 @@ func ProxyUpdate(in apiwrite.Input, record *apiwrite.Record) ProxyChange {
 		CheckPort:      public && (in.Has("is_public") || in.Has("public_port")),
 		stateChanged:   was != public,
 		requiresDeploy: settings || was != public,
-		stopped:        public && !was && !running && record.Model.Type != "service_database",
+		stopped:        public && !was && !running,
 	}
 	switch {
 	case was && !public:

@@ -357,6 +357,12 @@ class ServiceDatabasesController extends Controller
                 'errors' => ['public_port' => ['A public port is required when the database is public.']],
             ], 422);
         }
+        if ($isPublic && ! $wasPublic && ! str($serviceDatabase->status)->startsWith('running')) {
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors' => ['is_public' => ['Database must be started to be publicly accessible.']],
+            ], 422);
+        }
         if ($changesPublicAccess && $isPublic && $publicPort && isPublicPortAlreadyUsed($server, (int) $publicPort, $serviceDatabase)) {
             return response()->json(['message' => 'Public port already used by another database.'], 400);
         }

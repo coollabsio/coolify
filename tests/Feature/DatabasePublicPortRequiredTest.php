@@ -510,6 +510,34 @@ test('a write-only token can send unchanged public port and timeout values', fun
     StopDatabaseProxy::assertNotPushed();
 })->with('public port API endpoints');
 
+test('the API makes only a running database public', function (string $endpoint, string $status, bool $allowed) {
+    [$database, $url] = publicPortTestDatabaseEndpoint($this, $endpoint, ['status' => $status, 'is_public' => false, 'public_port' => 25432]);
+
+    $response = $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team))->patchJson($url, ['is_public' => true]);
+
+    if ($allowed) {
+        $response->assertOk();
+    } else {
+        $response->assertUnprocessable()->assertJsonPath('errors.is_public.0', 'Database must be started to be publicly accessible.');
+    }
+    expect((bool) $database->fresh()->is_public)->toBe($allowed);
+    StartDatabaseProxy::assertPushed($allowed ? 1 : 0);
+})->with('public port API endpoints')->with([
+    'stopped' => ['exited', false],
+    'running' => ['running:healthy', true],
+]);
+
+test('the API keeps a stopped public database public when the request repeats the value', function (string $endpoint) {
+    [$database, $url] = publicPortTestDatabaseEndpoint($this, $endpoint, ['status' => 'exited', 'is_public' => true, 'public_port' => 25432]);
+
+    $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team))
+        ->patchJson($url, ['is_public' => true, 'description' => 'changed'])
+        ->assertOk();
+
+    expect($database->fresh()->description)->toBe('changed');
+    StartDatabaseProxy::assertNotPushed();
+})->with('public port API endpoints');
+
 test('the API rejects a public port used by a database of another type with the same id', function () {
     $postgresql = create_standalone_postgresql($this->environment->id, $this->destination, ['is_public' => true, 'public_port' => 25432]);
     $mysql = create_standalone_mysql($this->environment->id, $this->destination, ['is_public' => true, 'public_port' => 25433]);
