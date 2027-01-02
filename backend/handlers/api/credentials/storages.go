@@ -175,7 +175,7 @@ func checkConnection(c *apiwrite.Call, storage *apiwrite.Record) error {
 	storage.SetRaw("unusable_email_sent", nil)
 	failure, err := storageprobe.Check(c.Unit, live.ForCall(c), c.AdvancedSettingsURL(), storage)
 	if err == nil && failure != "" {
-		err = apiwrite.FailMessage(422, "The connection test failed, so nothing was saved. "+failure)
+		err = apiwrite.InvalidField("is_usable", "The connection test failed, so nothing was saved. "+failure)
 	}
 	return err
 }
@@ -246,9 +246,9 @@ func UpdateStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := record.Fill(attributes); err != nil {
 		return nil, err
 	}
-	connects := slices.ContainsFunc(record.Dirty(), func(column string) bool { return slices.Contains(connectionColumns, column) })
-	// Another SFTP server clears is_usable, also when the request sets it.
-	usable := in.Boolean("is_usable", false) || apiwrite.Bool(record.Get("is_usable"))
+	connects := slices.ContainsFunc(connectionColumns, func(column string) bool { return record.Original(column) != record.Get(column) })
+	// A changed SFTP endpoint clears is_usable during Fill. Use the previous state when the request omits it.
+	usable := in.Boolean("is_usable", wasUsable)
 	if usable && (connects || !wasUsable) {
 		if err := checkConnection(c, record); err != nil {
 			return nil, err

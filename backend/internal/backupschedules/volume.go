@@ -106,7 +106,7 @@ func (v *Volume) destinations() Destinations {
 
 // selectable is selectableS3Storages(): the usable storages of the team and the current destinations, by name.
 func (v *Volume) selectable(u *apiwrite.Unit) (available []*models.S3Storage, selected []int64, err error) {
-	list, err := v.destinations().Selected(u)
+	list, err := v.destinations().Selected(u, v.Team)
 	if err != nil {
 		return nil, nil, err
 	}

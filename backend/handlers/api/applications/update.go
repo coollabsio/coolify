@@ -2,8 +2,10 @@ package applications
 
 import (
 	"errors"
+	"html"
 	"maps"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -14,7 +16,11 @@ import (
 	"app/internal/createapplication"
 	"app/internal/deployqueue"
 	"app/internal/dns"
+	"app/internal/domains"
 	"app/internal/gitsource"
+	"app/internal/loadcompose"
+	"app/internal/phpvalue"
+	"app/internal/remote"
 	"app/internal/sqltext"
 	"app/models"
 )
@@ -27,9 +33,11 @@ type change struct {
 	app      *application.Application
 	settings *apiwrite.Map // The columns of application_settings in the request.
 
-	source     *apiwrite.Record // The new git source.
-	repository *gitsource.Resolved
-	domains    *php.Array // The new docker_compose_domains.
+	pack                           string
+	labelsWritable, changesDomains bool
+	source                         *apiwrite.Record // The new git source.
+	repository                     *gitsource.Resolved
+	domains                        *php.Array // The new docker_compose_domains.
 }
 
 // Update is update_by_uuid().
@@ -354,6 +362,16 @@ func (u *change) checkCredentials() error {
 func (u *change) checkSettings() error {
 	c, in, app := u.c, u.in, u.app
 	u.settings = settingsOf(in)
+	u.pack = app.Text("build_pack")
+	if in.Has("build_pack") {
+		u.pack = in.Text("build_pack")
+	}
+	const managed = "is_container_label_readonly_enabled"
+	u.labelsWritable = !apiwrite.Bool(app.Settings.Get(managed)) && !apiwrite.Bool(u.settings.Get(managed)) && u.pack != "dockercompose" && !in.Has("custom_labels")
+	u.changesDomains = in.Has("domains") && phpvalue.OrEmpty(compose.NormalizeDomains(in.Text("domains"))) != phpvalue.OrEmpty(compose.NormalizeDomains(app.Text("fqdn")))
+	if u.labelsWritable && u.changesDomains {
+		return apiwrite.InvalidField("domains", writableLabelsMessage)
+	}
 	if err := checkPrefix(c, u.settings, app.Server.ID, app); err != nil {
 		return err
 	}
@@ -420,10 +438,70 @@ func (u *change) checkBasicAuth() error {
 	return apiwrite.Fail(http.StatusUnprocessableEntity, apiwrite.M("message", "Validation failed.", "errors", errs))
 }
 
+const writableLabelsMessage = "Domains cannot be edited while container labels are writable. Set domains in the Labels section on General."
+
+func (u *change) checkRedirect() error {
+	in, app := u.in, u.app
+	redirect := app.Text("redirect")
+	if in.Has("redirect") {
+		redirect = in.Text("redirect")
+	}
+	changed := redirect != app.Text("redirect")
+	if redirect != "www" && redirect != "non-www" {
+		return nil
+	}
+	if !changed && (!u.changesDomains || u.pack == "dockercompose") {
+		return nil
+	}
+	if u.pack == "dockercompose" {
+		return apiwrite.InvalidField("redirect", "Set the redirect direction per compose service.")
+	}
+	value := app.Text("fqdn")
+	if in.Has("domains") {
+		value = in.Text("domains")
+	}
+	base := compose.DomainList(&value)
+	paired := domains.RedirectPairs(base)
+	if len(paired) > len(base) {
+		if u.labelsWritable {
+			return apiwrite.InvalidField("redirect", writableLabelsMessage)
+		}
+		value = phpvalue.OrEmpty(compose.NormalizeDomains(strings.Join(paired, ",")))
+		if errs := compose.DomainErrors(value); len(errs) > 0 {
+			return apiwrite.Fail(422, apiwrite.M("message", "Validation failed.", "errors", apiwrite.M("domains", errs)))
+		}
+		if err := checkConflicts(u.c, paired[len(base):], app.UUID(), in.Boolean("force_domain_override", false)); err != nil {
+			return err
+		}
+		in.Set("domains", value)
+	}
+	if changed {
+		addresses, err := dns.ServerAddresses(u.c.Ctx, u.c.Tx, app.Server.ID)
+		if err != nil {
+			return err
+		}
+		if message := domains.MissingRedirectMessage(paired, addresses.Target); message != "" {
+			return apiwrite.InvalidField("redirect", message)
+		}
+	}
+	return nil
+}
+
 func (u *change) checkDomains() error {
 	in, app := u.in, u.app
-	if app.Raw("build_pack") == "dockercompose" && in.Has("domains") {
-		return errDomainsOfCompose()
+	if in.Has("domains") {
+		if u.pack == "dockercompose" {
+			return errDomainsOfCompose()
+		}
+		// checkData already validated these on servers with a proxy.
+		if !app.Server.RunsProxy() {
+			if err := checkApplicationDomains(u.c, in, app.UUID()); err != nil {
+				return err
+			}
+		}
+	}
+	if err := u.checkRedirect(); err != nil {
+		return err
 	}
 	if !in.Has("docker_compose_domains") {
 		return nil
@@ -473,6 +551,12 @@ func (u *change) save() (*apiwrite.Response, error) {
 	for _, field := range app.Settings.Fields() {
 		before.Set(field, app.Settings.Raw(field))
 	}
+	oldLocation, oldDirectory := composePath(app)
+	previousPorts := mainPorts(app)
+	changedPack := u.pack != app.Text("build_pack")
+	if changedPack && u.pack != "nixpacks" && u.pack != "railpack" && !u.in.Has("is_static") {
+		u.in.Set("is_static", false)
+	}
 	forcesHTTPS, err := u.saveSettings()
 	if err != nil {
 		return nil, err
@@ -481,13 +565,35 @@ func (u *change) save() (*apiwrite.Response, error) {
 	if err := u.fill(); err != nil {
 		return nil, err
 	}
-	if u.routes(forcesHTTPS) {
+	if !u.in.Has("custom_nginx_configuration") {
+		spa := apiwrite.Bool(app.Settings.Get("is_spa"))
+		changedSPA := spa != apiwrite.Bool(before.Get("is_spa"))
+		if changedPack && u.pack == "static" || changedSPA {
+			if err := app.Set("custom_nginx_configuration", application.NginxConfiguration(changedSPA && spa)); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if u.pack != "dockercompose" && slices.Contains(app.Dirty(), "fqdn") {
+		if err := application.NormalizeApplicationDomains(app.Record); err != nil {
+			return nil, err
+		}
+	}
+	if u.routes(forcesHTTPS || previousPorts != mainPorts(app)) {
 		if err := setLabels(app); err != nil {
 			return nil, err
 		}
 	}
 	if err := c.SaveWithoutAudit(app.Record); err != nil {
 		return nil, err
+	}
+	location, directory := composePath(app)
+	reload := false
+	if u.pack == "dockercompose" && !apiwrite.Bool(app.Get("dockerfile")) && !apiwrite.Bool(app.Get("is_archive_source")) && (location != oldLocation || directory != oldDirectory) {
+		reload = true
+		if !c.P.HasAbility("deploy") {
+			return nil, apiwrite.FailMessage(403, "Missing required permissions: deploy. Changing the Compose path loads the file from the repository on the server, so it needs a token with the deploy permission.")
+		}
 	}
 	if len(app.Changed) == 0 {
 		app.Changed = changed
@@ -496,6 +602,25 @@ func (u *change) save() (*apiwrite.Response, error) {
 		if err := application.ReadHealthcheck(c.Unit, app.Record, app.Text("dockerfile"), false); err != nil {
 			return nil, err
 		}
+	}
+	if reload {
+		fields := slices.Clone(app.Changed)
+		old := app.Get("docker_compose_raw")
+		service := c.Acting()
+		cache, err := service.Cache()
+		if err != nil || service.Remote == nil {
+			return nil, apiwrite.InvalidField("docker_compose_location", "The Docker Compose file could not be loaded.")
+		}
+		redis, _ := cache.(remote.RedisCache)
+		_, err = loadcompose.LoadInto(c.Ctx, &loadcompose.Deps{DB: service.DB, Remote: service.Remote, HTTP: service.HTTP, Write: service, Cache: redis}, app.Record, loadcompose.Options{Unit: c.Unit})
+		if err != nil {
+			text := regexp.MustCompile(`(<br\s*/?>)+`).ReplaceAllString(err.Error(), " ")
+			return nil, apiwrite.InvalidField("docker_compose_location", html.UnescapeString(apiwrite.StripTags(text)))
+		}
+		if old != app.Get("docker_compose_raw") && !slices.Contains(fields, "docker_compose_raw") {
+			fields = append(fields, "docker_compose_raw")
+		}
+		app.Changed = fields
 	}
 	if err := resource.QueueChanges(hostnames); err != nil {
 		return nil, err
@@ -577,7 +702,15 @@ func (u *change) fill() error {
 	columns := in.Only(columnFields...)
 	columns.Delete("noindex_domains")
 	columns.Delete("docker_compose_domains")
-	if in.Has("domains") && app.Server.RunsProxy() {
+	if u.pack != app.Text("build_pack") {
+		if u.pack == "static" && !in.Has("ports_exposes") {
+			columns.Set("ports_exposes", "80")
+		}
+		if u.pack == "dockercompose" && !in.Has("docker_compose_location") && apiwrite.Blank(app.Get("docker_compose_location")) {
+			columns.Set("docker_compose_location", "/docker-compose.yaml")
+		}
+	}
+	if in.Has("domains") {
 		columns.Set("fqdn", in.Get("domains"))
 	}
 	if err := app.Fill(columns.Map); err != nil {
@@ -612,14 +745,30 @@ func (u *change) fill() error {
 	return app.SetNoindexDomains(list)
 }
 
+// PHP compares the static integer port strictly with the list of string ports.
+func mainPorts(app *application.Application) any {
+	if apiwrite.Bool(app.Settings.Get("is_static")) {
+		return 80
+	}
+	return app.Raw("ports_exposes")
+}
+
 // routes tells if the change needs new proxy labels.
-func (u *change) routes(forcesHTTPS bool) bool {
+func (u *change) routes(proxyChanged bool) bool {
 	if !apiwrite.Bool(u.app.Settings.Get("is_container_label_readonly_enabled")) || !u.app.Server.RunsProxy() {
 		return false
 	}
-	return forcesHTTPS || slices.ContainsFunc([]string{"domains", "noindex_domains", "is_http_basic_auth_enabled", "http_basic_auth_username", "http_basic_auth_password",
+	return proxyChanged || slices.ContainsFunc([]string{"domains", "noindex_domains", "is_http_basic_auth_enabled", "http_basic_auth_username", "http_basic_auth_password",
 		"http_basic_auth_hash_algorithm", "http_basic_auth_bcrypt_cost", "http_basic_auth_argon2id_memory_cost", "http_basic_auth_argon2id_time_cost"}, u.in.Has) ||
 		slices.ContainsFunc(u.app.Dirty(), func(field string) bool {
-			return slices.Contains([]string{"ports_exposes", "redirect", "replicas", "load_balancer_strategy", "is_sticky_session_enabled", "sticky_session_cookie_name", "sticky_session_max_age"}, field)
+			return slices.Contains([]string{"fqdn", "ip_allowlist", "redirect", "replicas", "load_balancer_strategy", "is_sticky_session_enabled", "sticky_session_cookie_name", "sticky_session_max_age"}, field)
 		})
+}
+
+func composePath(app *application.Application) (string, string) {
+	location := app.Text("docker_compose_location")
+	if !apiwrite.Bool(location) {
+		location = "/docker-compose.yaml"
+	}
+	return location, strings.TrimRight(app.Text("base_directory"), "/")
 }

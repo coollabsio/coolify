@@ -48,7 +48,7 @@ trait EnvironmentVariableProtection
 
                 // Check for variable references in values
                 foreach ($serviceEnvs as $env => $value) {
-                    if (is_string($value) && str_contains($value, '$'.$key)) {
+                    if (extractDockerComposeEnvironmentVariableReferences($value)->contains($key)) {
                         return [true, "Environment variable '{$key}' is referenced in the Docker Compose file."];
                     }
                 }

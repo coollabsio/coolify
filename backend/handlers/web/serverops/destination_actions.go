@@ -9,6 +9,7 @@ import (
 	"app/internal/destinations"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/serverstate"
 	"app/internal/sqltext"
 	"app/internal/webaction"
 	"app/internal/webauth"
@@ -40,9 +41,18 @@ func createDestination(c *webauth.Context, serverID int64) (uuid string, err err
 		if server == nil {
 			return webauth.Refusal("Server not found.")
 		}
-		settings, err := models.SettingsOf(u.Ctx, serverID)
+		settings, err := serverstate.Load(u.Ctx, u.Tx, serverID)
 		if err != nil {
 			return err
+		}
+		if problem, err := destinations.NetworkError(u, settings, in.Text("network")); err != nil {
+			return err
+		} else if problem != nil {
+			if !problem.Field {
+				return webauth.Refusal(problem.Message)
+			}
+			errs.Add("network", problem.Message)
+			return webaction.InvalidForm{Errors: errs}
 		}
 		kind, label := destinationKind(settings.IsSwarm())
 		taken, err := u.Exists(sqltext.Name(apiwrite.ModelOf(kind).Table)+" WHERE server_id=$1 AND network=$2", serverID, in.Text("network"))

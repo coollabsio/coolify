@@ -13,7 +13,7 @@ import (
 	"app/models"
 )
 
-var updateFields = strings.Fields(`name description ip port user private_key_uuid server_role is_build_server instant_validate proxy_type
+var updateFields = strings.Fields(`name description ip port user private_key_uuid validate_private_key server_role is_build_server instant_validate proxy_type
  concurrent_builds dynamic_timeout deployment_queue_limit server_disk_usage_notification_threshold server_disk_usage_check_frequency
  server_disk_usage_notification_interval_hours connection_timeout is_terminal_enabled wildcard_domain public_ipv4 public_ipv6 server_timezone
  backup_compression_cpu_percentage`)
@@ -29,6 +29,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	errs := in.Validate(messages(), append(connectionRules("nullable"),
+		apiwrite.F("validate_private_key", "boolean"),
 		apiwrite.F("concurrent_builds", "integer|min:1"),
 		apiwrite.F("dynamic_timeout", "integer|min:1"),
 		apiwrite.F("deployment_queue_limit", "integer|min:1"),
@@ -82,7 +83,8 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 	}
 	validate := apiwrite.Bool(in.Get("instant_validate"))
-	if validate || newKey {
+	testKey := newKey && in.Boolean("validate_private_key", true)
+	if validate || testKey {
 		address := in.Get("ip")
 		if address == nil {
 			address = apiwrite.ServerIP(server)
@@ -151,15 +153,13 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 			return nil, err
 		}
 	}
-	if newKey && moved {
-		// The saved login is for the old address, so there is nothing to keep. The validation shows whether the new one works.
-		validate = true
-	} else if newKey {
-		if err := checkKey(c, server.ID(), newKeyID, in.Text("user")); err != nil {
+	var probedKey string
+	if testKey {
+		probedKey, err = checkKey(c, server.ID(), newKeyID, in.Text("user"), ip, int(port), moved)
+		if err != nil {
 			return nil, err
 		}
 	}
-
 	if err := server.Fill(changes.Map); err != nil {
 		return nil, err
 	}
@@ -169,6 +169,15 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	// The events of the server can write to the settings row.
 	if err := models.Refresh(c.Ctx, settings); err != nil {
 		return nil, err
+	}
+	if probedKey != "" {
+		source := "tofu"
+		if settings.IsUsable {
+			source = "upgrade"
+		}
+		if err := models.Update(c.Ctx, settings, apiwrite.M("ssh_host_key", probedKey, "ssh_host_key_source", source, "ssh_host_key_trusted_at", c.Now())); err != nil {
+			return nil, err
+		}
 	}
 	if role != "" {
 		// Through the model: its events turn Sentinel off on a build server.
@@ -234,7 +243,7 @@ func transferredChanges(in apiwrite.Input, server *apiwrite.Record, keyUUID stri
 		{"port", apiwrite.Int(in.Get("port")) != apiwrite.ServerPort(server)},
 		{"private_key_uuid", in.Text("private_key_uuid") != keyUUID},
 	} {
-		if in.Filled(field.name) && field.changed {
+		if in.Has(field.name) && field.changed && (field.name != "private_key_uuid" || in.Filled(field.name)) {
 			errs.Add(field.name, "This field cannot be changed on a transferred server.")
 		}
 	}
@@ -242,24 +251,44 @@ func transferredChanges(in apiwrite.Input, server *apiwrite.Record, keyUUID stri
 }
 
 // checkKey refuses a private key that cannot connect, so the server keeps its key. It commits the unit.
-func checkKey(c *apiwrite.Call, server, key int64, user string) error {
+func checkKey(c *apiwrite.Call, server, key int64, user, ip string, port int, moved bool) (string, error) {
+	var probedKey string
 	acting := c.Acting()
 	cache, ok := acting.Remote.Cache.(remote.RedisCache)
 	if !ok {
-		return errors.New("servers: no Redis cache")
+		return "", errors.New("servers: no Redis cache")
 	}
 	env := &serverstate.Env{DB: c.Effects.Writer, Cache: cache, Remote: acting.Remote, Queue: acting.Queue, Write: acting, Now: c.Now, Cloud: c.Cloud}
 	c.SlowReply(keyCheckLimit)
 	if err := c.Commit(); err != nil {
-		return err
+		return "", err
 	}
 	state, err := serverstate.Load(c.Ctx, c.Tx, server)
 	if err != nil {
-		return err
+		return "", err
 	}
-	problem, err := env.CheckNewKey(c.Ctx, state, key, user)
+	var problem string
+	if moved {
+		// CheckNewKey retries the old key at the same endpoint. Only retry it at the saved address.
+		probe := *state
+		target := *state.Server
+		probe.Server = &target
+		target.ProbeAddress(ip, port)
+		target.PrivateKeyID.Int64, target.PrivateKeyID.Valid = key, true
+		if user != "" {
+			target.User = user
+		}
+		problem, err = env.ValidateConnection(c.Ctx, &probe)
+		probedKey = target.Settings.HostKey.String
+		if err == nil && problem != "" {
+			state.Settings.Reachable = target.Settings.Reachable
+			_, err = env.ValidateConnection(c.Ctx, state)
+		}
+	} else {
+		problem, err = env.CheckNewKey(c.Ctx, state, key, user)
+	}
 	if err == nil && problem != "" {
-		err = apiwrite.InvalidField("private_key_uuid", "The server is not reachable with this private key, so nothing was changed. "+problem)
+		err = apiwrite.InvalidField("private_key_uuid", "Server is not reachable. Check this documentation for further help. Error: "+problem)
 	}
-	return err
+	return probedKey, err
 }

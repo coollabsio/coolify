@@ -1,6 +1,7 @@
 package applications
 
 import (
+	"database/sql"
 	"errors"
 	"time"
 
@@ -8,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
 	"app/internal/deployresource"
+	"app/internal/handoff"
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/models"
@@ -102,6 +104,9 @@ func RemoveDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !c.P.HasAbility("deploy") {
+		return nil, apiwrite.FailMessage(403, "Missing required permissions: deploy. Removing the destination stops the containers of the application on that server, so it needs a token with the deploy permission.")
+	}
 	network, err := destination(c, c.Param("destination_uuid"))
 	if err != nil {
 		return nil, err
@@ -112,10 +117,15 @@ func RemoveDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if isPrimary(app, network) {
 		return nil, apiwrite.FailMessage(422, "Cannot remove the primary destination.")
 	}
-	if found, err := attached(c, app, network.ID); err != nil {
-		return nil, err
-	} else if !found {
+	var serverID int64
+	var serverName string
+	err = c.Tx.QueryRowContext(c.Ctx, `SELECT s.id,s.name FROM additional_destinations a JOIN servers s ON s.id=a.server_id
+ WHERE a.application_id=$1 AND a.standalone_docker_id=$2 AND s.team_id=$3 AND s.deleted_at IS NULL`, app.ID(), network.ID, c.P.TeamID).Scan(&serverID, &serverName)
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, apiwrite.NotFound("Destination")
+	}
+	if err != nil {
+		return nil, err
 	}
 	model, err := models.Of[models.Application](app.Record)
 	if err != nil {
@@ -127,9 +137,17 @@ func RemoveDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	env := &serverstate.Env{DB: c.DB, Remote: c.Remote, Write: c.Service, Now: c.Now, Cloud: c.Cloud}
-	responds, err := additionalservers.Detach(c.Unit, env, "api", c.P.TeamID, model, network.ID, network.ServerID)
+	responds, err := additionalservers.Detach(c.Unit, env, "api", c.P.TeamID, model, network.ID, serverID)
 	if failed, ok := errors.AsType[*remote.Error](err); ok {
-		return nil, apiwrite.FailMessage(409, "The containers on the server could not be stopped, so the destination stays attached. "+failed.Message)
+		if failed.Code != 255 {
+			return nil, apiwrite.FailMessage(422, failed.Message)
+		}
+		// SSH lost the server after the initial availability check.
+		responds = false
+		_, err = c.Tx.ExecContext(c.Ctx, "DELETE FROM additional_destinations WHERE application_id=$1 AND server_id=$2 AND standalone_docker_id=$3", app.ID(), serverID, network.ID)
+		if err == nil {
+			c.Dispatch(handoff.Job{Class: `App\Events\ApplicationStatusChanged`, Args: handoff.Args{"teamId": c.P.TeamID}})
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -137,10 +155,11 @@ func RemoveDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.Audit("api.application.destination_removed", apiwrite.M("team_id", c.P.TeamID, "application_uuid", app.UUID(), "destination_uuid", network.UUID)); err != nil {
 		return nil, err
 	}
+	warnings := []string{}
 	if !responds {
-		return apiwrite.Message(200, "Destination detached. The server does not respond, so the containers of this application may still run there.")
+		warnings = append(warnings, "Server "+serverName+" does not respond, so the containers of this application may still run there.")
 	}
-	return apiwrite.Message(200, "Destination detached.")
+	return apiwrite.JSON(200, apiwrite.M("message", "Destination detached.", "warnings", warnings))
 }
 
 func DeployDestination(c *apiwrite.Call) (*apiwrite.Response, error) {

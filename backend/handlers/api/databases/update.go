@@ -7,7 +7,7 @@ import (
 	"app/internal/databaseops"
 	"app/internal/databases"
 	"app/internal/envvars"
-	"app/internal/handoff"
+
 	"app/internal/lifecycle"
 	"app/models"
 )
@@ -24,7 +24,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	rules := append(databases.SharedRules("numeric|nullable|between:1024,65535"),
+	rules := append(databases.SharedRules(),
 		apiwrite.F(flags[0], "boolean"), apiwrite.F(flags[2], "boolean"), apiwrite.F(flags[1], "boolean"))
 	if errs := in.Validate(apiwrite.APIMessages(apiwrite.MessagesOf("combinedMessages()")), rules...); errs.Any() {
 		return nil, apiwrite.Invalid(errs)
@@ -70,10 +70,18 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 			return nil, apiwrite.InvalidField("is_log_drain_enabled", "Log drain is not enabled on the server. Enable it on the server first.")
 		}
 	}
-	if err := checkPublicAccess(c, in, database, server); err != nil {
+	proxy := databases.ProxyUpdate(in, database.Record)
+	if err := proxy.Authorize(c, missingDeploy); err != nil {
 		return nil, err
 	}
-
+	if err := proxy.Validate(); err != nil {
+		return nil, err
+	}
+	if proxy.CheckPort {
+		if err := databases.CheckPublicPort(c, server, proxy.Port, database.Record); err != nil {
+			return nil, err
+		}
+	}
 	e := databases.EngineOf(database.Record)
 	errs := in.Validate(apiwrite.APIMessages(nil), append(e.Rules(),
 		apiwrite.F("health_check_enabled", "boolean"),
@@ -86,9 +94,9 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := e.DecodeConfig(in); err != nil {
 		return nil, err
 	}
-	if e.Name == "influxdb" && apiwrite.Bool(database.Raw("started_at")) {
+	if (e.Name == "influxdb" || e.Name == "clickhouse") && apiwrite.Bool(database.Raw("started_at")) {
 		for _, name := range e.FieldNames() {
-			if in.Has(name) {
+			if in.Has(name) && in.Get(name) != database.Get(name) {
 				errs.Add(name, "This value can only be changed before the first start.")
 			}
 		}
@@ -98,13 +106,25 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, apiwrite.Invalid(errs)
 	}
 
+	if e.Name == "keydb" || e.Name == "dragonfly" {
+		field := string(e.Name) + "_password"
+		if in.Has(field) && in.Get(field) != database.Get(field) {
+			message, err := databases.PasswordOverride(c.Unit, database.Record, in.Get("keydb_conf"))
+			if err != nil {
+				return nil, err
+			}
+			if message != nil {
+				return nil, apiwrite.InvalidField(field, *message)
+			}
+		}
+	}
 	token := ""
 	if instantDeploy {
 		if token, err = lifecycle.ReserveDatabase(c.Unit, database.Record); err != nil {
 			return refused(err)
 		}
 	}
-	proxy := proxyChange(in, database.Record)
+
 	changes := only(in, allowed)
 	changed := changes.Keys()
 	redisPassword := changes.Get("redis_password")
@@ -122,9 +142,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 			return nil, err
 		}
 	}
-	if proxy != "" {
-		c.Dispatch(handoff.Job{Class: proxy, Args: handoff.Args{"database": database.Record.Ref()}})
-	}
+	proxy.Dispatch(c.Unit, database.Record)
 	if token != "" {
 		lifecycle.RestartReserved(c.Unit, database.Record, token)
 	}
@@ -132,47 +150,6 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	return apiwrite.Message(200, "Database updated.")
-}
-
-func checkPublicAccess(c *apiwrite.Call, in apiwrite.Input, database *apiwrite.Resource, server int64) error {
-	was := apiwrite.Bool(database.Get("is_public"))
-	public, port := was, database.Get("public_port")
-	if in.Has("is_public") {
-		public = apiwrite.Bool(in.Get("is_public"))
-	}
-	if in.Has("public_port") {
-		port = in.Get("public_port")
-	}
-	if proxyChange(in, database.Record) != "" && !c.P.HasAbility("deploy") {
-		return databases.ProxyForbidden(missingDeploy, public != was)
-	}
-	// A database that an older version made public without a port stays editable.
-	if !in.Has("is_public") && !in.Has("public_port") || !public {
-		return nil
-	}
-	if !apiwrite.Bool(port) {
-		return apiwrite.InvalidField("public_port", "A public port is required when the database is public.")
-	}
-	return databases.CheckPublicPort(c, server, port, database.Record)
-}
-
-// proxyChange is the proxy job that the request needs, or "" when it needs none.
-func proxyChange(in apiwrite.Input, database *apiwrite.Record) string {
-	was := apiwrite.Bool(database.Get("is_public"))
-	public := was
-	if in.Has("is_public") {
-		public = apiwrite.Bool(in.Get("is_public"))
-	}
-	if public != was {
-		if public {
-			return `App\Actions\Database\StartDatabaseProxy`
-		}
-		return `App\Actions\Database\StopDatabaseProxy`
-	}
-	if public && (databases.PublicValueChanged(in, database, "public_port") || databases.PublicValueChanged(in, database, "public_port_timeout")) {
-		return `App\Actions\Database\StartDatabaseProxy`
-	}
-	return ""
 }
 
 // saveRedisPassword is runtime_environment_variables()->updateOrCreate().

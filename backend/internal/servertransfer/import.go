@@ -46,13 +46,15 @@ func invalid(field string, messages ...string) error {
 type importer struct {
 	*apiwrite.Unit
 	Options
-	server       *models.Server
-	destinations []destination
-	made         map[string]map[string]*apiwrite.Record
-	zones        map[string]*models.DnsProviderZone // By the uuid in the bundle.
-	created      *apiwrite.Map
-	warnings     []any
-	sent         int // The number of warnings that came with the bundle.
+	server               *models.Server
+	destinations         []destination
+	made                 map[string]map[string]*apiwrite.Record
+	grants               map[string][]tokenGrant // By the source environment UUID.
+	existingEnvironments map[int64]bool
+	zones                map[string]*models.DnsProviderZone // By the uuid in the bundle.
+	created              *apiwrite.Map
+	warnings             []any
+	sent                 int // The number of warnings that came with the bundle.
 	// gitSources are the applications whose Git source needs a check: a system-wide one of the source instance, or one
 	// that this instance does not have.
 	gitSources []any
@@ -238,6 +240,13 @@ func (i *importer) write(bundle *apiwrite.Map, archive *models.Server) *apiwrite
 	i.runnerConfig(bundle.Get("github_runner_config"))
 	i.sharedVariables(phpvalue.At(bundle, "shared_environment_variables", "server"), "server", "server_id", i.server.ID)
 	i.teamVariables(phpvalue.ArrayItems(phpvalue.At(bundle, "shared_environment_variables", "team")))
+	// A new project creates its production environment before we map the bundle.
+	if len(i.grants) > 0 {
+		i.existingEnvironments = map[int64]bool{}
+		for _, env := range must(models.ListOwned[models.Environment](i.Ctx, i.Team, "id", "true")) {
+			i.existingEnvironments[env.ID] = true
+		}
+	}
 	for _, project := range phpvalue.ArrayItems(bundle.Get("projects")) {
 		i.project(asMap(project))
 	}

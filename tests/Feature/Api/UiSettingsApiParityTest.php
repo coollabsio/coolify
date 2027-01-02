@@ -220,9 +220,9 @@ describe('services', function () {
         expect($serviceApplication->fresh()->redirect)->toBe('www');
     });
 
-    test('service application PATCH rejects a www redirect without a www host', function () {
+    test('service application PATCH rejects a www redirect without a domain', function () {
         $serviceApplication = parityServiceApplication($this);
-        $serviceApplication->update(['fqdn' => 'https://example.com']);
+        $serviceApplication->update(['fqdn' => null]);
 
         $this->withHeaders($this->headers)
             ->patchJson("/api/v1/services/{$serviceApplication->service->uuid}/applications/{$serviceApplication->uuid}", [

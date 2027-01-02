@@ -437,3 +437,17 @@ var defaultMessages = map[string]string{
 	"url":                  "The :attribute field must be a valid URL.",
 	"uuid":                 "The :attribute field must be a valid UUID.",
 }
+
+// ResourceLimitRules mirrors SaveResourceLimits::apiRules for partial API writes.
+func ResourceLimitRules() []FieldRules {
+	const memory = `regex:/^\d+(\.\d+)?([kKmMgG]?[bB]?)$/`
+	return []FieldRules{
+		F("limits_memory", "string", memory),
+		F("limits_memory_swap", "string", `regex:/^(-1|\d+(\.\d+)?([kKmMgG]?[bB]?))$/`),
+		F("limits_memory_swappiness", "integer|min:0|max:100"),
+		F("limits_memory_reservation", "string", memory),
+		F("limits_cpus", "string", `regex:/^\d*\.?\d+$/`),
+		F("limits_cpuset", "nullable|string", `regex:/^\d+([,-]\d+)*$/`),
+		F("limits_cpu_shares", "integer|min:0"),
+	}
+}

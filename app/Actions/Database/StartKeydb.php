@@ -7,6 +7,7 @@ use App\Exceptions\DatabaseStartException;
 use App\Helpers\SslHelper;
 use App\Models\SslCertificate;
 use App\Models\StandaloneKeydb;
+use App\Support\DatabaseGeneralSettings;
 use App\Traits\ExecutesDatabaseStartCommands;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Spatie\Activitylog\Models\Activity;
@@ -110,7 +111,7 @@ class StartKeydb
                     'labels' => defaultDatabaseLabels($this->database)->toArray(),
                     'healthcheck' => $this->database->healthCheckConfiguration([
                         'CMD', 'keydb-cli',
-                        ...($this->configurationSetsRequirePass($this->database->keydb_conf) ? [] : ['--pass', $this->resolvedRedisPassword]),
+                        ...(DatabaseGeneralSettings::configurationSetsRequirePass($this->database->keydb_conf) ? [] : ['--pass', $this->resolvedRedisPassword]),
                         ...$this->database->healthCheckPortArguments($this->database->keydb_conf),
                         'ping',
                     ]),
@@ -293,7 +294,7 @@ class StartKeydb
         $passwordArgument = $this->requirePassArgument();
 
         if ($hasKeydbConf) {
-            $hasRequirePass = $this->configurationSetsRequirePass($this->database->keydb_conf);
+            $hasRequirePass = DatabaseGeneralSettings::configurationSetsRequirePass($this->database->keydb_conf);
 
             if ($hasRequirePass) {
                 $command = "keydb-server $keydbConfPath";

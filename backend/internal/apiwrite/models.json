@@ -867,6 +867,7 @@
         "casts": {
             "capabilities": "array",
             "metadata": "array",
+            "restrict_to_environments": "boolean",
             "token": "encrypted"
         }
     },

@@ -22,17 +22,24 @@ func messages() apiwrite.Messages {
 	return apiwrite.APIMessages(all)
 }
 
-// connectionRules are the rules that create and update share. ip is "required" or "nullable".
-func connectionRules(ip string) []apiwrite.FieldRules {
-	key := "string|" + ip
+// connectionRules are the rules that create and update share. The private key is optional on update.
+func connectionRules(keyRule string) []apiwrite.FieldRules {
+	ip := "string|required"
+	port := "integer|nullable|between:1,65535"
+	user := apiwrite.RulesOf("serverUsernameRules(required: false)")
+	if keyRule == "nullable" {
+		ip = "sometimes|required|string"
+		port = "sometimes|required|integer|between:1,65535"
+		user = append([]any{"sometimes"}, apiwrite.RulesOf("serverUsernameRules()")...)
+	}
 	return []apiwrite.FieldRules{
 		// The server name goes into one-line config files on the server.
 		apiwrite.F("name", append([]any{`not_regex:/[\x00-\x1F\x7F]/`}, apiwrite.RulesOf("nameRules(required: false, nullable: false)")...)...),
 		apiwrite.F("description", apiwrite.RulesOf("descriptionRules()")...),
-		apiwrite.F("ip", "string", ip, apiwrite.RuleFunc(apiwrite.ValidServerIP)),
-		apiwrite.F("port", "integer|nullable|between:1,65535"),
-		apiwrite.F("private_key_uuid", key),
-		apiwrite.F("user", apiwrite.RulesOf("serverUsernameRules(required: false)")...),
+		apiwrite.F("ip", ip, apiwrite.RuleFunc(apiwrite.ValidServerIP)),
+		apiwrite.F("port", port),
+		apiwrite.F("private_key_uuid", "string|"+keyRule),
+		apiwrite.F("user", user...),
 		apiwrite.F("server_role", "string|nullable|in:deployment,build,both"),
 		apiwrite.F("is_build_server", "boolean|nullable"),
 		apiwrite.F("instant_validate", "boolean|nullable"),

@@ -250,10 +250,6 @@ func (t *envTable) hardcodedProps(row envRow, scope string) inertia.Props {
 
 // envAutocomplete has the names of the shared variables that the user can see.
 func envAutocomplete(p *resources.Page) (inertia.Props, error) {
-	owner, err := envvars.OwnerOf(p.Unit, p.Record)
-	if err != nil {
-		return nil, err
-	}
 	keys := func(kind string, id any, visible bool) ([]string, error) {
 		out := []string{}
 		if !visible {
@@ -293,10 +289,11 @@ func envAutocomplete(p *resources.Page) (inertia.Props, error) {
 		}
 		serverURL = p.Path("shared-variables.server.show", "server_uuid", uuid)
 	}
-	vault, err := models.Exists[models.SecretManagerLink](p.Unit.Ctx, "resourceable_type=$1 AND resourceable_id=$2 AND name='default'", owner.Model.Class, owner.ID())
+	source, err := availableSource(p)
 	if err != nil {
 		return nil, err
 	}
+	vault := source != nil
 	vaultURL := any(nil)
 	if vault {
 		vaultURL = p.Link("environment-variables.vault-keys")

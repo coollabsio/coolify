@@ -165,6 +165,16 @@ func UpdateSentinel(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if in.Has("sentinel_token") && in.Text("sentinel_token") == "" {
 		return nil, apiwrite.InvalidField("sentinel_token", "Invalid sentinel token characters.")
 	}
+	if !settings.IsMetricsEnabled && in.Boolean("is_metrics_enabled", false) {
+		state, err := serverstate.Load(c.Ctx, c.Tx, server.ID())
+		if err != nil {
+			return nil, err
+		}
+		state.BuildSentinel = in.Boolean("is_build_server_sentinel_enabled", state.BuildSentinel)
+		if reason := servers.SentinelUnavailable(state); reason != "" {
+			return nil, apiwrite.InvalidField("is_metrics_enabled", reason)
+		}
+	}
 	if err := models.Update(c.Ctx, settings, given(in, fields)); err != nil {
 		return nil, err
 	}

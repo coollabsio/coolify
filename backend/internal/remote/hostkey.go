@@ -86,13 +86,23 @@ func (r *Runner) HostKeyMode(s *Server) string {
 	return "warn"
 }
 
+// ProbeAddress tests an unsaved endpoint without reading or replacing the saved endpoint's pin.
+func (s *Server) ProbeAddress(ip string, port int) {
+	s.IP, s.Port = NormalizeIP(ip), port
+	s.Settings.HostKey = sql.NullString{}
+	s.addressProbe = true
+}
+
 func (r *Runner) hostKeyOptions(ctx context.Context, s *Server) ([]string, error) {
 	// A job that loaded the server before an admin changed the host key must not connect with the old settings.
 	var key sql.NullString
 	var disabled, enforced bool
 	switch err := r.DB.QueryRowContext(ctx, hostKeyColumnsRead, s.Settings.ID).Scan(&key, &disabled, &enforced); {
 	case err == nil:
-		s.Settings.HostKey, s.Settings.HostKeyDisabled, s.Settings.HostKeyEnforced = key, disabled, enforced
+		s.Settings.HostKeyDisabled, s.Settings.HostKeyEnforced = disabled, enforced
+		if !s.addressProbe {
+			s.Settings.HostKey = key
+		}
 	case !errors.Is(err, sql.ErrNoRows):
 		return nil, fmt.Errorf("read host key settings: %w", err)
 	}
@@ -134,6 +144,17 @@ func (r *Runner) scanFailedKey(s *Server) string {
 func (r *Runner) LearnHostKey(ctx context.Context, s *Server, evenIfUnreachable bool) error {
 	mode := r.HostKeyMode(s)
 	if mode == "off" || phpvalue.Filled(s.Settings.HostKey.String) {
+		return nil
+	}
+	if s.addressProbe {
+		key, reason, err := r.ScanHostKey(ctx, s)
+		if err != nil {
+			return err
+		}
+		if key == "" && mode == "enforce" {
+			return &Error{"SSH connection failed: Coolify could not read the SSH host key of the server: " + reason, 255}
+		}
+		s.Settings.HostKey = sql.NullString{String: key, Valid: key != ""}
 		return nil
 	}
 	if _, failed, err := r.Cache.Get(ctx, r.scanFailedKey(s)); err != nil {

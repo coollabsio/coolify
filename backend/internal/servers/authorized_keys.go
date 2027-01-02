@@ -53,15 +53,16 @@ var lockedEdit = []string{
 // OldKeyNotFound is the exit code of [AddRotatedKey] when ~/.ssh/authorized_keys has no line with the old key.
 const OldKeyNotFound = 3
 
-// RemoveAuthorizedKey is AuthorizedKeys::remove(): it removes every line with
+// StopSentinelAndRemoveSSHKey stops Sentinel while SSH access is available, then removes every line with
 // the key of the server from ~/.ssh/authorized_keys of the SSH user. It is false
 // when another server record for the same host and user still uses the key. Call
 // Commit before, because it waits for the server.
-func RemoveAuthorizedKey(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting, key *models.PrivateKey) (bool, error) {
+func StopSentinelAndRemoveSSHKey(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting, key *models.PrivateKey) (bool, error) {
 	target, err := serverstate.Load(u.Ctx, u.Tx, server.ID)
 	if err != nil {
 		return false, err
 	}
+	StopSentinelBeforeDeletion(u.Ctx, u.Remote, target.Server, settings.IsSentinelEnabled)
 	if !acceptsKeyEdits(target) {
 		return false, errNoCommands
 	}

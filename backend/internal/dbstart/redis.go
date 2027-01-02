@@ -6,6 +6,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
+	"app/internal/databases"
 	"app/internal/envvars"
 	"app/internal/remote"
 	"app/internal/secretmanager"
@@ -94,7 +95,7 @@ func (s *start) keydb(variables []variable) {
 func (s *start) redisFamily(variables []variable, stored, target string) {
 	password, argument := s.serverPassword(variables, stored)
 	conf := s.conf(s.engine + "_conf")
-	own := requirePass.MatchString(s.Text(s.engine + "_conf"))
+	own := databases.RequirePass.MatchString(s.Text(s.engine + "_conf"))
 	command := s.engine + "-server"
 	if conf != "" {
 		path := s.directory() + "/" + s.engine + ".conf"

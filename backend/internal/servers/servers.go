@@ -221,3 +221,17 @@ func ThrottleValidation(u *apiwrite.Unit, team int64, ip string) (*apiwrite.Resp
 	}
 	return nil, nil
 }
+
+func SentinelUnavailable(s *serverstate.Server) string {
+	switch {
+	case s.IsBuild() && !s.BuildSentinel:
+		return "Sentinel is off on this build server."
+	case s.IsSwarm():
+		return "Sentinel does not run on Swarm servers."
+	case s.Server.Settings.ForceDisabled:
+		return "Sentinel does not run on a disabled server."
+	case s.IsTransferredAway():
+		return "Sentinel does not run on a server that was transferred to another Coolify instance."
+	}
+	return ""
+}

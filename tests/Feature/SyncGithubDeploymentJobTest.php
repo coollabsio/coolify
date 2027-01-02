@@ -317,8 +317,7 @@ it('shows an existing App how to add the deployments permission, and hides it af
     $this->actingAs($owner);
     session(['currentTeam' => $this->team]);
 
-    $page = fn () => Livewire::withQueryParams(['github_app_uuid' => $this->githubApp->uuid])
-        ->test(Change::class)
+    $page = fn () => Livewire::test(Change::class, ['github_app_uuid' => $this->githubApp->uuid])
         ->set('activeTab', 'permissions');
 
     $page()->assertSee('Not ready for GitHub deployments')

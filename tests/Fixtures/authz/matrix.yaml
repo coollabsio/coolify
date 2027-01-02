@@ -534,7 +534,7 @@ operations:
       token_write: 403
       token_delete: 403
       token_scoped_staging: 404
-  # Needs the delete ability and the write level.
+  # Needs the delete and deploy abilities and the write level.
   - operation: DELETE /api/v1/applications/{application}/destinations/{additional_destination}
     expect:
       owner: allow
@@ -552,7 +552,7 @@ operations:
       token_read_sensitive: 403
       token_deploy: 403
       token_write: 403
-      token_delete: allow
+      token_delete: 403
       token_scoped_staging: 404
   - operation: POST /api/v1/applications/{application}/restart
     expect:

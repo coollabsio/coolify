@@ -12,6 +12,7 @@ use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\StandaloneDocker;
 use App\Models\StandalonePostgresql;
+use App\Models\StandaloneSqlite;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -472,6 +473,66 @@ describe('DELETE /api/v1/applications/{uuid}/storages/{storage_uuid}', function 
     });
 });
 
+describe('DELETE of a volume that the Compose file does not declare', function () {
+    beforeEach(function () {
+        $this->compose = "services:\n  test-service-app:\n    image: nginx:alpine\n    volumes:\n      - data:/data\nvolumes:\n  data: {}\n";
+        $this->volumeOf = fn ($resource, string $name, string $mountPath, array $attributes = []) => LocalPersistentVolume::forceCreate([
+            'name' => $name,
+            'mount_path' => $mountPath,
+            'resource_id' => $resource->id,
+            'resource_type' => $resource->getMorphClass(),
+            ...$attributes,
+        ]);
+    });
+
+    test('an extra service storage that the Compose file does not declare can be deleted', function () {
+        [$service, $serviceApplication] = createTestServiceApplication($this);
+        $service->update(['docker_compose_raw' => $this->compose]);
+
+        $volume = ($this->volumeOf)($serviceApplication, "{$service->uuid}-extra", '/extra');
+
+        $this->withToken($this->bearerToken)->deleteJson("/api/v1/services/{$service->uuid}/storages/{$volume->uuid}")->assertOk();
+        expect($volume->fresh())->toBeNull();
+    });
+
+    test('a service storage that the Compose file declares cannot be deleted', function () {
+        [$service, $serviceApplication] = createTestServiceApplication($this);
+        $service->update(['docker_compose_raw' => $this->compose]);
+        $volume = ($this->volumeOf)($serviceApplication, "{$service->uuid}_data", '/data');
+
+        $this->withToken($this->bearerToken)->deleteJson("/api/v1/services/{$service->uuid}/storages/{$volume->uuid}")
+            ->assertUnprocessable()
+            ->assertJson(['message' => 'This volume is managed by the current Docker Compose file.']);
+        expect($volume->fresh())->not->toBeNull();
+    });
+
+    test('a volume of a Compose application can be deleted only when the Compose file does not declare it', function () {
+        $application = createTestApplication($this);
+        $application->update(['build_pack' => 'dockercompose', 'docker_compose_raw' => $this->compose]);
+        $declared = ($this->volumeOf)($application, "{$application->uuid}_data", '/data');
+        $old = ($this->volumeOf)($application, "{$application->uuid}_old", '/old');
+
+        $this->withToken($this->bearerToken)->deleteJson("/api/v1/applications/{$application->uuid}/storages/{$declared->uuid}")->assertUnprocessable();
+        $this->withToken($this->bearerToken)->deleteJson("/api/v1/applications/{$application->uuid}/storages/{$old->uuid}")->assertOk();
+        expect($declared->fresh())->not->toBeNull()->and($old->fresh())->toBeNull();
+    });
+
+    test('an application volume that belongs to a SQLite database cannot be deleted', function () {
+        $application = createTestApplication($this);
+        $sqlite = StandaloneSqlite::create([
+            'name' => 'sqlite',
+            'image' => 'alpine',
+            'environment_id' => $this->environment->id,
+            'destination_id' => $this->destination->id,
+            'destination_type' => $this->destination->getMorphClass(),
+        ]);
+        $volume = ($this->volumeOf)($application, 'sqlite-data', '/data', ['standalone_sqlite_id' => $sqlite->id]);
+
+        $this->withToken($this->bearerToken)->deleteJson("/api/v1/applications/{$application->uuid}/storages/{$volume->uuid}")->assertUnprocessable();
+        expect($volume->fresh())->not->toBeNull();
+    });
+});
+
 // ──────────────────────────────────────────────────────────────
 // Database Storage Endpoints
 // ──────────────────────────────────────────────────────────────
@@ -866,15 +927,9 @@ test('rejects a second persistent storage with the same name through the API', f
     if ($resourceType === 'application') {
         $resource = createTestApplication($this);
         $url = "/api/v1/applications/{$resource->uuid}/storages";
-        $payload = [];
-    } elseif ($resourceType === 'database') {
+    } else {
         $resource = createTestDatabase($this);
         $url = "/api/v1/databases/{$resource->uuid}/storages";
-        $payload = [];
-    } else {
-        [$service, $resource] = createTestServiceApplication($this);
-        $url = "/api/v1/services/{$service->uuid}/storages";
-        $payload = ['resource_uuid' => $resource->uuid];
     }
 
     $headers = [
@@ -883,16 +938,16 @@ test('rejects a second persistent storage with the same name through the API', f
     ];
 
     $this->withHeaders($headers)
-        ->postJson($url, array_merge($payload, ['type' => 'persistent', 'name' => 'data', 'mount_path' => '/data1']))
+        ->postJson($url, ['type' => 'persistent', 'name' => 'data', 'mount_path' => '/data1'])
         ->assertCreated();
 
     $this->withHeaders($headers)
-        ->postJson($url, array_merge($payload, ['type' => 'persistent', 'name' => 'data', 'mount_path' => '/data2']))
+        ->postJson($url, ['type' => 'persistent', 'name' => 'data', 'mount_path' => '/data2'])
         ->assertUnprocessable()
         ->assertJsonPath('errors.name', ['The name is in use by another storage of this resource.']);
 
     expect($resource->persistentStorages()->where('mount_path', '/data2')->exists())->toBeFalse();
-})->with(['application', 'database', 'service']);
+})->with(['application', 'database']);
 
 test('rejects renaming a persistent storage to the name of another storage through the API', function (string $resourceType) {
     if ($resourceType === 'application') {

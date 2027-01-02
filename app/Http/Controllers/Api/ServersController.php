@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Actions\Server\AuthorizedKeys;
 use App\Actions\Server\DeleteServer;
+use App\Actions\Server\SetServerPrivateKey;
 use App\Actions\Server\ValidateServer;
 use App\Enums\AccessLevel;
 use App\Enums\ProxyStatus;
@@ -73,9 +73,9 @@ class ServersController extends Controller
     private function transferredServerConnectionChanges(Request $request, ModelsServer $server): array
     {
         $changed = [
-            'ip' => $request->filled('ip') && ModelsServer::normalizeIp($request->input('ip')) !== ModelsServer::normalizeIp($server->getRawOriginal('ip')),
-            'user' => $request->filled('user') && (string) $request->input('user') !== (string) $server->user,
-            'port' => $request->filled('port') && (int) $request->input('port') !== (int) $server->port,
+            'ip' => $request->has('ip') && ModelsServer::normalizeIp((string) $request->input('ip')) !== ModelsServer::normalizeIp($server->getRawOriginal('ip')),
+            'user' => $request->has('user') && (string) $request->input('user') !== (string) $server->user,
+            'port' => $request->has('port') && (int) $request->input('port') !== (int) $server->port,
             'private_key_uuid' => $request->filled('private_key_uuid') && $request->input('private_key_uuid') !== $server->privateKey?->uuid,
         ];
 
@@ -710,7 +710,8 @@ class ServersController extends Controller
                         'ip' => ['type' => 'string', 'description' => 'The IP of the server.'],
                         'port' => ['type' => 'integer', 'description' => 'The port of the server.'],
                         'user' => ['type' => 'string', 'description' => 'The user of the server.'],
-                        'private_key_uuid' => ['type' => 'string', 'description' => 'The UUID of the private key.'],
+                        'private_key_uuid' => ['type' => 'string', 'description' => 'The UUID of the private key. Coolify tests the connection with a new key and keeps the old key when the test fails.'],
+                        'validate_private_key' => ['type' => 'boolean', 'default' => true, 'description' => 'Test the connection before a new private key is saved. Set it to false to save the key without a test, for example when the server is offline.'],
                         'server_role' => ['type' => 'string', 'enum' => ['deployment', 'build', 'both'], 'description' => 'Server role.'],
                         'is_build_server' => ['type' => 'boolean', 'deprecated' => true, 'description' => 'Deprecated: use server_role instead. true sets server_role to build, false changes a build server to both and leaves other roles unchanged. Must not conflict with server_role.'],
                         'instant_validate' => ['type' => 'boolean', 'description' => 'Instant validate.'],
@@ -764,7 +765,7 @@ class ServersController extends Controller
     )]
     public function update_server(Request $request)
     {
-        $allowedFields = ['name', 'description', 'ip', 'port', 'user', 'private_key_uuid', 'server_role', 'is_build_server', 'instant_validate', 'proxy_type', 'concurrent_builds', 'dynamic_timeout', 'deployment_queue_limit', 'server_disk_usage_notification_threshold', 'server_disk_usage_check_frequency', 'server_disk_usage_notification_interval_hours', 'connection_timeout', 'is_terminal_enabled', 'wildcard_domain', 'public_ipv4', 'public_ipv6', 'server_timezone', 'backup_compression_cpu_percentage'];
+        $allowedFields = ['name', 'description', 'ip', 'port', 'user', 'private_key_uuid', 'validate_private_key', 'server_role', 'is_build_server', 'instant_validate', 'proxy_type', 'concurrent_builds', 'dynamic_timeout', 'deployment_queue_limit', 'server_disk_usage_notification_threshold', 'server_disk_usage_check_frequency', 'server_disk_usage_notification_interval_hours', 'connection_timeout', 'is_terminal_enabled', 'wildcard_domain', 'public_ipv4', 'public_ipv6', 'server_timezone', 'backup_compression_cpu_percentage'];
 
         $teamId = getTeamIdFromToken();
         if (is_null($teamId)) {
@@ -778,10 +779,11 @@ class ServersController extends Controller
         $validator = customApiValidator($request->all(), [
             'name' => ['not_regex:'.self::SERVER_NAME_CONTROL_CHARACTERS_PATTERN, ...ValidationPatterns::nameRules(required: false, nullable: false)],
             'description' => ValidationPatterns::descriptionRules(),
-            'ip' => ['string', 'nullable', new ValidServerIp],
-            'port' => 'integer|nullable|between:1,65535',
+            'ip' => ['sometimes', 'required', 'string', new ValidServerIp],
+            'port' => ['sometimes', 'required', 'integer', 'between:1,65535'],
             'private_key_uuid' => 'string|nullable',
-            'user' => ValidationPatterns::serverUsernameRules(required: false),
+            'validate_private_key' => 'boolean',
+            'user' => ['sometimes', ...ValidationPatterns::serverUsernameRules()],
             'server_role' => 'string|nullable|in:deployment,build,both',
             'is_build_server' => 'boolean|nullable',
             'instant_validate' => 'boolean|nullable',
@@ -846,7 +848,8 @@ class ServersController extends Controller
         if ($endpointChanged && ModelsServer::sshEndpointInUse($newIp, $newPort, $server->id)) {
             return response()->json(['message' => 'A server with this IP/Domain and SSH port is already in use.'], 400);
         }
-        if ($request->instant_validate) {
+        $testsPrivateKey = $privateKeyChanged && $request->boolean('validate_private_key', true);
+        if ($request->instant_validate || $testsPrivateKey) {
             ModelsServer::throttleValidation($teamId, $request->ip ?? $server->ip);
         }
         if ($request->proxy_type) {
@@ -909,6 +912,16 @@ class ServersController extends Controller
             return $response;
         }
 
+        if ($testsPrivateKey) {
+            try {
+                SetServerPrivateKey::run($server, $privateKey, Arr::only($updateFields, ['ip', 'port', 'user']));
+            } catch (\Exception $e) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['private_key_uuid' => [htmlToPlainText($e->getMessage())]],
+                ], 422);
+            }
+        }
         $server->update($updateFields);
         if ($serverRole !== null) {
             // Update through the model: its events turn Sentinel off on a build server.
@@ -985,21 +998,21 @@ class ServersController extends Controller
             new OA\Parameter(
                 name: 'delete_from_provider',
                 in: 'query',
-                description: 'Also delete the server from its cloud provider (Hetzner, Vultr or DigitalOcean). This cannot be undone. Needs the deploy permission.',
+                description: 'Also delete the server from its cloud provider (Hetzner, Vultr, DigitalOcean or Hostinger). For Hostinger, auto-renewal is disabled, so Hostinger deletes the VPS at the end of the paid period. This cannot be undone. Needs the deploy permission.',
                 required: false,
                 schema: new OA\Schema(type: 'boolean', default: false)
             ),
             new OA\Parameter(
                 name: 'remove_ssh_key',
                 in: 'query',
-                description: 'Remove the public key of the server\'s SSH key from ~/.ssh/authorized_keys on the server before the server is deleted. The server must have no resources. If the key cannot be removed, the server is not deleted.',
+                description: 'Remove the public key of the server\'s SSH key from ~/.ssh/authorized_keys on the server before the server is deleted. The server must have no resources. Works with delete_from_provider=true when Hostinger is the only linked provider. If the key cannot be removed, the server is not deleted.',
                 required: false,
                 schema: new OA\Schema(type: 'boolean', default: false)
             ),
             new OA\Parameter(
                 name: 'remove_resources_from_server',
                 in: 'query',
-                description: 'With force=true, also remove the containers, volumes, and files of the resources from the server. Set it to false to delete the resources only from Coolify and leave them running on the server.',
+                description: 'Remove the containers, volumes, and files of the resources from the server when the resources are deleted. Applies with force=true, and with delete_from_provider=true when Hostinger is the only linked provider, because that VPS keeps running. Set it to false to delete the resources only from Coolify and leave them running on the server.',
                 required: false,
                 schema: new OA\Schema(type: 'boolean', default: true)
             ),
@@ -1093,6 +1106,7 @@ class ServersController extends Controller
                 'hetzner' => $server->hetzner_server_id,
                 'vultr' => $server->vultr_instance_id,
                 'digitalocean' => $server->digitalocean_droplet_id,
+                'hostinger' => $server->hostinger_virtual_machine_id,
             ]));
             if (empty($linkedProviders)) {
                 return response()->json(['message' => 'Server is not linked to a cloud provider.'], 422);
@@ -1108,8 +1122,14 @@ class ServersController extends Controller
             return $response;
         }
 
+        $deleteFromHetzner = $deleteFromProvider && (bool) $server->hetzner_server_id;
+        $deleteFromVultr = $deleteFromProvider && (bool) $server->vultr_instance_id;
+        $deleteFromDigitalOcean = $deleteFromProvider && (bool) $server->digitalocean_droplet_id;
+        $deleteFromHostinger = $deleteFromProvider && (bool) $server->hostinger_virtual_machine_id;
+
         // The key is removed before the server record, while the connection still works.
-        if ($removeSshKey && ! $deleteFromProvider) {
+        $shouldRemoveSshKey = $removeSshKey && ! DeleteServer::deletesCloudServerNow($deleteFromHetzner, $deleteFromVultr, $deleteFromDigitalOcean);
+        if ($shouldRemoveSshKey) {
             if ($server->definedResources()->count() > 0) {
                 return response()->json(['message' => 'Delete the resources of the server first, then delete the server with remove_ssh_key.'], 422);
             }
@@ -1118,7 +1138,7 @@ class ServersController extends Controller
             }
             $context = ['team_id' => $teamId, 'server_uuid' => $server->uuid, 'server_name' => $server->name, 'private_key_uuid' => $server->privateKey?->uuid];
             try {
-                $removed = AuthorizedKeys::remove($server, $server->privateKey);
+                $removed = DeleteServer::stopSentinelAndRemoveSshKey($server);
             } catch (\Throwable $e) {
                 auditLog('api.server.ssh_key_removed', [...$context, 'result' => 'failed'], 'warning');
 
@@ -1136,17 +1156,18 @@ class ServersController extends Controller
         $server->delete();
         DeleteServer::dispatch(
             $server->id,
-            $deleteFromProvider,
+            $deleteFromHetzner,
             $server->hetzner_server_id,
             $server->cloud_provider_token_id,
             $server->team_id,
-            $deleteFromProvider,
+            $deleteFromVultr,
             $server->vultr_instance_id,
-            $deleteFromProvider,
+            $deleteFromDigitalOcean,
             $server->digitalocean_droplet_id,
-            false,
-            null,
+            $deleteFromHostinger,
+            $server->hostinger_virtual_machine_id,
             $removeResourcesFromServer,
+            $shouldRemoveSshKey,
         );
 
         auditLog('api.server.deleted', [

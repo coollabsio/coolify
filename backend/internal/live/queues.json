@@ -14,7 +14,7 @@
         "App\\Actions\\Proxy\\StartProxy": {"self_hosted":"high","cloud":"deployments","arguments":["server","async","force","restarting"]},
         "App\\Actions\\Proxy\\StopProxy": {"self_hosted":"default","cloud":"default","arguments":["server","forceStop","timeout","restarting"]},
         "App\\Actions\\Server\\CleanupDocker": {"self_hosted":"high","cloud":"maintenance","arguments":["server","deleteUnusedVolumes","deleteUnusedNetworks","onlyAboveThreshold","pruneBuildCacheDuringDeployment"]},
-        "App\\Actions\\Server\\DeleteServer": {"self_hosted":"default","cloud":"default","arguments":["serverId","deleteFromHetzner","hetznerServerId","cloudProviderTokenId","teamId","deleteFromVultr","vultrInstanceId","deleteFromDigitalOcean","digitalOceanDropletId","deleteFromHostinger","hostingerVirtualMachineId","removeResourcesFromServer"]},
+        "App\\Actions\\Server\\DeleteServer": {"self_hosted":"default","cloud":"default","arguments":["serverId","deleteFromHetzner","hetznerServerId","cloudProviderTokenId","teamId","deleteFromVultr","vultrInstanceId","deleteFromDigitalOcean","digitalOceanDropletId","deleteFromHostinger","hostingerVirtualMachineId","removeResourcesFromServer","sentinelStopAttempted"]},
         "App\\Actions\\Server\\StartLogDrain": {"self_hosted":"high","cloud":"high","arguments":["server"]},
         "App\\Actions\\Server\\StartSentinel": {"self_hosted":"default","cloud":"default","arguments":["server","restart","latestVersion","customImage"]},
         "App\\Actions\\Server\\StopLogDrain": {"self_hosted":"default","cloud":"default","arguments":["server"]},

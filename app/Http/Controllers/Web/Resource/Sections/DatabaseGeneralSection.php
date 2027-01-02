@@ -18,7 +18,6 @@ use App\Models\Scopes\VisibleThroughAccessGrants;
 use App\Models\Server;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneInfluxdb;
-use App\Models\StandaloneKeydb;
 use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
@@ -72,10 +71,10 @@ class DatabaseGeneralSection extends Controller implements ResourceSection, Sect
             'kind' => str($database->type())->after('standalone-')->value(),
             'canUpdate' => $canUpdate,
             'configLink' => ConfigLinkProps::of($database),
-            // Redis and KeyDB save with the `manageEnvironment` ability (Livewire submit()).
-            'canSave' => Gate::allows(self::saveAbility($database), $database),
+            'canSave' => Gate::allows('update', $database),
             'hidden' => ! $canSeeCredentials,
             'startedAt' => (bool) $database->started_at,
+            'passwordOverride' => DatabaseGeneralSettings::passwordOverrideMessage($database),
             'serverMissing' => ! $server,
             'values' => $values,
             'redis' => $database instanceof StandaloneRedis ? [
@@ -149,7 +148,7 @@ class DatabaseGeneralSection extends Controller implements ResourceSection, Sect
     public function save(Request $request): JsonResponse
     {
         $database = $this->database($request);
-        $this->authorize(self::saveAbility($database), $database);
+        $this->authorize('update', $database);
 
         $values = $this->formValues($request, $database);
         if (filled($values['portsMappings'] ?? null)) {
@@ -543,11 +542,6 @@ class DatabaseGeneralSection extends Controller implements ResourceSection, Sect
         abort_unless($server instanceof Server, 404);
 
         return $server;
-    }
-
-    private static function saveAbility(Model $database): string
-    {
-        return $database instanceof StandaloneRedis || $database instanceof StandaloneKeydb ? 'manageEnvironment' : 'update';
     }
 
     /**

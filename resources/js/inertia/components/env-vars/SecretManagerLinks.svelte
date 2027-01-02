@@ -9,7 +9,9 @@
         hasTokens: boolean;
         /** Only for users who may update the resource. */
         tokens: { value: string; label: string }[];
-        link: {
+        /** An unavailable source (its token does not allow this environment) has no details. */
+        link: { unavailable: true } | {
+            unavailable: false;
             tokenUuid: string | null;
             provider: string | null;
             providerName: string | null;
@@ -20,7 +22,7 @@
             settings: Record<string, string>;
         } | null;
         /** The named sources other than `default` ({{vault.<source>.KEY}}), read-only: coolify.json and the API manage them. */
-        otherSources?: { uuid: string; name: string; providerName: string; tokenName: string; reference: string }[];
+        otherSources?: ({ name: string; reference: string } & ({ unavailable: true } | { unavailable: false; providerName: string; tokenName: string }))[];
         urls: Record<'token' | 'settings' | 'remove' | 'keys' | 'reference' | 'import', string>;
     };
 </script>
@@ -55,9 +57,10 @@
     let busy = $state<string | null>(null);
 
     // The saved settings as text: a reload of the variable list must not drop unsaved settings.
-    const savedSettings = $derived(JSON.stringify(secretManager.link?.settings ?? {}));
+    const savedSettings = $derived(link && !link.unavailable ? JSON.stringify(link.settings) : null);
     $effect.pre(() => {
-        settings = JSON.parse(savedSettings);
+        settings = savedSettings === null ? {} : JSON.parse(savedSettings);
+        if (savedSettings === null) resetKeys();
     });
 
     const filteredKeys = $derived(keySearch.trim() === '' ? keys : keys.filter((key) => key.toLowerCase().includes(keySearch.toLowerCase())));
@@ -74,7 +77,8 @@
     }
 
     async function selectToken(value: ListboxValue): Promise<void> {
-        const result = await submitJson(secretManager.urls.token, { integration_token_uuid: value, settings });
+        // An unavailable source hides its settings. Leave them out, so the server keeps the saved ones when access has returned.
+        const result = await submitJson(secretManager.urls.token, { integration_token_uuid: value, ...(link?.unavailable ? {} : { settings }) });
         errors = result.errors;
         if (result.ok) {
             resetKeys();
@@ -93,9 +97,11 @@
 
     async function loadKeys(): Promise<void> {
         busy = 'keys';
-        const result = await submitJson<{ keys?: string[]; invalid?: string[] }>(secretManager.urls.keys);
+        const result = await submitJson<{ keys?: string[]; invalid?: string[]; unavailable?: boolean }>(secretManager.urls.keys);
         busy = null;
-        if (result.ok && result.body?.keys) {
+        if (result.body?.unavailable) {
+            reload();
+        } else if (result.ok && result.body?.keys) {
             keys = result.body.keys;
             invalidKeys = result.body.invalid ?? [];
             keysLoaded = true;
@@ -131,15 +137,20 @@
 </script>
 
 {#snippet setting(id: string, label: string, placeholder: string | null, required: boolean)}
-    <Input {required} id="settings.{id}" {label} placeholder={placeholder ?? ''} bind:value={settings[id]} error={settingInput(id).error}
+    <Input {required} id="settings.{id}" {label} placeholder={placeholder ?? ''} bind:value={() => settings[id] ?? '', (value) => (settings[id] = String(value ?? ''))} error={settingInput(id).error}
         disabled={!secretManager.canUseTeamCredentials} onblur={saveSettings} />
 {/snippet}
 
 <div class="mt-8">
     <SettingsSection title="Secret manager" {description}>
+        {#if link?.unavailable}
+            <p class="text-sm text-warning">Access to this source has been revoked for this environment.</p>
+        {/if}
+
         {#if !link && !secretManager.hasTokens}
             {#if secretManager.canViewIntegrationTokens}
-                <Empty title="No secret manager tokens" description="Add a Doppler, Infisical, or HashiCorp Vault token first." iconName="keys" size="sm">
+                <Empty title="No tokens available for this environment"
+                    description="Add a Doppler, Infisical, or HashiCorp Vault token or allow access to this environment." iconName="keys" size="sm">
                     <AppLink class="button" href={secretManager.integrationTokensUrl}>Integration tokens</AppLink>
                 </Empty>
             {:else}
@@ -148,9 +159,11 @@
         {:else if secretManager.canUpdate}
             <div class="application-settings-form flex w-full flex-col gap-4">
                 <div class="flex items-end gap-2">
-                    <Listbox id="integration_token_uuid" label="Integration token" placeholder="Select a secret manager token"
-                        value={link?.tokenUuid ?? null} options={secretManager.tokens} error={errors.integration_token_uuid}
-                        onchange={selectToken} />
+                    {#if secretManager.hasTokens && (!link?.unavailable || secretManager.canUseTeamCredentials)}
+                        <Listbox id="integration_token_uuid" label={link?.unavailable ? 'Replace token' : 'Integration token'}
+                            placeholder="Select a secret manager token" value={link && !link.unavailable ? link.tokenUuid : null}
+                            options={secretManager.tokens} error={errors.integration_token_uuid} onchange={selectToken} />
+                    {/if}
                     {#if link}
                         <ModalConfirmation title="Remove secret manager source?" isErrorButton buttonTitle="Remove"
                             actions={[removeSourceWarning]} confirmWithText={false} confirmWithPassword={false}
@@ -158,7 +171,7 @@
                     {/if}
                 </div>
 
-                {#if link}
+                {#if link && !link.unavailable}
                     {#if link.provider === 'doppler'}
                         {#if link.dopplerTokenType === 'service_account'}
                             <div class="grid gap-4 lg:grid-cols-2">
@@ -221,12 +234,12 @@
                     </div>
                 {/if}
             </div>
-        {:else if link}
+        {:else if link && !link.unavailable}
             <div class="px-1 py-2 text-[13px] text-black dark:text-fg">
                 {link.providerName}
                 <span class="text-neutral-500 dark:text-fg-dim">{link.tokenName} &middot; {link.summary}</span>
             </div>
-        {:else}
+        {:else if !link}
             <Empty title="No secret manager source" description="This resource does not use a secret manager." iconName="keys" size="sm" />
         {/if}
 
@@ -234,11 +247,17 @@
             <div class="mt-6 flex flex-col gap-2">
                 <div class="text-[13px] font-medium text-black dark:text-fg">Named sources</div>
                 <div class="divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-white/[0.07] dark:border-white/[0.08]">
-                    {#each secretManager.otherSources ?? [] as source (source.uuid)}
+                    {#each secretManager.otherSources ?? [] as source (source.name)}
                         <div class="flex flex-wrap items-center justify-between gap-3 px-3 py-2">
                             <div class="flex min-w-0 flex-col">
                                 <span class="font-mono text-[12px] text-black dark:text-fg">{source.name}</span>
-                                <span class="text-[12px] text-neutral-500 dark:text-fg-dim">{source.providerName} &middot; {source.tokenName}</span>
+                                <span class="text-[12px] text-neutral-500 dark:text-fg-dim">
+                                    {#if source.unavailable}
+                                        Unavailable in this environment
+                                    {:else}
+                                        {source.providerName} &middot; {source.tokenName}
+                                    {/if}
+                                </span>
                             </div>
                             <span class="font-mono text-[11px] text-neutral-400 dark:text-fg-dim">{source.reference}</span>
                         </div>

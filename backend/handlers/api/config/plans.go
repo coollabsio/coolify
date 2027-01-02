@@ -137,7 +137,9 @@ var ResumeLink = links(func(r *linkRequest) (*apiwrite.Response, error) {
 })
 
 // UpdateLink changes the automatic apply and the server of a link.
-var UpdateLink = links(func(r *linkRequest) (*apiwrite.Response, error) {
+var UpdateLink = links(updateLink)
+
+func updateLink(r *linkRequest) (*apiwrite.Response, error) {
 	in, err := r.All()
 	if err != nil {
 		return nil, err
@@ -159,6 +161,12 @@ var UpdateLink = links(func(r *linkRequest) (*apiwrite.Response, error) {
 	if in.Boolean("auto_apply", false) && !r.link.AutoApply && !r.P.HasAbility("deploy") {
 		return nil, apiwrite.FailMessage(403, autoApplyMessage)
 	}
+	if changesServer && in.Has("auto_apply") {
+		// Validate both placement fields before the first write.
+		if _, err := projectconfig.Placement(r.Call, in); err != nil {
+			return nil, err
+		}
+	}
 	if in.Has("auto_apply") {
 		if err := models.Update(r.Ctx, r.link.EnvironmentConfigLink, apiwrite.M("auto_apply", in.Boolean("auto_apply", false))); err != nil {
 			return nil, err
@@ -170,4 +178,4 @@ var UpdateLink = links(func(r *linkRequest) (*apiwrite.Response, error) {
 		}
 	}
 	return r.showLink()
-})
+}

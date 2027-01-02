@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/cloudprovider"
@@ -13,6 +12,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/remote"
+	"app/internal/servers"
 	"app/internal/sqltext"
 	"app/internal/stopping"
 	"app/models"
@@ -35,6 +35,7 @@ type serverDeletion struct {
 	DeleteFromHostinger       bool
 	HostingerVirtualMachineID *int64 `json:"hostingerVirtualMachineId"`
 	RemoveResourcesFromServer bool
+	SentinelStopAttempted     bool
 }
 
 func deleteServer(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
@@ -75,11 +76,11 @@ func (args serverDeletion) run(ctx context.Context, d *live.Deps) error {
 	if server != nil {
 		// Before the cloud server is deleted, while the containers can still be removed. A deleted cloud server takes its
 		// containers with it, and another instance runs those of a transferred server.
-		cloud := args.DeleteFromHetzner || args.DeleteFromVultr || args.DeleteFromDigitalOcean || args.DeleteFromHostinger
+		cloud := servers.DeletesCloudServerNow(args.DeleteFromHetzner, args.DeleteFromVultr, args.DeleteFromDigitalOcean)
 		if complete, err = deleteResources(ctx, d, server, args.RemoveResourcesFromServer && !cloud && !server.IsTransferredAway()); err != nil {
 			return err
 		}
-		if !server.IsTransferredAway() && !args.DeleteFromHetzner && !args.DeleteFromVultr && !args.DeleteFromDigitalOcean {
+		if !server.IsTransferredAway() && !cloud && !args.SentinelStopAttempted {
 			if err := stopSentinel(ctx, d, server); err != nil {
 				return err
 			}
@@ -147,12 +148,10 @@ func deleteResources(ctx context.Context, d *live.Deps, s *stopping.Server, from
 // stopSentinel removes Sentinel. A Sentinel that keeps running would push to Coolify for a server that no longer exists.
 func stopSentinel(ctx context.Context, d *live.Deps, s *stopping.Server) error {
 	enabled, err := apiwrite.Column[bool](ctx, d.DB, `SELECT coalesce(is_sentinel_enabled, false) FROM server_settings WHERE id=$1`, s.Settings.ID)
-	if err != nil || len(enabled) == 0 || !enabled[0] || !d.ServerEnv().Functional(s.Server) {
+	if err != nil || len(enabled) == 0 {
 		return err
 	}
-	if _, err := d.Remote.Run(ctx, s.Server.Server, []string{"docker rm -f coolify-sentinel"}, remote.Opts{IgnoreErrors: true, Timeout: 30 * time.Second, MaxAttempts: 1}); err != nil {
-		warn("cannot stop Sentinel on the deleted server %d", s.ID)
-	}
+	servers.StopSentinelBeforeDeletion(ctx, d.Remote, s.Server.Server, enabled[0])
 	return ctx.Err()
 }
 

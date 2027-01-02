@@ -3,13 +3,9 @@ package destinations
 import (
 	"cmp"
 	"errors"
-	"slices"
-	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/destinations"
-	"app/internal/phpvalue"
-	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/internal/sqltext"
 	"app/models"
@@ -54,10 +50,6 @@ func Create(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, apiwrite.Invalid(errs)
 	}
 	network := in.Text("network")
-	// The names of the networks that Docker makes itself.
-	if slices.Contains([]string{"bridge", "host", "none"}, strings.ToLower(network)) {
-		return nil, apiwrite.InvalidField("network", "The network name is reserved by Docker. Use a different name.")
-	}
 	state, err := serverstate.Load(c.Ctx, c.Tx, server.ID)
 	if err != nil {
 		return nil, err
@@ -83,11 +75,13 @@ func Create(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if taken {
 		return nil, apiwrite.FailMessage(409, networkTaken)
 	}
-	if kind == standaloneDocker {
-		// A new standalone destination connects the proxy to the network, so it must not be an existing network.
-		if err := networkFree(c, state, network); err != nil {
-			return nil, err
+	if problem, err := destinations.NetworkError(c.Unit, state, network); err != nil {
+		return nil, err
+	} else if problem != nil {
+		if problem.Field {
+			return nil, apiwrite.InvalidField("network", problem.Message)
 		}
+		return nil, apiwrite.FailMessage(problem.Status, problem.Message)
 	}
 	var destination *apiwrite.Record
 	err = c.Savepoint(func() (err error) {
@@ -105,25 +99,6 @@ func Create(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	return apiwrite.JSON(201, transform(destination, server.UUID))
-}
-
-func networkFree(c *apiwrite.Call, server *serverstate.Server, network string) error {
-	if !(&serverstate.Env{}).Functional(server) {
-		return apiwrite.FailMessage(400, "Server is not functional.")
-	}
-	if err := c.Commit(); err != nil {
-		return err
-	}
-	output, err := c.Remote.Run(c.Ctx, server.Server, []string{"docker network ls --format '{{.Name}}'"}, remote.Opts{})
-	if err != nil {
-		return apiwrite.FailMessage(422, "Could not read the Docker networks on the server. Check that the server is reachable and try again.")
-	}
-	for name := range strings.SplitSeq(output.Text, "\n") {
-		if phpvalue.Trim(name) == network {
-			return apiwrite.InvalidField("network", "A Docker network with this name already exists on the server. Use a new network name.")
-		}
-	}
-	return nil
 }
 
 func Update(c *apiwrite.Call) (*apiwrite.Response, error) {

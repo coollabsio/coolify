@@ -49,6 +49,17 @@ class UpdateServerMetricsSettings
     ];
 
     /**
+     * Metrics cannot be enabled when Sentinel cannot run on the server.
+     */
+    public static function assertMetricsCanBeEnabled(Server $server): void
+    {
+        $reason = $server->sentinelUnavailableReason();
+        if ($reason !== null) {
+            throw new \RuntimeException($reason);
+        }
+    }
+
+    /**
      * Livewire Charts::toggleMetrics(). Metrics on: starts Sentinel. Metrics off: restarts Sentinel, or turns it off
      * on a build server (the settings model then stops the container).
      *
@@ -56,9 +67,8 @@ class UpdateServerMetricsSettings
      */
     public function toggle(Server $server): string
     {
-        $reason = $server->sentinelUnavailableReason();
-        if ($reason !== null && ! $server->settings->is_metrics_enabled) {
-            throw new \RuntimeException($reason);
+        if (! $server->settings->is_metrics_enabled) {
+            self::assertMetricsCanBeEnabled($server);
         }
 
         $server->settings->is_metrics_enabled = ! $server->settings->is_metrics_enabled;

@@ -42,8 +42,7 @@ function joinRootTeam(User $user): void
 
 describe('team admin outside the root team', function () {
     test('cannot make a source system wide with instantSave', function () {
-        Livewire::withQueryParams(['gitea_app_uuid' => $this->giteaApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitea_app_uuid' => $this->giteaApp->uuid])
             ->set('isSystemWide', true)
             ->call('instantSave');
 
@@ -51,8 +50,7 @@ describe('team admin outside the root team', function () {
     });
 
     test('cannot make a source system wide with submit', function () {
-        Livewire::withQueryParams(['gitea_app_uuid' => $this->giteaApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitea_app_uuid' => $this->giteaApp->uuid])
             ->set('isSystemWide', true)
             ->call('submit');
 
@@ -69,8 +67,7 @@ describe('team admin outside the root team', function () {
     });
 
     test('can still save a team source that stays team scoped', function () {
-        Livewire::withQueryParams(['gitea_app_uuid' => $this->giteaApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitea_app_uuid' => $this->giteaApp->uuid])
             ->set('name', 'Renamed Gitea')
             ->call('submit')
             ->assertDispatched('success');
@@ -83,8 +80,7 @@ describe('root team member', function () {
     beforeEach(fn () => joinRootTeam($this->user));
 
     test('can make a source system wide with instantSave', function () {
-        Livewire::withQueryParams(['gitea_app_uuid' => $this->giteaApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitea_app_uuid' => $this->giteaApp->uuid])
             ->set('isSystemWide', true)
             ->call('instantSave')
             ->assertDispatched('success');

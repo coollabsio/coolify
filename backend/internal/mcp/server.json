@@ -1998,7 +1998,7 @@
                     ]
                 ],
                 "params": [],
-                "data": "Request body, same fields as the REST API. Required: project_uuid, environment_name or environment_uuid, server_uuid; destination_uuid when the server has several destinations. Optional: name, description, image, is_public, public_port (1024-65535), public_port_timeout, limits_memory, limits_memory_swap, limits_memory_swappiness, limits_memory_reservation, limits_cpus, limits_cpuset, limits_cpu_shares, tags, instant_deploy (needs deploy ability). Type fields: postgresql: postgres_user, postgres_password, postgres_db, postgres_initdb_args, postgres_host_auth_method, postgres_conf (base64). mysql: mysql_root_password, mysql_user, mysql_password, mysql_database, mysql_conf (base64). mariadb: mariadb_root_password, mariadb_user, mariadb_password, mariadb_database, mariadb_conf (base64). mongodb: mongo_initdb_root_username, mongo_initdb_root_password, mongo_initdb_database, mongo_conf (base64). redis: redis_password, redis_conf (base64). keydb: keydb_password, keydb_conf (base64). dragonfly: dragonfly_password. clickhouse: clickhouse_admin_user, clickhouse_admin_password. influxdb: influxdb_admin_user, influxdb_admin_password, influxdb_admin_token, influxdb_org, influxdb_bucket. sqlite: sqlite_databases."
+                "data": "Request body, same fields as the REST API. Required: project_uuid, environment_name or environment_uuid, server_uuid; destination_uuid when the server has several destinations. Optional: name, description, image, is_public, public_port (1-65535), public_port_timeout, limits_memory, limits_memory_swap, limits_memory_swappiness, limits_memory_reservation, limits_cpus, limits_cpuset, limits_cpu_shares, tags, instant_deploy (needs deploy ability). Type fields: postgresql: postgres_user, postgres_password, postgres_db, postgres_initdb_args, postgres_host_auth_method, postgres_conf (base64). mysql: mysql_root_password, mysql_user, mysql_password, mysql_database, mysql_conf (base64). mariadb: mariadb_root_password, mariadb_user, mariadb_password, mariadb_database, mariadb_conf (base64). mongodb: mongo_initdb_root_username, mongo_initdb_root_password, mongo_initdb_database, mongo_conf (base64). redis: redis_password, redis_conf (base64). keydb: keydb_password, keydb_conf (base64). dragonfly: dragonfly_password. clickhouse: clickhouse_admin_user, clickhouse_admin_password. influxdb: influxdb_admin_user, influxdb_admin_password, influxdb_admin_token, influxdb_org, influxdb_bucket. sqlite: sqlite_databases."
             }
         },
         {
@@ -2568,7 +2568,7 @@
             "definition": {
                 "name": "manage_application",
                 "title": "Manage Application",
-                "description": "Update, delete, clone, or move an application of the authenticated team, or add or remove an additional server destination. Requires write ability, and delete ability for delete; instant_deploy, manual webhook secrets, and clone_volumes also need deploy. Same validation and permissions as the REST API.",
+                "description": "Update, delete, clone, or move an application of the authenticated team, or add or remove an additional server destination. Requires write ability, and delete ability for delete; instant_deploy, manual webhook secrets, a new Compose path, clone_volumes, and remove_server also need deploy. Same validation and permissions as the REST API.",
                 "annotations": {
                     "title": "Manage Application",
                     "readOnlyHint": false,
@@ -2585,7 +2585,7 @@
                             "method": "PATCH",
                             "path": "applications/{uuid}",
                             "ability": "write",
-                            "description": "update application settings (data: same fields as the REST update, e.g. name, domains, git_branch, ports_exposes, build_command, is_container_label_readonly_enabled, include_coolify_default_variables, is_image_scan_enabled, traefik_certificate_resolver (null = server setting, \"none\" = no resolver); instant_deploy and manual_webhook_secret_* need deploy ability)"
+                            "description": "update application settings (data: same fields as the REST update, e.g. name, domains, git_branch, ports_exposes, build_command, is_container_label_readonly_enabled, include_coolify_default_variables, is_image_scan_enabled, traefik_certificate_resolver (null = server setting, \"none\" = no resolver); instant_deploy, manual_webhook_secret_*, and a new docker_compose_location or base_directory of a Git-based Docker Compose application need deploy ability)"
                         }
                     ],
                     [
@@ -2633,7 +2633,7 @@
                             "path": "applications/{uuid}/destinations/{destination_uuid}",
                             "ability": "delete",
                             "confirm": true,
-                            "description": "detach an additional destination; cancels its deployments and stops its containers"
+                            "description": "stop the application on an additional server and detach its destination; needs delete and deploy ability; cancels its deployments and stops its containers"
                         }
                     ]
                 ],
@@ -2897,7 +2897,7 @@
                         "Scheduled task UUID (not needed for create)."
                     ]
                 ],
-                "data": "Request body, same fields as the REST API: name, command, frequency (cron or every_minute, hourly, daily, weekly, monthly, yearly), container, timeout (seconds), use_shell (false runs the command without sh -c, for containers without a shell), enabled."
+                "data": "Request body, same fields as the REST API: name, command, frequency (cron or every_minute, hourly, daily, weekly, monthly, yearly), container, timeout (1 to 36000 seconds), use_shell (false runs the command without sh -c, for containers without a shell), enabled."
             }
         },
         {
@@ -2996,7 +2996,7 @@
                                 "service": "services/{uuid}/storages"
                             },
                             "ability": "write",
-                            "description": "create a storage (data: type persistent|file, name, mount_path, content, is_directory, is_host_file, fs_path; services also resource_uuid; file content and an fs_path outside the resource directory need deploy ability)"
+                            "description": "create a storage (data: type persistent|file, name, mount_path, content, is_directory, is_host_file, fs_path; services also resource_uuid and only type file; a volume of a service or Docker Compose application must be in the Compose file; file content and an fs_path outside the resource directory need deploy ability)"
                         }
                     ],
                     [
@@ -3023,7 +3023,7 @@
                             },
                             "ability": "delete",
                             "confirm": true,
-                            "description": "delete a storage"
+                            "description": "delete a storage (data.delete_files=false keeps the files of a file storage on the server)"
                         }
                     ],
                     [
@@ -3063,7 +3063,7 @@
                             },
                             "ability": "delete",
                             "confirm": true,
-                            "description": "delete the volume backup schedule and its local and S3 archives"
+                            "description": "delete the volume backup schedule and its local and S3 archives (data.delete_local_archives=false and data.delete_s3_archives=false keep them)"
                         }
                     ],
                     [
@@ -3390,7 +3390,7 @@
                             "method": "PATCH",
                             "path": "servers/{uuid}",
                             "ability": "write",
-                            "description": "update a server (data: name, description, ip, port, user, private_key_uuid, server_role, proxy_type, concurrent_builds, dynamic_timeout, deployment_queue_limit, connection_timeout, is_terminal_enabled, server_disk_usage_*, wildcard_domain, server_timezone, backup_compression_cpu_percentage; changing proxy_type needs deploy ability)"
+                            "description": "update a server (data: name, description, ip, port, user, private_key_uuid, validate_private_key (default true tests the connection with a new key), server_role, proxy_type, concurrent_builds, dynamic_timeout, deployment_queue_limit, connection_timeout, is_terminal_enabled, server_disk_usage_*, wildcard_domain, server_timezone, backup_compression_cpu_percentage; changing proxy_type needs deploy ability)"
                         }
                     ],
                     [
@@ -3453,7 +3453,7 @@
             "definition": {
                 "name": "manage_proxy",
                 "title": "Manage Proxy",
-                "description": "Read or change the proxy of a server of the authenticated team: settings, configuration file, restart. Requires read ability for get, write ability for update (changing proxy_type, the redirect, the error page, or the certificate resolver also needs deploy), deploy ability for set_configuration and restart. Same validation and permissions as the REST API.",
+                "description": "Read or change the proxy of a server of the authenticated team: settings, configuration file, restart. Requires read ability for get, write ability for update (changing proxy_type, the redirect, the status for unknown hosts, the error page, or the certificate resolver also needs deploy), deploy ability for set_configuration and restart. Same validation and permissions as the REST API.",
                 "annotations": {
                     "title": "Manage Proxy",
                     "readOnlyHint": false,
@@ -3480,7 +3480,7 @@
                             "path": "servers/{uuid}/proxy",
                             "ability": "write",
                             "confirm": true,
-                            "description": "change proxy settings (data: proxy_type, redirect_enabled, redirect_url, generate_exact_labels, traefik_certificate_resolver; changing proxy_type, redirect_enabled, redirect_url, proxy_error_page, or traefik_certificate_resolver needs deploy ability)"
+                            "description": "change proxy settings (data: proxy_type, redirect_enabled, redirect_url, unknown_host_status, proxy_error_page, generate_exact_labels, traefik_certificate_resolver; changing proxy_type, redirect_enabled, redirect_url, unknown_host_status, proxy_error_page, or traefik_certificate_resolver needs deploy ability)"
                         }
                     ],
                     [
@@ -3510,14 +3510,14 @@
                         "Server UUID."
                     ]
                 ],
-                "data": "Request body, same fields as the REST API: proxy_type, redirect_enabled, redirect_url, generate_exact_labels, traefik_certificate_resolver (update); configuration (set_configuration)."
+                "data": "Request body, same fields as the REST API: proxy_type, redirect_enabled, redirect_url, unknown_host_status, proxy_error_page, generate_exact_labels, traefik_certificate_resolver (update); configuration (set_configuration)."
             }
         },
         {
             "definition": {
                 "name": "manage_cloudflare_tunnel",
                 "title": "Manage Cloudflare Tunnel",
-                "description": "Read the Cloudflare Tunnel settings of a server of the authenticated team, or mark the tunnel as enabled or disabled. These actions do not install or remove cloudflared on the server. Requires read ability for get, write ability for changes. Same validation and permissions as the REST API.",
+                "description": "Read the Cloudflare Tunnel settings of a server of the authenticated team, or mark the tunnel as enabled or disabled. Enabling does not configure cloudflared on the server. Disabling removes the cloudflared container, the managed DNS records, and the tunnel; `warnings` lists the parts that Coolify could not remove, which need manual removal. Requires read ability for get, write ability for changes, and also deploy ability to disable. Same validation and permissions as the REST API.",
                 "annotations": {
                     "title": "Manage Cloudflare Tunnel",
                     "readOnlyHint": false,
@@ -3544,7 +3544,7 @@
                             "path": "servers/{uuid}/cloudflare-tunnel",
                             "ability": "write",
                             "confirm": true,
-                            "description": "change the stored setting (data: is_cloudflare_tunnel)"
+                            "description": "change the setting (data: is_cloudflare_tunnel); false disables the tunnel as the disable action does"
                         }
                     ],
                     [
@@ -3564,7 +3564,7 @@
                             "path": "servers/{uuid}/cloudflare-tunnel/disable",
                             "ability": "write",
                             "confirm": true,
-                            "description": "mark the tunnel as disabled and restore the previous server address when known"
+                            "description": "remove cloudflared, the managed DNS records, and the tunnel, and restore the previous server address when known; `warnings` lists the parts that Coolify could not remove, which need manual removal"
                         }
                     ]
                 ],
@@ -3910,7 +3910,7 @@
                         "Storage UUID (not needed for list and create)."
                     ]
                 ],
-                "data": "Request body, same fields as the REST API: type (s3, sftp, ftps, webdav; create only, default s3), name, description, endpoint, key, secret, is_usable. S3 only: bucket, region, use_path_style_endpoint. SFTP only: private_key_uuid (a private key of the team, instead of the password). Endpoint: S3 URL; sftp://host:port/directory; ftps://host:port/directory; WebDAV https URL of the backup directory. key is the access key (S3) or the username; secret is the secret key (S3) or the password."
+                "data": "Request body, same fields as the REST API: type (s3, sftp, ftps, webdav; create only, default s3), name, description, endpoint, key, secret, is_usable (true tests the connection when the storage is not usable yet or its connection changes; use the validate action to test a usable storage again). S3 only: bucket, region, use_path_style_endpoint. SFTP only: private_key_uuid (a private key of the team, instead of the password). Endpoint: S3 URL; sftp://host:port/directory; ftps://host:port/directory; WebDAV https URL of the backup directory. key is the access key (S3) or the username; secret is the secret key (S3) or the password."
             }
         },
         {
@@ -4074,7 +4074,7 @@
                         "Integration token UUID (get, update, sync_zones, delete)."
                     ]
                 ],
-                "data": "Request body for create and update, same fields as the REST API: provider, name, token, capabilities, automatic_dns, proxied_dns, metadata."
+                "data": "Request body for create and update, same fields as the REST API: provider, name, token, capabilities, automatic_dns, proxied_dns, metadata, environment_uuids (secret managers only, null for all team environments, [] for none, omit to preserve on update)."
             }
         },
         {

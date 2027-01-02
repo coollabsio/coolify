@@ -20,9 +20,9 @@ class Show extends Component
 
     public int $backupCount = 0;
 
-    public function mount()
+    public function mount(string $storage_uuid)
     {
-        $this->storage = S3Storage::ownedByCurrentTeam()->whereUuid(request()->storage_uuid)->first();
+        $this->storage = S3Storage::ownedByCurrentTeam()->whereUuid($storage_uuid)->first();
         if (! $this->storage) {
             abort(404);
         }

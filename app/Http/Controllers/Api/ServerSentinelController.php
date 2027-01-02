@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Actions\Server\UpdateServerMetricsSettings;
 use App\Enums\TrafficIpMode;
 use App\Http\Controllers\Controller;
 use App\Models\Server;
@@ -261,6 +262,17 @@ class ServerSentinelController extends Controller
         foreach (self::ALLOWED_FIELDS as $field) {
             if ($request->has($field)) {
                 $settings->{$field} = $request->input($field);
+            }
+        }
+
+        if ($settings->isDirty('is_metrics_enabled') && $settings->is_metrics_enabled) {
+            try {
+                UpdateServerMetricsSettings::assertMetricsCanBeEnabled($server);
+            } catch (\RuntimeException $e) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['is_metrics_enabled' => [$e->getMessage()]],
+                ], 422);
             }
         }
 

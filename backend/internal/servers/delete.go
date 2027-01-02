@@ -1,8 +1,10 @@
 package servers
 
 import (
+	"context"
 	"fmt"
 	"log"
+	"time"
 
 	"app/internal/access"
 	"app/internal/apiwrite"
@@ -199,4 +201,19 @@ func deleteLocally(u *apiwrite.Unit, rec *apiwrite.Record) error {
 		}
 	}
 	return u.ForceDelete(rec)
+}
+
+// DeletesCloudServerNow excludes Hostinger. Its VPS runs until the paid period ends.
+func DeletesCloudServerNow(hetzner, vultr, digitalOcean bool) bool {
+	return hetzner || vultr || digitalOcean
+}
+
+// StopSentinelBeforeDeletion runs before SSH key removal or, when the key stays, in DeleteServer.
+func StopSentinelBeforeDeletion(ctx context.Context, runner *remote.Runner, target *remote.Server, enabled bool) {
+	if !enabled || target.IsTransferredAway() || !target.FunctionalOrClose() {
+		return
+	}
+	if _, err := runner.Run(ctx, target, []string{"docker rm -f coolify-sentinel"}, remote.Opts{IgnoreErrors: true, Timeout: 30 * time.Second, MaxAttempts: 1}); err != nil {
+		log.Printf("cannot stop Sentinel on the deleted server %d", target.ID)
+	}
 }

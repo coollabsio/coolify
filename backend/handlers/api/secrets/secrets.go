@@ -2,7 +2,6 @@
 package secrets
 
 import (
-	"slices"
 	"strings"
 
 	"app/internal/apiwrite"
@@ -93,7 +92,7 @@ func SetSecretSource(kind string) apiwrite.Handler {
 		if err := r.read(); err != nil {
 			return nil, err
 		}
-		token, err := r.token(in.Get("integration_token_uuid"))
+		token, err := secretmanager.FindToken(r.Unit, r.resource.Record, r.P.TeamID, in.Get("integration_token_uuid"))
 		if err != nil {
 			return nil, err
 		}
@@ -114,6 +113,11 @@ func SetSecretSource(kind string) apiwrite.Handler {
 			if key, ok := strings.CutPrefix(rule.Name, "settings."); ok && !apiwrite.Blank(sent.Get(key)) {
 				settings.Set(key, sent.Get(key))
 			}
+		}
+		if ok, err := secretmanager.AllowsToken(r.Unit, r.resource.Record, r.P.TeamID, token.ID); err != nil {
+			return nil, err
+		} else if !ok {
+			return nil, apiwrite.Denied(secretmanager.Unavailable)
 		}
 		attributes := apiwrite.M("integration_token_id", token.ID, "settings", nil)
 		if settings.Len() > 0 {
@@ -140,30 +144,17 @@ func (r *secretRequest) saveSource(attributes *apiwrite.Map) (*models.SecretMana
 	return models.Create[models.SecretManagerLink](r.Ctx, attributes)
 }
 
-// token gives a secret manager token of the team of the resource, or nil.
-func (r *secretRequest) token(uuid any) (*models.IntegrationToken, error) {
-	text, ok := uuid.(string)
-	if !ok {
-		return nil, nil
-	}
-	tokens, err := models.ListOwned[models.IntegrationToken](r.Ctx, r.P.TeamID, "id", "uuid=$2 AND provider IN ('doppler','infisical','vault')", text)
-	if err != nil || len(tokens) == 0 {
-		return nil, err
-	}
-	capabilities, _ := tokens[0].Capabilities.Decode().([]any)
-	if !slices.Contains(capabilities, any("secrets")) {
-		return nil, nil
-	}
-	return tokens[0], nil
-}
-
 // RemoveSecretSource keeps the variables that reference the source.
 func RemoveSecretSource(kind string) apiwrite.Handler {
 	return sourceSecrets(kind, func(r *secretRequest) (*apiwrite.Response, error) {
 		if err := models.Delete(r.Ctx, r.source.Link); err != nil {
 			return nil, err
 		}
-		if err := r.audit("source_removed", "integration_token_uuid", r.source.Token.UUID, "provider", r.source.Token.Provider); err != nil {
+		var uuid, provider any
+		if r.source.Token != nil {
+			uuid, provider = r.source.Token.UUID, r.source.Token.Provider
+		}
+		if err := r.audit("source_removed", "integration_token_uuid", uuid, "provider", provider); err != nil {
 			return nil, err
 		}
 		return apiwrite.Message(200, "Secret manager source removed. Existing references to it fail the next deployment until they are removed.")

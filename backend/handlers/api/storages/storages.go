@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"app/internal/apiwrite"
+	"app/internal/composestore"
 	"app/internal/envvars"
 	"app/internal/remote"
 	"app/internal/sqltext"
@@ -107,7 +108,11 @@ func (t *target) isReadOnly(s *storage) (bool, error) {
 		}
 		return file.IsReadOnly()
 	}
-	return t.kind == "service", nil
+	return t.composeVolumes(), nil
+}
+
+func (t *target) composeVolumes() bool {
+	return t.kind == "service" || t.kind == "application" && t.Text("build_pack") == "dockercompose"
 }
 
 func (t *target) audit(action string, more ...any) error {
@@ -245,11 +250,18 @@ func (t *target) part(uuid string) (*apiwrite.Record, error) {
 }
 
 func (t *target) createVolume(in apiwrite.Input, owner *apiwrite.Record) (*apiwrite.Record, error) {
+	const composeMessage = "Add the volume to the Docker Compose file. A volume that is not in the file is not mounted in the container."
+	if t.kind == "service" {
+		return nil, apiwrite.FailMessage(422, composeMessage)
+	}
 	if !apiwrite.Bool(in.Get("name")) {
 		return nil, apiwrite.InvalidField("name", "The name field is required for persistent storages.")
 	}
 	if err := wrongFields(in, "content", "is_directory", "is_host_file", "fs_path"); err != nil {
 		return nil, err
+	}
+	if t.composeVolumes() {
+		return nil, apiwrite.FailMessage(422, composeMessage)
 	}
 	if t.kind == "application" {
 		found, err := t.call.Exists("additional_destinations a JOIN servers s ON s.id=a.server_id WHERE a.application_id=$1 AND s.deleted_at IS NULL", t.ID())
@@ -465,21 +477,48 @@ func (t *target) change(in apiwrite.Input, s *storage) error {
 		if err := wrongFields(in, "name"); err != nil {
 			return err
 		}
-		if in.Has("content") && !apiwrite.Bool(s.Raw("is_host_file")) && in.Get("content") != s.Get("content") {
-			if err := t.deployOnly(writesContent); err != nil {
-				return err
+		host := apiwrite.Bool(s.Raw("is_host_file"))
+		if in.Has("mount_path") && in.Get("mount_path") != s.Get("mount_path") {
+			label := "file storage path"
+			if host {
+				label = "host file destination path"
 			}
-		}
-		if in.Has("mount_path") {
-			mount, err := storages.MountPath(in.Text("mount_path"), "file storage path")
+			mount, err := storages.MountPath(in.Text("mount_path"), label)
 			if err != nil {
 				return apiwrite.InvalidField("mount_path", err.Error())
 			}
 			in.Set("mount_path", mount)
 		}
+		if in.Has("content") && in.Get("content") != s.Get("content") {
+			if !host {
+				if err := t.deployOnly(writesContent); err != nil {
+					return err
+				}
+			}
+			switch {
+			case apiwrite.Bool(s.Raw("is_directory")):
+				return apiwrite.InvalidField("content", "Directory mounts do not have file content.")
+			case host:
+				return apiwrite.InvalidField("content", "Host file mounts are bind-only and cannot be edited.")
+			case s.Get("content") == "[file too large to display]":
+				return apiwrite.InvalidField("content", "File on server is too large to edit.")
+			}
+		}
 		fields = append(fields, "content")
 	} else if err := wrongFields(in, "content"); err != nil {
 		return err
+	}
+	if !s.isFile() && in.Has("name") && in.Get("name") != s.Get("name") {
+		if apiwrite.Bool(s.Raw("is_external")) {
+			return apiwrite.InvalidField("name", "This is an existing Docker volume and cannot be renamed.")
+		}
+		shared, err := t.isShared(s)
+		if err != nil {
+			return err
+		}
+		if shared {
+			return apiwrite.InvalidField("name", "This volume is connected to a SQLite database. Unlink it on the SQLite database page to rename it.")
+		}
 	}
 	if in.Has("is_preview_suffix_enabled") {
 		if err := s.Set("is_preview_suffix_enabled", in.Get("is_preview_suffix_enabled")); err != nil {
@@ -519,7 +558,7 @@ func Delete(kind string) apiwrite.Handler {
 		if err != nil {
 			return nil, err
 		}
-		if readOnly {
+		if s.isFile() && readOnly {
 			return nil, apiwrite.FailMessage(422, "This storage is read-only (managed by docker-compose or service definition) and cannot be deleted.")
 		}
 		if !s.isFile() {
@@ -527,8 +566,20 @@ func Delete(kind string) apiwrite.Handler {
 			if err != nil {
 				return nil, err
 			}
+			if shared && kind != "database" {
+				return nil, apiwrite.FailMessage(422, "This volume is connected to a SQLite database. Unlink it on the SQLite database page.")
+			}
 			if shared {
 				return nil, apiwrite.FailMessage(422, "This volume is mounted by an application. Unlink it on the SQLite database page first.")
+			}
+			if t.composeVolumes() {
+				managed, err := t.managedVolume(s)
+				if err != nil {
+					return nil, err
+				}
+				if managed {
+					return nil, apiwrite.FailMessage(422, "This volume is managed by the current Docker Compose file.")
+				}
 			}
 		}
 		backups, err := models.Exists[models.ScheduledVolumeBackup](c.Ctx, "backupable_type=$1 AND backupable_id=$2", s.Model.Class, s.ID())
@@ -542,34 +593,73 @@ func Delete(kind string) apiwrite.Handler {
 		if backups {
 			return nil, apiwrite.FailMessage(422, "Delete this "+name+" backup schedule and its archives before deleting the "+name+".")
 		}
+		deleted := false
 		if s.isFile() {
+			in, err := c.All()
+			if err != nil {
+				return nil, err
+			}
 			file, err := t.file(s.Record, s.owner)
 			if err != nil {
 				return nil, err
 			}
-			if err := file.Delete(); err != nil {
-				return nil, err
+			deleted = deleteFiles(in, file)
+			if deleted {
+				if err := file.Delete(); err != nil {
+					return nil, err
+				}
 			}
 		}
 		mount := s.Get("mount_path")
 		if err := c.Delete(s.Record); err != nil {
 			return nil, err
 		}
-		if err := t.audit("deleted", "storage_uuid", c.Param("storage_uuid"), "storage_type", storageType, "mount_path", mount); err != nil {
+		if err := t.audit("deleted", "storage_uuid", c.Param("storage_uuid"), "storage_type", storageType, "mount_path", mount, "deleted_from_server", deleted); err != nil {
 			return nil, err
 		}
 		return apiwrite.Message(200, "Storage deleted.")
 	}
 }
 
-// isShared is isSharedWithAnotherResource(). Only the database controller checks it.
+// isShared is isSharedWithAnotherResource().
 func (t *target) isShared(s *storage) (bool, error) {
-	if t.kind != "database" {
-		return false, nil
-	}
 	volume, err := models.Of[models.LocalPersistentVolume](s.Record)
 	if err != nil {
 		return false, err
 	}
-	return storages.IsShared(t.call.Unit, t.Record, volume, t.call.P.TeamID)
+	return storages.IsShared(t.call.Unit, s.owner, volume, t.call.P.TeamID)
+}
+
+// Keep the volume when the Compose declaration cannot be resolved.
+func (t *target) managedVolume(s *storage) (bool, error) {
+	if t.kind == "service" {
+		state, err := composestore.LoadService(t.call.Unit, t.Record)
+		if err != nil {
+			return false, err
+		}
+		if part := state.Part(s.owner); part != nil {
+			for _, v := range part.Volumes {
+				if int64(v.ID) == s.ID() {
+					entry := state.State.VolumeEntry(part, v)
+					return entry.Declared && !entry.IgnoresDriverOptions, nil
+				}
+			}
+		}
+	} else {
+		state, err := composestore.LoadApplication(t.call.Unit, t.Record)
+		if err != nil {
+			return false, err
+		}
+		for _, v := range state.State.Volumes {
+			if int64(v.ID) == s.ID() {
+				entry := state.State.VolumeEntry(v, t.Text("compose_parsing_version"))
+				return entry.Declared && !entry.IgnoresDriverOptions, nil
+			}
+		}
+	}
+	return true, nil
+}
+
+func deleteFiles(in apiwrite.Input, file *storages.File) bool {
+	return in.Boolean("delete_files", true) && !file.IsDetached() && !file.IsHostFile && !file.IsOutside()
 }

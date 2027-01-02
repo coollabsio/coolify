@@ -3320,7 +3320,7 @@ paths:
       tags:
         - Applications
       summary: Update
-      description: 'Update application by UUID.'
+      description: 'Update application by UUID. A new `docker_compose_location` or `base_directory` of a Git-based Docker Compose application loads the file on the server, so it needs a token with the `deploy` permission. When the file cannot be loaded, nothing is saved.'
       operationId: update-application-by-uuid
       parameters:
         -
@@ -4595,6 +4595,14 @@ paths:
           required: true
           schema:
             type: string
+        -
+          name: delete_files
+          in: query
+          description: 'Also delete the files of a file storage from the server. Set it to false to keep them. Files outside the resource directory, host files, and files that are not in the Compose file anymore always stay.'
+          required: false
+          schema:
+            type: boolean
+            default: true
       responses:
         '200':
           description: 'Storage deleted.'
@@ -4938,7 +4946,7 @@ paths:
       tags:
         - Applications
       summary: 'Remove Destination'
-      description: 'Detach an additional destination from an application.'
+      description: 'Stop the application on the server of an additional destination and detach the destination. Needs a token with the `delete` and `deploy` permissions. When the server does not respond, the destination is detached and `warnings` tells that the containers may still run.'
       operationId: remove-application-destination
       parameters:
         -
@@ -4960,6 +4968,8 @@ paths:
           description: 'Destination detached.'
         '401':
           $ref: '#/components/responses/401'
+        '403':
+          description: 'The token needs the deploy permission.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -5912,7 +5922,7 @@ paths:
                   description: 'Is the database public? Changing it starts or stops the database proxy, so it needs a token with the deploy permission.'
                 public_port:
                   type: integer
-                  description: 'Public port of the database (1024-65535). Changing it on a public database restarts the proxy, so it needs a token with the deploy permission.'
+                  description: 'Public port of the database (1-65535). Changing it on a public database restarts the proxy, so it needs a token with the deploy permission.'
                 public_port_timeout:
                   type: integer
                   description: 'Public port timeout in seconds (default: 3600). Changing it on a public database restarts the proxy, so it needs a token with the deploy permission.'
@@ -5981,7 +5991,7 @@ paths:
                   description: 'InfluxDB initial bucket. Only before the first start.'
                 dragonfly_password:
                   type: string
-                  description: 'DragonFly password'
+                  description: 'DragonFly password. Refused while the REDIS_PASSWORD environment variable sets the password.'
                 redis_password:
                   type: string
                   description: 'Redis password'
@@ -5990,7 +6000,7 @@ paths:
                   description: 'Redis conf'
                 keydb_password:
                   type: string
-                  description: 'KeyDB password'
+                  description: 'KeyDB password. Refused while the REDIS_PASSWORD environment variable or a requirepass directive in keydb_conf sets the password.'
                 keydb_conf:
                   type: string
                   description: 'KeyDB conf'
@@ -8044,6 +8054,14 @@ paths:
           required: true
           schema:
             type: string
+        -
+          name: delete_files
+          in: query
+          description: 'Also delete the files of a file storage from the server. Set it to false to keep them. Files outside the resource directory, host files, and files that are not in the Compose file anymore always stay.'
+          required: false
+          schema:
+            type: boolean
+            default: true
       responses:
         '200':
           description: 'Storage deleted.'
@@ -10293,7 +10311,7 @@ paths:
       tags:
         - Settings
       summary: 'Update instance email settings'
-      description: 'Update instance-wide SMTP and Resend settings. Requires `write:sensitive` and a root-team token belonging to a root-team admin or owner.'
+      description: 'Update instance-wide SMTP and Resend settings. Only one provider can be enabled: enabling one disables the other. An enabled provider needs its required fields (SMTP: `smtp_host`, `smtp_port`, `smtp_encryption`, `smtp_from_address`, and `smtp_from_name`; Resend: `resend_api_key`, `resend_from_address`, and `resend_from_name`), in the request or saved before. Requires `write:sensitive` and a root-team token belonging to a root-team admin or owner.'
       operationId: update-instance-email-settings
       responses:
         '200':
@@ -10363,6 +10381,10 @@ paths:
                 proxied_dns:
                   description: 'Cloudflare only. Create new records proxied (orange cloud). Default: false.'
                   type: boolean
+                environment_uuids:
+                  description: 'Secret managers only. Null allows all team environments, [] denies all. Omit to preserve access on update.'
+                  type: [array, 'null']
+                  items: { type: string }
                 metadata:
                   description: 'Secret managers only: base_url, client_id (Infisical), namespace (Vault), timeout.'
                   type: object
@@ -10488,6 +10510,10 @@ paths:
                 proxied_dns:
                   description: 'Cloudflare only.'
                   type: boolean
+                environment_uuids:
+                  description: 'Secret managers only. Null allows all team environments, [] denies all. Omit to preserve access on update.'
+                  type: [array, 'null']
+                  items: { type: string }
                 metadata:
                   description: 'Secret managers only. Fields to change: base_url, client_id, namespace, timeout. An empty value removes a field.'
                   type: object
@@ -12219,7 +12245,7 @@ paths:
                   description: 'SFTP only: the UUID of a private key of your team to log in with instead of a password.'
                 is_usable:
                   type: boolean
-                  description: 'Whether the storage is marked usable.'
+                  description: 'Backups use only a usable storage. With true, Coolify tests the connection first, and saves nothing when the test fails.'
               type: object
       responses:
         '201':
@@ -12369,7 +12395,7 @@ paths:
                   description: 'SFTP only: the UUID of a private key of your team to log in with. Null switches the login to the saved password.'
                 is_usable:
                   type: boolean
-                  description: 'Whether the storage is marked usable.'
+                  description: 'Backups use only a usable storage. With true, Coolify tests the connection first, and saves nothing when the test fails. A change of the connection of a usable storage is also tested. A usable storage without a connection change is not tested again: use POST /s3-storages/{uuid}/validate for that.'
               type: object
       responses:
         '200':
@@ -12492,9 +12518,10 @@ paths:
                   description: 'The container where the command should be executed.'
                 timeout:
                   type: integer
-                  description: 'The timeout of the scheduled task in seconds.'
-                  default: 300
+                  minimum: 1
                   maximum: 36000
+                  description: 'The timeout of the scheduled task in seconds, from 1 to 36000. The UI accepts 60 or more.'
+                  default: 300
                 use_shell:
                   type: boolean
                   description: 'Run the command with `sh -c` in the container. Set it to false for containers without a shell: the command is then split into arguments and run directly, without shell features such as variables, pipes, or redirects.'
@@ -12603,9 +12630,10 @@ paths:
                   description: 'The container where the command should be executed.'
                 timeout:
                   type: integer
-                  description: 'The timeout of the scheduled task in seconds.'
-                  default: 300
+                  minimum: 1
                   maximum: 36000
+                  description: 'The timeout of the scheduled task in seconds, from 1 to 36000. The UI accepts 60 or more.'
+                  default: 300
                 use_shell:
                   type: boolean
                   description: 'Run the command with `sh -c` in the container. Set it to false for containers without a shell: the command is then split into arguments and run directly, without shell features such as variables, pipes, or redirects.'
@@ -12751,9 +12779,10 @@ paths:
                   description: 'The container where the command should be executed.'
                 timeout:
                   type: integer
-                  description: 'The timeout of the scheduled task in seconds.'
-                  default: 300
+                  minimum: 1
                   maximum: 36000
+                  description: 'The timeout of the scheduled task in seconds, from 1 to 36000. The UI accepts 60 or more.'
+                  default: 300
                 use_shell:
                   type: boolean
                   description: 'Run the command with `sh -c` in the container. Set it to false for containers without a shell: the command is then split into arguments and run directly, without shell features such as variables, pipes, or redirects.'
@@ -12862,9 +12891,10 @@ paths:
                   description: 'The container where the command should be executed.'
                 timeout:
                   type: integer
-                  description: 'The timeout of the scheduled task in seconds.'
-                  default: 300
+                  minimum: 1
                   maximum: 36000
+                  description: 'The timeout of the scheduled task in seconds, from 1 to 36000. The UI accepts 60 or more.'
+                  default: 300
                 use_shell:
                   type: boolean
                   description: 'Run the command with `sh -c` in the container. Set it to false for containers without a shell: the command is then split into arguments and run directly, without shell features such as variables, pipes, or redirects.'
@@ -13012,7 +13042,7 @@ paths:
       tags:
         - 'Secret Managers'
       summary: 'Get Secret Manager Source'
-      description: 'The secret manager source of an application, service, or database, and the secret manager tokens of its team that can be linked.'
+      description: 'The secret manager source of an application, service, or database, and the secret manager tokens of its team that can be linked. For users who cannot update the resource, `integration_token_uuid` and `settings` are null and `available_tokens` is empty.'
       operationId: get-secret-manager-source
       parameters:
         -
@@ -13594,7 +13624,7 @@ paths:
       tags:
         - Servers
       summary: 'Update Cloudflare Tunnel settings'
-      description: 'Update stored Cloudflare Tunnel settings for a server. Does not run remote cloudflared configuration; use enable/disable for the manual UI actions.'
+      description: 'Update Cloudflare Tunnel settings for a server. Setting is_cloudflare_tunnel to false removes the cloudflared container, managed DNS records, and the tunnel, and restores ip_previous when available. Neither this endpoint nor the enable action configures cloudflared on the server; set up the tunnel separately. Setting it to false needs a token with the deploy permission. `warnings` lists the parts that Coolify could not remove and that need manual removal.'
       operationId: update-server-cloudflare-tunnel
       parameters:
         -
@@ -13632,7 +13662,7 @@ paths:
       tags:
         - Servers
       summary: 'Enable Cloudflare Tunnel (manual)'
-      description: 'Manually mark Cloudflare Tunnel as enabled for a server (matches UI manual enable). Does not deploy cloudflared remotely.'
+      description: 'Mark Cloudflare Tunnel as enabled for a server (matches the UI manual enable). Does not configure cloudflared on the server; set up the tunnel separately.'
       operationId: enable-server-cloudflare-tunnel
       parameters:
         -
@@ -13661,7 +13691,7 @@ paths:
       tags:
         - Servers
       summary: 'Disable Cloudflare Tunnel'
-      description: 'Mark Cloudflare Tunnel as disabled and restore ip_previous when available. Does not remove the remote cloudflared container.'
+      description: 'Disable Cloudflare Tunnel: remove the cloudflared container, managed DNS records, and the tunnel, clear the tunnel ID, and restore ip_previous when available. Needs a token with the deploy permission. `warnings` lists the parts that Coolify could not remove and that need manual removal.'
       operationId: disable-server-cloudflare-tunnel
       parameters:
         -
@@ -14392,7 +14422,7 @@ paths:
       tags:
         - Servers
       summary: 'Update server proxy'
-      description: 'Update proxy redirect settings, exact labels generation, the Traefik certificate resolver, and optionally the proxy type for a team-owned server. Changing proxy_type, redirect_enabled, redirect_url, proxy_error_page, or traefik_certificate_resolver needs a token with the `write` and `deploy` permissions.'
+      description: 'Update proxy redirect settings, exact labels generation, the Traefik certificate resolver, and optionally the proxy type for a team-owned server. Changing proxy_type, redirect_enabled, redirect_url, unknown_host_status, proxy_error_page, or traefik_certificate_resolver needs a token with the `write` and `deploy` permissions.'
       operationId: update-server-proxy
       parameters:
         -
@@ -15066,7 +15096,7 @@ paths:
         -
           name: delete_from_provider
           in: query
-          description: 'Also delete the server from its cloud provider (Hetzner, Vultr or DigitalOcean). This cannot be undone. Needs the deploy permission.'
+          description: 'Also delete the server from its cloud provider (Hetzner, Vultr, DigitalOcean or Hostinger). For Hostinger, auto-renewal is disabled, so Hostinger deletes the VPS at the end of the paid period. This cannot be undone. Needs the deploy permission.'
           required: false
           schema:
             type: boolean
@@ -15074,7 +15104,7 @@ paths:
         -
           name: remove_ssh_key
           in: query
-          description: "Remove the public key of the server's SSH key from ~/.ssh/authorized_keys on the server before the server is deleted. The server must have no resources. If the key cannot be removed, the server is not deleted."
+          description: "Remove the public key of the server's SSH key from ~/.ssh/authorized_keys on the server before the server is deleted. The server must have no resources. Works with delete_from_provider=true when Hostinger is the only linked provider. If the key cannot be removed, the server is not deleted."
           required: false
           schema:
             type: boolean
@@ -15082,7 +15112,7 @@ paths:
         -
           name: remove_resources_from_server
           in: query
-          description: 'With force=true, also remove the containers, volumes, and files of the resources from the server. Set it to false to delete the resources only from Coolify and leave them running on the server.'
+          description: 'Remove the containers, volumes, and files of the resources from the server when the resources are deleted. Applies with force=true, and with delete_from_provider=true when Hostinger is the only linked provider, because that VPS keeps running. Set it to false to delete the resources only from Coolify and leave them running on the server.'
           required: false
           schema:
             type: boolean
@@ -15147,7 +15177,11 @@ paths:
                   description: 'The user of the server.'
                 private_key_uuid:
                   type: string
-                  description: 'The UUID of the private key.'
+                  description: 'The UUID of the private key. Coolify tests the connection with a new key and keeps the old key when the test fails.'
+                validate_private_key:
+                  type: boolean
+                  default: true
+                  description: 'Test the connection before a new private key is saved. Set it to false to save the key without a test, for example when the server is offline.'
                 server_role:
                   type: string
                   enum: [deployment, build, both]
@@ -15612,7 +15646,7 @@ paths:
                   description: 'Use permanent redirects (301/308) instead of temporary (302/307) for the HTTP to HTTPS and www redirects. Defaults to false.'
                   type: [boolean, 'null']
                 redirect:
-                  description: 'How to handle www and non-www domains. "www" redirects non-www to www, "non-www" redirects www to non-www. Both need a www and a non-www domain in url.'
+                  description: 'How to handle www and non-www domains. "www" redirects non-www to www, "non-www" redirects www to non-www. Coolify adds the missing www or non-www domain.'
                   type: string
                   enum: [both, www, non-www]
                 max_restart_count:
@@ -17390,14 +17424,11 @@ paths:
               properties:
                 type:
                   type: string
-                  enum: [persistent, file]
-                  description: 'The type of storage.'
+                  enum: [file]
+                  description: 'The type of storage. A volume must be in the Docker Compose file of the service.'
                 resource_uuid:
                   type: string
                   description: 'UUID of the service application or database sub-resource.'
-                name:
-                  type: string
-                  description: 'Volume name (persistent only, required for persistent).'
                 mount_path:
                   type: string
                   description: 'The container mount path.'
@@ -17523,6 +17554,14 @@ paths:
           required: true
           schema:
             type: string
+        -
+          name: delete_files
+          in: query
+          description: 'Also delete the files of a file storage from the server. Set it to false to keep them. Files outside the resource directory, host files, and files that are not in the Compose file anymore always stay.'
+          required: false
+          schema:
+            type: boolean
+            default: true
       responses:
         '200':
           description: 'Storage deleted.'
@@ -18932,7 +18971,7 @@ paths:
       tags:
         - Applications
       summary: 'Delete application storage backup schedule'
-      description: 'Delete the backup schedule and its local and S3 archives for an application storage.'
+      description: 'Delete the backup schedule and, by default, its local and S3 archives for an application storage.'
       operationId: delete-application-storage-backup-schedule
       parameters:
         -
@@ -18947,9 +18986,25 @@ paths:
           required: true
           schema:
             type: string
+        -
+          name: delete_local_archives
+          in: query
+          description: 'Also delete the backup archives on the server.'
+          required: false
+          schema:
+            type: boolean
+            default: true
+        -
+          name: delete_s3_archives
+          in: query
+          description: 'Also delete the backup archives on the S3 storages.'
+          required: false
+          schema:
+            type: boolean
+            default: true
       responses:
         '200':
-          description: 'Backup schedule and archives deleted.'
+          description: 'Backup schedule deleted.'
         '401':
           $ref: '#/components/responses/401'
         '403':
@@ -19054,7 +19109,7 @@ paths:
       tags:
         - Databases
       summary: 'Delete database storage backup schedule'
-      description: 'Delete the backup schedule and its local and S3 archives for a database storage.'
+      description: 'Delete the backup schedule and, by default, its local and S3 archives for a database storage.'
       operationId: delete-database-storage-backup-schedule
       parameters:
         -
@@ -19069,9 +19124,25 @@ paths:
           required: true
           schema:
             type: string
+        -
+          name: delete_local_archives
+          in: query
+          description: 'Also delete the backup archives on the server.'
+          required: false
+          schema:
+            type: boolean
+            default: true
+        -
+          name: delete_s3_archives
+          in: query
+          description: 'Also delete the backup archives on the S3 storages.'
+          required: false
+          schema:
+            type: boolean
+            default: true
       responses:
         '200':
-          description: 'Backup schedule and archives deleted.'
+          description: 'Backup schedule deleted.'
         '401':
           $ref: '#/components/responses/401'
         '403':
@@ -19176,7 +19247,7 @@ paths:
       tags:
         - Services
       summary: 'Delete service storage backup schedule'
-      description: 'Delete the backup schedule and its local and S3 archives for a service storage.'
+      description: 'Delete the backup schedule and, by default, its local and S3 archives for a service storage.'
       operationId: delete-service-storage-backup-schedule
       parameters:
         -
@@ -19191,9 +19262,25 @@ paths:
           required: true
           schema:
             type: string
+        -
+          name: delete_local_archives
+          in: query
+          description: 'Also delete the backup archives on the server.'
+          required: false
+          schema:
+            type: boolean
+            default: true
+        -
+          name: delete_s3_archives
+          in: query
+          description: 'Also delete the backup archives on the S3 storages.'
+          required: false
+          schema:
+            type: boolean
+            default: true
       responses:
         '200':
-          description: 'Backup schedule and archives deleted.'
+          description: 'Backup schedule deleted.'
         '401':
           $ref: '#/components/responses/401'
         '403':
@@ -21155,6 +21242,9 @@ components:
           type: string
         linked:
           type: boolean
+        available:
+          description: 'False when no source is linked, or when its token does not allow the environment of the resource. The token, provider, and settings are then null, and deployments that use the source fail.'
+          type: boolean
         integration_token_uuid:
           type:
             - string
@@ -21191,10 +21281,17 @@ components:
             properties:
               name:
                 type: string
+              available:
+                description: 'False when the token does not allow the environment of the resource.'
+                type: boolean
               integration_token_uuid:
-                type: string
+                type:
+                  - string
+                  - 'null'
               provider:
-                type: string
+                type:
+                  - string
+                  - 'null'
               settings:
                 type:
                   - object

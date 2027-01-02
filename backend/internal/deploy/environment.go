@@ -23,7 +23,7 @@ import (
 type environmentState struct {
 	// remoteSecrets are the values of the secret managers by label, nil before the first fetch.
 	remoteSecrets  map[string]string
-	fetchedSources map[string]bool
+	fetchedSources map[string]int64
 	secretSource   *bool // Whether the application has a source.
 	// withheldPreviewIDs is previewVariableIdsWithProductionValues, nil until it is read.
 	withheldPreviewIDs map[int64]bool

@@ -592,6 +592,7 @@ var All = []db.Migration{
 	{Name: "2026_12_20_120000_turn_off_user_creation_for_non_oidc_oauth_providers", Run: turnOffUserCreationForNonOidcOauthProviders},
 	{Name: "2026_12_21_120000_add_build_server_sentinel_to_server_settings", Run: addBuildServerSentinelToServerSettings},
 	{Name: "2026_12_22_120000_add_is_domain_removed_to_service_applications", Run: addIsDomainRemovedToServiceApplications},
+	{Name: "2026_12_23_120000_scope_secret_manager_tokens_to_environments", Run: scopeSecretManagerTokensToEnvironments},
 	{Name: "2026_12_25_120000_import_missed_service_endpoint_domains", Run: importMissedServiceEndpointDomains},
 	{Name: "2027_01_01_120000_add_clone_token_to_gitlab_apps_table", Run: addCloneTokenToGitlabAppsTable},
 }

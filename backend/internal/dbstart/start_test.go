@@ -15,10 +15,12 @@ import (
 	"app/internal/activity"
 	"app/internal/apiwrite"
 	"app/internal/database"
+	"app/internal/envvars"
 	"app/internal/outbound"
 	"app/internal/remote"
 	"app/internal/runtimestore"
 	"app/internal/schema"
+	"app/internal/secretmanager"
 	"app/internal/serverstate"
 	"app/internal/sqltext"
 	"go.laravel.com/crypt"
@@ -112,6 +114,35 @@ exit 1
 		}
 	}
 	check("out <REDACTED>\n", "err <REDACTED> <REDACTED>")
+	exec("UPDATE integration_tokens SET restrict_to_environments=true")
+	exec("INSERT INTO environment_integration_token VALUES (1,1)")
+	if err := write.InTx(ctx, func(u *apiwrite.Unit) error {
+		records, err := u.List(resource.Model.Type, "id", "id=1")
+		if err != nil {
+			return err
+		}
+		owner, err := envvars.OwnerOf(u, records[0])
+		if err != nil {
+			return err
+		}
+		resolver := secretmanager.For(u, owner, "")
+		resolve := func(r *secretmanager.Resolver, want string, message string) {
+			t.Helper()
+			got, _, err := r.ResolveText("REDIS_PASSWORD", false, "{{vault.KEY}}")
+			if got != want || err == nil && message != "" || err != nil && err.Error() != message {
+				t.Errorf("resolution error %v, want %q, value matched %t", err, message, got == want)
+			}
+		}
+		resolve(resolver, "synthetic-value", "")
+		if _, err := u.Tx.ExecContext(ctx, "DELETE FROM environment_integration_token"); err != nil {
+			return err
+		}
+		resolve(resolver, "", "The secret manager source is no longer available.")
+		resolve(secretmanager.For(u, owner, ""), "", "This secret manager is unavailable in this environment.")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	exec("DELETE FROM secret_manager_links")
 	exec("UPDATE environment_variables SET value=$1", key.EncryptString(`s:15:"synthetic-value";`))
 	check("out synthetic-value\n", "err synthetic-value second-value")

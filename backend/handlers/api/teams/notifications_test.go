@@ -73,7 +73,11 @@ func TestChannelUpdates(t *testing.T) {
 	patch("telegram", `{"telegram_token":"example"}`, 200, "")
 	patch("telegram", `{"telegram_enabled":true}`, 422, "telegram_chat_id")
 	patch("telegram", `{"telegram_enabled":true,"telegram_chat_id":"123"}`, 200, "")
-	patch("telegram", `{"telegram_token":null}`, 422, "telegram_token")
+	patch("telegram", `{"telegram_token":null}`, 422, "The telegram_token field is required when telegram_enabled is true.")
+	if _, err := api.DB.Exec("UPDATE telegram_notification_settings SET telegram_chat_id=NULL"); err != nil {
+		t.Fatal(err)
+	}
+	patch("telegram", `{"telegram_token":"replacement"}`, 422, "The telegram_chat_id field is required when telegram_enabled is true.")
 	patch("ntfy", `{"ntfy_auth_method":"token","ntfy_username":"unused","ntfy_password":"unused","ntfy_token":"example"}`, 200, "")
 	var ok bool
 	if err := api.DB.QueryRow("SELECT ntfy_username IS NULL AND ntfy_password IS NULL AND ntfy_token IS NOT NULL FROM ntfy_notification_settings WHERE team_id=1").Scan(&ok); err != nil || !ok {
@@ -86,5 +90,47 @@ func TestChannelUpdates(t *testing.T) {
 	patch("ntfy", `{"ntfy_auth_method":"none"}`, 200, "")
 	if err := api.DB.QueryRow("SELECT ntfy_username IS NULL AND ntfy_password IS NULL AND ntfy_token IS NULL FROM ntfy_notification_settings WHERE team_id=1").Scan(&ok); err != nil || !ok {
 		t.Errorf("unused credentials left: %v", err)
+	}
+}
+
+func TestEmailProviderChanges(t *testing.T) {
+	for _, instance := range []bool{false, true} {
+		api := testAPI(t)
+		team, handler, table := int64(1), UpdateChannel("email"), "email_notification_settings"
+		if instance {
+			team, handler, table = 0, UpdateInstanceEmail, "instance_settings"
+		}
+		patch := func(body string, status int, part string) {
+			t.Helper()
+			req := httptest.NewRequest("PATCH", "/api/v1/settings/email", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			api.Handle(handler)(w, req, access.Principal{TeamID: team, UserID: 1, Admin: true})
+			if w.Code != status || !strings.Contains(w.Body.String(), part) {
+				t.Errorf("%s %d %s", table, w.Code, w.Body.String())
+			}
+		}
+		patch(`{"smtp_enabled":true,"resend_enabled":true}`, 422, `"smtp_enabled":["SMTP and Resend cannot be enabled at the same time."],"resend_enabled":["SMTP and Resend cannot be enabled at the same time."]`)
+		if instance {
+			patch(`{"smtp_enabled":true}`, 422, "SMTP Host is required.")
+			patch(`{"smtp_enabled":true,"smtp_username":"name"}`, 422, "Enter the password for this username.")
+			patch(`{"resend_enabled":true}`, 422, "Resend API Key is required.")
+		} else {
+			patch(`{"smtp_enabled":true}`, 422, "The smtp_host field is required when smtp_enabled is true.")
+		}
+		if _, err := api.DB.Exec("UPDATE " + sqltext.Name(table) + " SET smtp_enabled=true"); err != nil {
+			t.Fatal(err)
+		}
+		if instance {
+			patch(`{"notification_from_name":"Alerts"}`, 200, "")
+		} else {
+			patch(`{"deployment_success_email_notifications":true}`, 200, "")
+		}
+		patch(`{"resend_enabled":true,"resend_api_key":"test","resend_from_address":"a@example.com","resend_from_name":"Team"}`, 200, "")
+		patch(`{"resend_from_name":null}`, 422, "resend_from_name")
+		var ok bool
+		if err := api.DB.QueryRow("SELECT NOT smtp_enabled AND resend_enabled AND resend_from_name IS NOT NULL FROM " + sqltext.Name(table)).Scan(&ok); err != nil || !ok {
+			t.Errorf("%s provider state: %v", table, err)
+		}
 	}
 }

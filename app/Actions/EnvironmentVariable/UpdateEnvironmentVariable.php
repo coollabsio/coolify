@@ -53,10 +53,10 @@ class UpdateEnvironmentVariable
         $submittedValue = $environmentVariable->is_shown_once
             ? (filled($newLockedValue) ? $newLockedValue : $environmentVariable->value)
             : ($input['value'] ?? null);
-        if (! $isSharedVariable && $isRequired && str($submittedValue)->isEmpty()) {
+        if ($error = self::requiredValueError($environmentVariable, $submittedValue)) {
             return [
                 'saved' => false,
-                'error' => 'Required environment variables cannot be empty.',
+                'error' => $error,
                 ...($environmentVariable->is_shown_once ? [] : ['value' => $environmentVariable->getOriginal('value')]),
             ];
         }
@@ -128,6 +128,19 @@ class UpdateEnvironmentVariable
         }
 
         return ['saved' => true];
+    }
+
+    /**
+     * The error message when a required variable would become empty, or null when the value is allowed.
+     * The REST API update endpoints use the same rule.
+     */
+    public static function requiredValueError(EnvironmentVariable|SharedEnvironmentVariable $environmentVariable, ?string $value): ?string
+    {
+        if (! $environmentVariable instanceof SharedEnvironmentVariable && $environmentVariable->is_required && str($value)->isEmpty()) {
+            return 'Required environment variables cannot be empty.';
+        }
+
+        return null;
     }
 
     /**

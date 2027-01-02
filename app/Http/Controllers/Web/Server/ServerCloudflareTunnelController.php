@@ -25,6 +25,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 use Spatie\Activitylog\Models\Activity;
@@ -239,6 +240,8 @@ class ServerCloudflareTunnelController extends Controller
             'automaticDns' => ['boolean'],
             'proxiedDns' => ['boolean'],
         ];
+        // This dialog has no `Environment access` setting, so a secret manager token would get access to all environments.
+        $rules['provider'][] = Rule::notIn(IntegrationToken::SECRET_MANAGER_PROVIDERS);
         $validation = Validator::make($input, $rules, CreateIntegrationToken::messages());
         $page = $this->pageRequest($request, 'server.cloudflare-tunnel');
         if ($validation->fails()) {

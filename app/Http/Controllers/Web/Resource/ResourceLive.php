@@ -190,7 +190,7 @@ final class ResourceLive
 
     /**
      * ConfigurationChecker::redactHiddenChanges(): members never see environment values, Compose content, commands,
-     * or configuration.
+     * configuration, or the repository address, which can hold credentials.
      *
      * @param  array<int, array<string, mixed>>  $changes
      * @return array<int, array<string, mixed>>

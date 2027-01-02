@@ -53,7 +53,12 @@ func operationsProps(p *Page) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
+	restricted, err := cloneresource.RestrictedSources(p.Unit, p.Record, p.TeamID)
+	if err != nil {
+		return nil, err
+	}
 	return append(props, inertia.P(
+		"restrictedSources", restricted,
 		"isDev", config.Get().Local(),
 		"current", inertia.P("projectId", p.Project.ID, "environmentId", p.Environment.ID, "serverId", host.ID, "destinationUuid", current.UUID()),
 		"servers", servers,
@@ -199,6 +204,11 @@ func MoveResource(p *Page) (*webauth.Response, error) {
 	}
 	if err := owner.AuthorizeMove(project.ID, environment.UUID, project.UUID); err != nil {
 		return operation(p, "", err)
+	}
+	if blocker, err := cloneresource.MoveBlocker(p.Unit, p.Record, p.TeamID, environment.ID); err != nil {
+		return nil, err
+	} else if blocker != "" {
+		return Error(p.Context, blocker)
 	}
 	if err := p.set(p.Record, "environment_id", environment.ID); err != nil {
 		return nil, err

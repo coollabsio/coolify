@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/handoff"
 	"app/internal/sqltext"
 )
 
@@ -65,4 +66,68 @@ func ProxyForbidden(missing string, state bool) error {
 		reason = "Making a database public or private starts or stops its proxy on the server"
 	}
 	return apiwrite.FailMessage(403, missing+". "+reason+", so it needs a token with the deploy permission.")
+}
+
+// ProxyChange separates the permission to edit public access from the job to run now.
+type ProxyChange struct {
+	Port           any
+	CheckPort      bool
+	start, stop    bool
+	requiresDeploy bool
+	stateChanged   bool
+	stopped        bool
+}
+
+// ProxyUpdate computes the effective port even when the request only toggles public access.
+func ProxyUpdate(in apiwrite.Input, record *apiwrite.Record) ProxyChange {
+	was := apiwrite.Bool(record.Get("is_public"))
+	public := was
+	if in.Has("is_public") {
+		public = apiwrite.Bool(in.Get("is_public"))
+	}
+	port := record.Get("public_port")
+	if in.Has("public_port") {
+		port = in.Get("public_port")
+	}
+	running := strings.HasPrefix(record.Text("status"), "running")
+	settings := was && public && (PublicValueChanged(in, record, "public_port") || PublicValueChanged(in, record, "public_port_timeout"))
+	change := ProxyChange{
+		Port:           port,
+		CheckPort:      public && (in.Has("is_public") || in.Has("public_port")),
+		stateChanged:   was != public,
+		requiresDeploy: settings || was != public,
+		stopped:        public && !was && !running && record.Model.Type != "service_database",
+	}
+	switch {
+	case was && !public:
+		change.stop = true
+	case public && !was || settings && running && apiwrite.Bool(port):
+		change.start = true
+	}
+	return change
+}
+
+func (p ProxyChange) Authorize(c *apiwrite.Call, missing string) error {
+	if p.requiresDeploy && !c.P.HasAbility("deploy") {
+		return ProxyForbidden(missing, p.stateChanged)
+	}
+	return nil
+}
+
+func (p ProxyChange) Validate() error {
+	if p.CheckPort && !apiwrite.Bool(p.Port) {
+		return apiwrite.InvalidField("public_port", "A public port is required when the database is public.")
+	}
+	if p.stopped {
+		return apiwrite.InvalidField("is_public", "Database must be started to be publicly accessible.")
+	}
+	return nil
+}
+
+func (p ProxyChange) Dispatch(u *apiwrite.Unit, database *apiwrite.Record) {
+	if p.start {
+		u.Dispatch(handoff.Job{Class: `App\Actions\Database\StartDatabaseProxy`, Args: handoff.Args{"database": database.Ref()}})
+	} else if p.stop {
+		u.Dispatch(handoff.Job{Class: `App\Actions\Database\StopDatabaseProxy`, Args: handoff.Args{"database": database.Ref()}})
+	}
 }

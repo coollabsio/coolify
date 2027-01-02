@@ -42,7 +42,8 @@ class SecretManagerController extends Controller
 
     /**
      * The props of secret-manager-links.blade.php. Users who cannot update the resource see only the provider,
-     * the token name, and the source summary (no token list, no settings).
+     * the token name, and the source summary (no token list, no settings). A source whose token does not allow the
+     * environment of the resource is only reported as unavailable, without its token, provider, or settings.
      *
      * @param  array<string, string>  $parameters
      * @return array<string, mixed>
@@ -53,7 +54,6 @@ class SecretManagerController extends Controller
         $link = $resource->secretManagerLink()->with('integrationToken')->first();
         $availableTokens = $manager->availableTokens($resource);
         $canUpdate = Gate::allows('update', $resource);
-        $token = $link?->integrationToken;
 
         return [
             'canUpdate' => $canUpdate,
@@ -64,26 +64,42 @@ class SecretManagerController extends Controller
             'tokens' => $canUpdate
                 ? $availableTokens->map(fn (IntegrationToken $item): array => ['value' => $item->uuid, 'label' => $item->name.' ('.$item->providerName().')'])->values()->all()
                 : [],
-            'link' => $link ? [
-                'tokenUuid' => $canUpdate ? $token?->uuid : null,
-                'provider' => $token?->provider,
-                'providerName' => $token?->providerName(),
-                'tokenName' => $token?->name,
-                'dopplerTokenType' => $token?->dopplerTokenType(),
-                'summary' => $link->sourceSummary(),
-                'settings' => $canUpdate ? (object) ($link->settings ?? []) : (object) [],
-            ] : null,
+            'link' => $link ? self::linkProps($link, $canUpdate) : null,
             // SecretManagerLinks::otherSources(): the named sources, read-only.
             'otherSources' => $manager->otherSources($resource)->map(fn (SecretManagerLink $source): array => [
-                'uuid' => (string) $source->uuid,
                 'name' => $source->sourceName(),
-                'providerName' => $source->integrationToken->providerName(),
-                'tokenName' => (string) $source->integrationToken->name,
                 'reference' => $source->referenceFor('KEY'),
+                ...($source->isAvailable() ? [
+                    'unavailable' => false,
+                    'providerName' => $source->integrationToken->providerName(),
+                    'tokenName' => (string) $source->integrationToken->name,
+                ] : ['unavailable' => true]),
             ])->values()->all(),
             'urls' => collect(['token', 'settings', 'remove', 'keys', 'reference', 'import'])
                 ->mapWithKeys(fn (string $action): array => [$action => route("project.{$type}.secret-manager.{$action}", $parameters, absolute: false)])
                 ->all(),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function linkProps(SecretManagerLink $link, bool $canUpdate): array
+    {
+        if (! $link->isAvailable()) {
+            return ['unavailable' => true];
+        }
+        $token = $link->integrationToken;
+
+        return [
+            'unavailable' => false,
+            'tokenUuid' => $canUpdate ? $token->uuid : null,
+            'provider' => $token->provider,
+            'providerName' => $token->providerName(),
+            'tokenName' => $token->name,
+            'dopplerTokenType' => $token->dopplerTokenType(),
+            'summary' => $link->sourceSummary(),
+            'settings' => $canUpdate ? (object) ($link->settings ?? []) : (object) [],
         ];
     }
 
@@ -104,7 +120,8 @@ class SecretManagerController extends Controller
             return SectionResponse::toasts([]);
         }
 
-        $link = $resource->secretManagerLink()->with('integrationToken')->first();
+        // The settings of an unavailable source are never carried over, also not when the browser still sends them.
+        $link = $this->availableLink($resource);
         $settings = (array) $request->input('settings', $link?->settings ?? []);
         if ($link?->integrationToken?->provider !== $token->provider
             || $link?->integrationToken?->dopplerTokenType() !== $token->dopplerTokenType()) {
@@ -136,7 +153,7 @@ class SecretManagerController extends Controller
         $this->authorize('update', $resource);
         $this->authorize('useTeamCredentials', $resource);
 
-        $link = $this->linkOf($resource);
+        $link = $this->availableLink($resource);
         if (! $link) {
             return SectionResponse::toasts([]);
         }
@@ -171,15 +188,16 @@ class SecretManagerController extends Controller
 
     /**
      * SecretManagerLinks::loadKeys(): the remote key names, and which of them are not valid variable names.
+     * {unavailable: true} tells an open page to reload: its source was removed or lost its access.
      */
     public function keys(Request $request): JsonResponse
     {
         $resource = ConfigurationResource::fromRequest($request)->resource;
         $this->authorize('update', $resource);
 
-        $link = $this->linkOf($resource);
+        $link = $this->availableLink($resource);
         if (! $link) {
-            return response()->json(['keys' => [], 'invalid' => []]);
+            return SectionResponse::toasts([], ['unavailable' => true]);
         }
 
         try {
@@ -204,7 +222,7 @@ class SecretManagerController extends Controller
         $this->authorize('update', $resource);
         $key = (string) $request->validate(['key' => ['required', 'string']])['key'];
 
-        $link = $this->linkOf($resource);
+        $link = $this->availableLink($resource);
         $browsed = $link ? Cache::get($this->browsedKeysCacheKey($request, $link), []) : [];
         if (! in_array($key, $browsed, true)) {
             return SectionResponse::toasts([]);
@@ -229,7 +247,7 @@ class SecretManagerController extends Controller
         $resource = ConfigurationResource::fromRequest($request)->resource;
         $this->authorize('update', $resource);
 
-        $link = $this->linkOf($resource);
+        $link = $this->availableLink($resource);
         if (! $link) {
             return SectionResponse::toasts([]);
         }
@@ -272,9 +290,14 @@ class SecretManagerController extends Controller
             : 'Skipped '.count($skipped)." keys that are not valid variable names: {$names}.");
     }
 
-    private function linkOf(Model $resource): ?SecretManagerLink
+    /**
+     * The `default` source, or null when there is none or its token does not allow the environment of the resource.
+     */
+    private function availableLink(Model $resource): ?SecretManagerLink
     {
-        return $resource->secretManagerLink()->with('integrationToken')->first();
+        $link = $resource->secretManagerLink()->with('integrationToken')->first();
+
+        return $link?->isAvailable() ? $link : null;
     }
 
     private function browsedKeysCacheKey(Request $request, SecretManagerLink $link): string

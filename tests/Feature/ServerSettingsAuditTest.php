@@ -326,6 +326,10 @@ test('regenerating a database SSL certificate records an event', function () {
 });
 
 test('destination create, rename and delete record destination events', function () {
+    Process::fake();
+    $this->server->settings->update(['is_reachable' => true, 'is_usable' => true]);
+    $this->server->update(['private_key_id' => PrivateKey::factory()->create(['team_id' => $this->team->id])->id]);
+
     Livewire::test(NewDockerDestination::class, ['server_id' => (string) $this->server->id])
         ->set('network', 'audit-network')
         ->call('submit');

@@ -61,3 +61,22 @@ it('disconnects and changes automatic apply through the API', function () {
 
     expect(EnvironmentConfigLink::count())->toBe(0);
 });
+
+it('changes nothing through the API when the new server is not valid', function (string $field) {
+    $body = $field === 'server_uuid'
+        ? ['server_uuid' => 'unknown']
+        : ['server_uuid' => $this->fx['server']->uuid, 'destination_uuid' => 'unknown'];
+    $this->link->update(['auto_apply' => true]);
+    $serverId = $this->link->fresh()->read_server_id;
+
+    $this->withHeaders(['Authorization' => "Bearer {$this->token}", 'Accept' => 'application/json'])
+        ->patchJson("/api/v1/config/links/{$this->link->uuid}", ['auto_apply' => false] + $body)
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors($field);
+
+    expect($this->link->fresh()->auto_apply)->toBeTrue()
+        ->and($this->link->fresh()->read_server_id)->toBe($serverId);
+})->with([
+    'unknown server' => 'server_uuid',
+    'destination of another server' => 'destination_uuid',
+]);

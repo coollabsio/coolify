@@ -63,22 +63,33 @@ func validateBackup(c *apiwrite.Call, in apiwrite.Input, frequency string) *apiw
 }
 
 // backupRequest reads the parts that a new and a changed schedule share.
-func backupRequest(c *apiwrite.Call, frequency, ability string) (in apiwrite.Input, database *apiwrite.Resource, now bool, err error) {
+func backupRequest(c *apiwrite.Call, frequency string) (in apiwrite.Input, database *apiwrite.Resource, now bool, err error) {
 	if in, err = c.Body(); err != nil {
 		return in, nil, false, err
 	}
 	if errs := validateBackup(c, in, frequency); errs.Any() {
 		return in, nil, false, apiwrite.Invalid(errs)
 	}
+	if frequency != newFrequency && !apiwrite.Bool(c.Param("scheduled_backup_uuid")) {
+		return in, nil, false, apiwrite.FailMessage(400, "Scheduled backup UUID is required.")
+	}
 	if database, err = c.FindRouted("database"); err != nil {
 		return in, nil, false, err
 	}
-	if err = c.Authorize(ability, database); err != nil {
+	if err = c.Authorize("manageBackups", database); err != nil {
 		return in, nil, false, err
 	}
 	now = apiwrite.Bool(in.Get("backup_now"))
 	if now && !c.P.HasAbility("deploy") {
-		err = apiwrite.FailMessage(403, missingDeploy+". A backup that runs now copies the database on the server, so it needs a token with the deploy permission.")
+		return in, nil, false, apiwrite.FailMessage(403, missingDeploy+". A backup that runs now copies the database on the server, so it needs a token with the deploy permission.")
+	}
+	if frequency == newFrequency && !databases.EngineOf(database.Record).Backups {
+		return in, nil, false, apiwrite.FailMessage(422, "Scheduled backups are not supported for this database type.")
+	}
+	if now {
+		if reason := backupschedules.BlockedReason(database.ID(), database.Text("status")); reason != "" {
+			err = apiwrite.InvalidField("backup_now", reason)
+		}
 	}
 	return in, database, now, err
 }
@@ -141,18 +152,12 @@ func checkDatabases(value any) error {
 	return nil
 }
 
-// notRunning follows the message of a saved schedule whose backup cannot run now.
-const notRunning = " The backup did not start, because the database is not running."
-
 func CreateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
-	in, database, now, err := backupRequest(c, newFrequency, "manageBackups")
+	in, database, now, err := backupRequest(c, newFrequency)
 	if err != nil {
 		return nil, err
 	}
 	e := databases.EngineOf(database.Record)
-	if !e.Backups {
-		return nil, apiwrite.FailMessage(422, "Scheduled backups are not supported for this database type.")
-	}
 	if err := checkFrequency(in); err != nil {
 		return nil, err
 	}
@@ -199,9 +204,7 @@ func CreateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	message := "Backup configuration created successfully."
 	if now {
-		if now = backupschedules.Start(c.Unit, database.Record, database.Text("status"), backup.ID); !now {
-			message += notRunning
-		}
+		backupschedules.Dispatch(c.Unit, backup.ID)
 	}
 	if err := c.Audit("api.database.backup_created", apiwrite.M(
 		"team_id", c.P.TeamID, "database_uuid", database.UUID(), "backup_uuid", backup.UUID, "frequency", backup.Frequency,
@@ -213,24 +216,16 @@ func CreateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 }
 
 // findBackup finds the schedule in the team of the token, and only below the database.
-func findBackup(c *apiwrite.Call, in apiwrite.Input, database *apiwrite.Resource, missing string) (*models.ScheduledDatabaseBackup, error) {
-	backup, err := models.LoadOwned[models.ScheduledDatabaseBackup](c.Ctx, c.P.TeamID, "database_id=$2 AND database_type=$3 AND uuid=$4", database.ID(), database.Model.Class, parameter(c, in, "scheduled_backup_uuid"))
+func findBackup(c *apiwrite.Call, database *apiwrite.Resource, missing string) (*models.ScheduledDatabaseBackup, error) {
+	backup, err := models.LoadOwned[models.ScheduledDatabaseBackup](c.Ctx, c.P.TeamID, "database_id=$2 AND database_type=$3 AND uuid=$4", database.ID(), database.Model.Class, c.Param("scheduled_backup_uuid"))
 	if err == nil && backup == nil {
 		err = apiwrite.FailMessage(404, missing)
 	}
 	return backup, err
 }
 
-// parameter is $request->name: a field of the request replaces the one in the route.
-func parameter(c *apiwrite.Call, in apiwrite.Input, name string) string {
-	if in.Has(name) {
-		return in.Text(name)
-	}
-	return c.Param(name)
-}
-
 func UpdateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
-	in, database, now, err := backupRequest(c, "string", "update")
+	in, database, now, err := backupRequest(c, "string")
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +235,7 @@ func UpdateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 			return nil, err
 		}
 	}
-	backup, err := findBackup(c, in, database, "Backup config not found.")
+	backup, err := findBackup(c, database, "Backup config not found.")
 	if err != nil {
 		return nil, err
 	}
@@ -271,12 +266,12 @@ func UpdateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 		if stored, err = destinations.Stored(c.Unit); err != nil {
 			return nil, err
 		}
-		current, err := destinations.Selected(c.Unit)
+		current, err := destinations.Selected(c.Unit, c.P.TeamID)
 		if err != nil {
 			return nil, err
 		}
 		// An older client sends only s3_storage_uuid. When it is already a destination, the other destinations stay.
-		if ids := backupschedules.StorageIDs(current); !in.Has("s3_storage_uuids") && slices.Contains(ids, storages[0]) {
+		if ids := backupschedules.StorageIDs(current); !in.Has("s3_storage_uuids") && len(storages) > 0 && slices.Contains(ids, storages[0]) {
 			storages = ids
 		}
 		if destinations.NeedTeam(stored, storages, saveToS3 && !had) {
@@ -295,9 +290,7 @@ func UpdateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	message := "Database backup configuration updated"
 	if now {
-		if now = backupschedules.Start(c.Unit, database.Record, database.Text("status"), backup.ID); !now {
-			message += "." + notRunning
-		}
+		backupschedules.Dispatch(c.Unit, backup.ID)
 	}
 	changed := []any{}
 	for _, field := range backupFields {
@@ -314,16 +307,22 @@ func UpdateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 }
 
 // owned finds the schedule of a DELETE request.
-func owned(c *apiwrite.Call) (in apiwrite.Input, database *apiwrite.Resource, backup *models.ScheduledDatabaseBackup, err error) {
+func owned(c *apiwrite.Call, execution bool) (in apiwrite.Input, database *apiwrite.Resource, backup *models.ScheduledDatabaseBackup, err error) {
+	if !apiwrite.Bool(c.Param("scheduled_backup_uuid")) {
+		return in, nil, nil, apiwrite.FailMessage(400, "Scheduled backup UUID is required.")
+	}
+	if execution && !apiwrite.Bool(c.Param("execution_uuid")) {
+		return in, nil, nil, apiwrite.FailMessage(400, "Execution UUID is required.")
+	}
 	if database, in, err = findFor(c, "delete"); err != nil {
 		return in, nil, nil, err
 	}
-	backup, err = findBackup(c, in, database, "Backup configuration not found.")
+	backup, err = findBackup(c, database, "Backup configuration not found.")
 	return in, database, backup, err
 }
 
 func DeleteBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
-	in, database, backup, err := owned(c)
+	in, database, backup, err := owned(c, false)
 	if err != nil {
 		return nil, err
 	}
@@ -348,11 +347,11 @@ func DeleteBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
 }
 
 func DeleteExecution(c *apiwrite.Call) (*apiwrite.Response, error) {
-	in, database, backup, err := owned(c)
+	in, database, backup, err := owned(c, true)
 	if err != nil {
 		return nil, err
 	}
-	execution, err := models.Load[models.ScheduledDatabaseBackupExecution](c.Ctx, "scheduled_database_backup_id=$1 AND uuid=$2", backup.ID, parameter(c, in, "execution_uuid"))
+	execution, err := models.Load[models.ScheduledDatabaseBackupExecution](c.Ctx, "scheduled_database_backup_id=$1 AND uuid=$2", backup.ID, c.Param("execution_uuid"))
 	if err != nil {
 		return nil, err
 	}

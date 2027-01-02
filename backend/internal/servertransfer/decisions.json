@@ -821,7 +821,8 @@
                 "capabilities",
                 "created_at",
                 "updated_at",
-                "metadata"
+                "metadata",
+                "restrict_to_environments"
             ],
             "fillable": [
                 "team_id",
@@ -829,6 +830,7 @@
                 "name",
                 "token",
                 "capabilities",
+                "restrict_to_environments",
                 "metadata"
             ],
             "left_out": [

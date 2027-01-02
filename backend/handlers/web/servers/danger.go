@@ -184,7 +184,7 @@ func (s *Server) remove(c *webauth.Context, d deletion, options map[string]bool)
 	if len(d.resources) > 0 && !options["force_delete_resources"] {
 		return webaction.RefusedHTML(`Server has defined resources. Please delete them first or select "Delete all resources".`)
 	}
-	machine := options["delete_from_hetzner"] || options["delete_from_vultr"] || options["delete_from_digitalocean"] || options["delete_from_hostinger"]
+	machine := servers.DeletesCloudServerNow(options["delete_from_hetzner"], options["delete_from_vultr"], options["delete_from_digitalocean"])
 	if options["remove_ssh_key"] && !machine {
 		if err := s.removeKey(c, d); err != nil {
 			return err
@@ -212,6 +212,7 @@ func (s *Server) remove(c *webauth.Context, d deletion, options map[string]bool)
 			"deleteFromVultr": options["delete_from_vultr"], "vultrInstanceId": server.VultrInstanceID,
 			"deleteFromDigitalOcean": options["delete_from_digitalocean"], "digitalOceanDropletId": server.DigitalOceanDropletID,
 			"deleteFromHostinger": options["delete_from_hostinger"], "hostingerVirtualMachineId": server.HostingerVirtualMachineID,
+			"sentinelStopAttempted":     options["remove_ssh_key"] && !machine,
 			"removeResourcesFromServer": options["remove_resources_from_server"],
 		}})
 		return nil
@@ -238,7 +239,7 @@ func (s *Server) removeKey(c *webauth.Context, d deletion) error {
 		if err := u.Commit(); err != nil {
 			return err
 		}
-		removed, failure := servers.RemoveAuthorizedKey(u, server, settings, key)
+		removed, failure := servers.StopSentinelAndRemoveSSHKey(u, server, settings, key)
 		if u.Ctx.Err() != nil {
 			return u.Ctx.Err()
 		}

@@ -19,11 +19,20 @@ type Token struct {
 	Capabilities           []string
 	Metadata               *apiwrite.Map
 	Automatic, Proxied     bool
+	Access                 *Access
 }
 
 // Store is CreateIntegrationToken::handle().
 func Store(c *apiwrite.Call, team int64, in Token) (*models.IntegrationToken, error) {
 	metadata, forDNS := filledOnly(in.Metadata), IsDNSProvider(in.Provider)
+	if in.Access != nil && in.Access.Form {
+		selected, err := existingUUIDs(c.Ctx, team, in.Access.Selected)
+		if err != nil {
+			return nil, err
+		}
+		// A deletion during the provider check must fail validation, as in CreateIntegrationToken.
+		in.Access = &Access{Selected: selected}
+	}
 	if forDNS {
 		setFlags(metadata, in.Provider, in.Automatic, in.Proxied)
 	}
@@ -38,7 +47,12 @@ func Store(c *apiwrite.Call, team int64, in Token) (*models.IntegrationToken, er
 			"capabilities", phpvalue.AnyList(in.Capabilities), "metadata", orNull(metadata)))
 	}
 	if !forDNS {
-		return create()
+		token, err := create()
+		if err != nil {
+			return nil, err
+		}
+		_, _, err = syncAccess(c, token, in.Access)
+		return token, err
 	}
 	return saveWithZones(c, in.Provider, in.Secret, create)
 }
@@ -122,7 +136,22 @@ func Change(c *apiwrite.Call, token *models.IntegrationToken, in Token, source s
 	if rotated {
 		updates.Set("token", secret)
 	}
-	update := func() (*models.IntegrationToken, error) { return token, models.Update(c.Ctx, token, updates) }
+	var previous, current []string
+	update := func() (*models.IntegrationToken, error) {
+		locked, err := models.LoadOwned[models.IntegrationToken](c.Ctx, token.TeamID, "id=$2", token.ID)
+		if err != nil {
+			return nil, err
+		}
+		if locked == nil {
+			return nil, apiwrite.FailMessage(400, "This integration token was deleted.")
+		}
+		*token = *locked
+		previous, current, err = syncAccess(c, token, in.Access)
+		if err != nil {
+			return nil, err
+		}
+		return token, models.Update(c.Ctx, token, updates)
+	}
 	var err error
 	if forDNS && (rotated || newCapabilities) {
 		_, err = saveWithZones(c, provider, secret, update)
@@ -135,6 +164,10 @@ func Change(c *apiwrite.Call, token *models.IntegrationToken, in Token, source s
 	context := integrationContext(token)
 	context.Set("rotated", rotated)
 	context.Set("connection_changed_fields", changed)
+	if !equalAccess(previous, current) {
+		context.Set("previous_environment_uuids", AuditAccess(previous))
+		context.Set("environment_uuids", AuditAccess(current))
+	}
 	if err := c.Audit(source+".integration_token.updated", context); err != nil {
 		return err
 	}

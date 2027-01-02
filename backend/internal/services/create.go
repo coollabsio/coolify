@@ -8,6 +8,7 @@ import (
 	"app/internal/compose"
 	"app/internal/composestore"
 	"app/internal/envvars"
+	"app/internal/phpvalue"
 	"app/models"
 
 	"go.laravel.com/str"
@@ -115,12 +116,14 @@ var (
 	withoutStripPrefix     = map[string][]string{"appwrite": {"appwrite", "appwrite-console", "appwrite-realtime"}, "rybbit": {"rybbit_backend"}}
 )
 
-// ApplyPrerequisites is applyServiceApplicationPrerequisites(). PHP takes the
-// template from the name of the service.
+// ApplyPrerequisites is applyServiceApplicationPrerequisites(). Older services can lack a template key.
 func ApplyPrerequisites(u *apiwrite.Unit, service *models.Service) error {
-	name := service.Name
-	if i := strings.LastIndex(name, "-"); i >= 0 {
-		name = name[:i]
+	name := phpvalue.OrEmpty(service.ServiceType)
+	if apiwrite.Blank(name) {
+		name = service.Name
+		if i := strings.LastIndex(name, "-"); i >= 0 {
+			name = name[:i]
+		}
 	}
 	for field, names := range map[string][]string{"is_gzip_enabled": withoutGzip[name], "is_stripprefix_enabled": withoutStripPrefix[name]} {
 		for _, name := range names {

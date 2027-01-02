@@ -40,7 +40,7 @@ class ResourceCard extends Component
     public function restart(): void
     {
         try {
-            $this->authorize('update', $this->service);
+            $this->authorize('deploy', $this->service);
             $this->resource->restart();
             $message = $this->resource instanceof ServiceApplication
                 ? 'Service application restarted successfully.'

@@ -2,6 +2,9 @@ package servers
 
 import (
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
+	"app/internal/remote"
+	"app/internal/servers/tunnel"
 	"app/models"
 )
 
@@ -11,21 +14,6 @@ func localhost(server *apiwrite.Resource) error {
 		return apiwrite.FailMessage(422, "Cloudflare Tunnel cannot be configured on the localhost server.")
 	}
 	return nil
-}
-
-// setTunnel returns true when it restored the address that the server had before the tunnel.
-func setTunnel(c *apiwrite.Call, server *apiwrite.Resource, settings *models.ServerSetting, enabled bool) (restored bool, err error) {
-	if err := models.Update(c.Ctx, settings, apiwrite.M("is_cloudflare_tunnel", enabled)); err != nil || enabled {
-		return false, err
-	}
-	previous := server.Get("ip_previous")
-	if !apiwrite.Bool(previous) {
-		return false, nil
-	}
-	if err := server.Set("ip", previous); err != nil {
-		return false, err
-	}
-	return true, c.Save(server.Record)
 }
 
 func UpdateTunnel(c *apiwrite.Call) (*apiwrite.Response, error) {
@@ -40,14 +28,7 @@ func UpdateTunnel(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
-	enabled := in.Boolean("is_cloudflare_tunnel", false)
-	if _, err := setTunnel(c, server, settings, enabled); err != nil {
-		return nil, err
-	}
-	if err := c.Audit("api.server.cloudflare_tunnel.updated", auditContext(c, server, "is_cloudflare_tunnel", enabled)); err != nil {
-		return nil, err
-	}
-	return reply(c, server, "cloudflare-tunnel")
+	return changeTunnel(c, server, settings, in.Boolean("is_cloudflare_tunnel", false), false)
 }
 
 // SwitchTunnel is enable() and disable().
@@ -64,25 +45,64 @@ func SwitchTunnel(enabled bool) apiwrite.Handler {
 		if err != nil {
 			return nil, err
 		}
-		restored, err := setTunnel(c, server, settings, enabled)
+		return changeTunnel(c, server, settings, enabled, true)
+	}
+}
+
+func changeTunnel(c *apiwrite.Call, server *apiwrite.Resource, settings *models.ServerSetting, enabled, action bool) (*apiwrite.Response, error) {
+	previous := apiwrite.ServerIP(server.Record)
+	warnings := []string{}
+	if enabled {
+		if apiwrite.TransferredAway(server.Record) {
+			return nil, apiwrite.FailMessage(422, "This server is managed by another Coolify instance.")
+		}
+		if err := models.Update(c.Ctx, settings, apiwrite.M("is_cloudflare_tunnel", true)); err != nil {
+			return nil, err
+		}
+		event, about := "api.server.cloudflare_tunnel.enabled", auditContext(c, server)
+		if !action {
+			event = "api.server.cloudflare_tunnel.updated"
+			about.Set("is_cloudflare_tunnel", true)
+		}
+		if err := c.Audit(event, about); err != nil {
+			return nil, err
+		}
+	} else if settings.IsCloudflareTunnel || !apiwrite.Blank(phpvalue.OrEmpty(settings.CloudflareTunnelID)) {
+		if err := needsDeploy(c, "Disabling the tunnel removes the cloudflared container from the server, so it needs a token with the deploy permission."); err != nil {
+			return nil, err
+		}
+		target, err := remote.LoadServer(c.Ctx, c.Tx, server.ID())
 		if err != nil {
 			return nil, err
 		}
-		event, message := "api.server.cloudflare_tunnel.enabled", "Cloudflare Tunnel enabled."
+		if err := target.AssertNotTransferredAway(); err != nil {
+			return nil, apiwrite.FailMessage(422, err.Error())
+		}
+		current, err := models.Of[models.Server](server.Record)
+		if err != nil {
+			return nil, err
+		}
+		warnings, err = tunnel.Disable(c.Unit, target, current, settings, "api.server.cloudflare_tunnel.disabled")
+		if err != nil {
+			return nil, err
+		}
+	}
+	fields, err := show(c, server, "cloudflare-tunnel")
+	if err != nil {
+		return nil, err
+	}
+	if action {
+		message := "Cloudflare Tunnel enabled."
 		if !enabled {
-			event, message = "api.server.cloudflare_tunnel.disabled", "Cloudflare Tunnel disabled. Action required: Update the server IP address to its real IP address if needed."
-		}
-		if restored {
-			message = "Cloudflare Tunnel disabled. Server IP restored to its previous IP address."
-		}
-		if err := c.Audit(event, auditContext(c, server)); err != nil {
-			return nil, err
-		}
-		fields, err := show(c, server, "cloudflare-tunnel")
-		if err != nil {
-			return nil, err
+			message = "Cloudflare Tunnel disabled."
+			if fields.Get("ip") != previous {
+				message += " Server IP restored to its previous IP address."
+			}
 		}
 		fields.Set("message", message)
-		return apiwrite.JSON(200, fields)
 	}
+	if !enabled {
+		fields.Set("warnings", warnings)
+	}
+	return apiwrite.JSON(200, fields)
 }

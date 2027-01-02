@@ -143,6 +143,10 @@ func partsProps(p *resources.Page) ([]inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
+	deploy, err := p.Can("deploy")
+	if err != nil {
+		return nil, err
+	}
 	remove, err := p.Can("delete")
 	if err != nil {
 		return nil, err
@@ -225,7 +229,7 @@ func partsProps(p *resources.Page) ([]inertia.Props, error) {
 		list = append(list, inertia.P("id", part.ID(), "uuid", part.UUID(), "type", kind, "name", apiwrite.Headline(name), "confirmationName", apiwrite.Headline(part.Text("name")),
 			"image", part.Get("image"), "status", statusText(status), "statusType", statusType(status), "isRunning", strings.Contains(status, "running"),
 			"isRemovedFromCompose", apiwrite.Bool(part.Get("is_removed_from_compose")), "configurationRequired", apiwrite.Bool(part.Get("configuration_required")),
-			"description", part.Get("description"), "restartLimit", limit, "backupsUrl", backups, "domainsUrl", manage, "canRestart", update,
+			"description", part.Get("description"), "restartLimit", limit, "backupsUrl", backups, "domainsUrl", manage, "canRestart", deploy,
 			"settings", inertia.P("form", shown, "canUpdate", update, "canDelete", remove, "imageRequired", !apiwrite.Blank(part.Get("image")),
 				"showDomainSummary", application && !legacy, "domainCount", count, "domainsUrl", p.Link("domains")+"?stack_service_uuid="+part.UUID(),
 				"gzipLocked", application && strings.Contains(part.Text("image"), "pocketbase"), "showCertificateResolver", application && traefik,
@@ -265,7 +269,7 @@ func publicAddress(p *resources.Page, server *models.Server) (string, error) {
 }
 
 func RestartPart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, error) {
-	if err := p.Authorize("update"); err != nil {
+	if err := p.Authorize("deploy"); err != nil {
 		return nil, err
 	}
 	server, err := serviceServer(p)

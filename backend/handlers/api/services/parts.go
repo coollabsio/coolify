@@ -1,6 +1,7 @@
 package services
 
 import (
+	"slices"
 	"strings"
 
 	"app/internal/apiview"
@@ -171,9 +172,28 @@ func UpdateApplication(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if in.Has("url") {
-		if err := setURL(c, part.Record, in.Text("url")); err != nil {
+	if in.Has("url") || in.Has("redirect") {
+		all, err := c.All()
+		if err != nil {
 			return nil, err
+		}
+		force := all.Boolean("force_domain_override", false)
+		if in.Has("url") {
+			if err := setURL(c, part.Record, in.Text("url"), force); err != nil {
+				return nil, err
+			}
+		}
+		redirect := part.Text("redirect")
+		if in.Has("redirect") {
+			redirect = in.Text("redirect")
+		}
+		if redirect == "www" || redirect == "non-www" {
+			if err := addRedirectDomains(c, part.Record, force); err != nil {
+				return nil, err
+			}
+			if in.Has("redirect") && !hasBothWWW(part.Text("fqdn")) {
+				return nil, apiwrite.InvalidField("redirect", "The www and non-www redirects need both a www and a non-www domain in url.")
+			}
 		}
 	}
 	if in.Has("noindex_domains") {
@@ -182,9 +202,6 @@ func UpdateApplication(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 	}
 	if in.Has("redirect") {
-		if in.Get("redirect") != "both" && !hasBothWWW(part.Text("fqdn")) {
-			return nil, apiwrite.InvalidField("redirect", "The www and non-www redirects need both a www and a non-www domain in url.")
-		}
 		if err := part.Set("redirect", in.Get("redirect")); err != nil {
 			return nil, err
 		}
@@ -250,12 +267,7 @@ func (t target) needsLogDrain(c *apiwrite.Call) error {
 
 // setURL is ServiceComposeUrl::validateUrlString() and setEditableUrls(). The
 // query field force_domain_override allows domains that are already in use.
-func setURL(c *apiwrite.Call, part *apiwrite.Record, value string) error {
-	all, err := c.All()
-	if err != nil {
-		return err
-	}
-	force := all.Boolean("force_domain_override", false)
+func setURL(c *apiwrite.Call, part *apiwrite.Record, value string, force bool) error {
 	invalid := func(errs []string) error {
 		return apiwrite.Fail(422, apiwrite.M("message", "Validation failed.", "errors", errs))
 	}
@@ -274,17 +286,54 @@ func setURL(c *apiwrite.Call, part *apiwrite.Record, value string) error {
 	wanted = unique(wanted)
 	var fqdn *string
 	if len(wanted) > 0 {
-		conflicts, err := domains.Conflicts(c, wanted, part.UUID())
-		if err != nil {
+		if err := checkPartDomains(c, part, wanted, force); err != nil {
 			return err
-		}
-		if len(conflicts) > 0 && !force {
-			return apiwrite.Fail(409, conflictReply(conflicts))
 		}
 		fqdn = new(strings.Join(wanted, ","))
 	}
 	composestore.SetEditableURLs(part, fqdn)
 	return nil
+}
+
+func checkPartDomains(c *apiwrite.Call, part *apiwrite.Record, urls []string, force bool) error {
+	conflicts, err := domains.Conflicts(c, urls, part.UUID())
+	if err != nil {
+		return err
+	}
+	if len(conflicts) > 0 && !force {
+		return apiwrite.Fail(409, conflictReply(conflicts))
+	}
+	return nil
+}
+
+// Check the new hosts before adding them. Keep the port of the original URL.
+func addRedirectDomains(c *apiwrite.Call, part *apiwrite.Record, force bool) error {
+	current := splitURLs(part.Text("fqdn"))
+	paired := domains.RedirectPairs(current)
+	if len(paired) == len(current) {
+		return nil
+	}
+	added := paired[len(current):]
+	if err := checkPartDomains(c, part, added, force); err != nil {
+		return err
+	}
+	overrides := composestore.PortOverrides(part)
+	for _, domain := range current {
+		port := overrides.Get(compose.DomainWithoutPort(domain))
+		if port == nil {
+			continue
+		}
+		pair := domains.RedirectPairs([]string{domain})
+		if len(pair) == 2 && slices.Contains(added, pair[1]) {
+			overrides.Set(compose.DomainWithoutPort(pair[1]), port)
+		}
+	}
+	if overrides.Len() > 0 {
+		part.SetRaw("domain_port_overrides", php.EncodeJSON(overrides))
+	} else {
+		part.SetRaw("domain_port_overrides", nil)
+	}
+	return part.Set("fqdn", strings.Join(paired, ","))
 }
 
 func repeated(items []string) (out []string) {
@@ -344,33 +393,24 @@ func UpdateDatabase(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
-	wasPublic := apiwrite.Bool(part.Get("is_public"))
-	public := wasPublic
-	if in.Has("is_public") {
-		public = apiwrite.Bool(in.Get("is_public"))
-	}
-	restart := public && wasPublic && (databases.PublicValueChanged(in, part.Record, "public_port") || databases.PublicValueChanged(in, part.Record, "public_port_timeout"))
-	if (public != wasPublic || restart) && !c.P.HasAbility("deploy") {
-		return nil, databases.ProxyForbidden(missingDeploy, public != wasPublic)
+	proxy := databases.ProxyUpdate(in, part.Record)
+	if err := proxy.Authorize(c, missingDeploy); err != nil {
+		return nil, err
 	}
 	if apiwrite.Bool(in.Get("is_log_drain_enabled")) {
 		if err := part.needsLogDrain(c); err != nil {
 			return nil, err
 		}
 	}
-	port := part.Get("public_port")
-	if in.Has("public_port") {
-		port = in.Get("public_port")
+	if err := proxy.Validate(); err != nil {
+		return nil, err
 	}
-	if public && !apiwrite.Bool(port) && (in.Has("is_public") || in.Has("public_port")) {
-		return nil, apiwrite.InvalidField("public_port", "A public port is required when the database is public.")
-	}
-	if public && apiwrite.Bool(port) && (in.Has("is_public") || in.Has("public_port")) {
+	if proxy.CheckPort {
 		server, err := part.server(c)
 		if err != nil {
 			return nil, err
 		}
-		if err := databases.CheckPublicPort(c, server.ID, port, part.Record); err != nil {
+		if err := databases.CheckPublicPort(c, server.ID, proxy.Port, part.Record); err != nil {
 			return nil, err
 		}
 	}
@@ -387,13 +427,7 @@ func UpdateDatabase(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.Refresh(part.Record); err != nil {
 		return nil, err
 	}
-	if public != wasPublic || restart {
-		class := `App\Actions\Database\StartDatabaseProxy`
-		if !public {
-			class = `App\Actions\Database\StopDatabaseProxy`
-		}
-		c.Dispatch(handoff.Job{Class: class, Args: handoff.Args{"database": part.Record.Ref()}})
-	}
+	proxy.Dispatch(c.Unit, part.Record)
 	if _, err := Database.updated(c, part, in); err != nil {
 		return nil, err
 	}

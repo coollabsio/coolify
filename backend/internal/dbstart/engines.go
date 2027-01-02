@@ -14,7 +14,6 @@ import (
 
 var (
 	configPort    = regexp.MustCompile(`(?im)^\s*port\s*[=:\s]\s*["']?(\d+)`)
-	requirePass   = regexp.MustCompile(`(?m)^[ \t]*requirepass[ \t]+\S`)
 	oldRedisCLI   = regexp.MustCompile(`(^|/)redis:([0-5]|6\.[01])\b`)
 	supabaseImage = regexp.MustCompile(`(^|/)supabase/postgres(:|@|$)`)
 )

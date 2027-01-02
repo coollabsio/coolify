@@ -30,11 +30,14 @@ func (d Destinations) primaryID() int64 {
 }
 
 // Selected is selectedS3Storages(): the destinations by name, the primary one first.
-func (d Destinations) Selected(u *apiwrite.Unit) ([]*models.S3Storage, error) {
+func (d Destinations) Selected(u *apiwrite.Unit, team int64) ([]*models.S3Storage, error) {
+	if d.ID == 0 {
+		return nil, nil
+	}
 	primary := d.primaryID()
-	list, err := models.List[models.S3Storage](u.Ctx, "name,id", "id IN (SELECT s3_storage_id FROM "+sqltext.Name(d.Kind)+"_s3_storage WHERE "+sqltext.Name(d.Kind)+"_id=$1)", d.ID)
-	if err == nil && len(list) == 0 {
-		return models.List[models.S3Storage](u.Ctx, "id", "id=$1", primary)
+	list, err := models.ListOwned[models.S3Storage](u.Ctx, team, "name,id", "id IN (SELECT s3_storage_id FROM "+sqltext.Name(d.Kind)+"_s3_storage WHERE "+sqltext.Name(d.Kind)+"_id=$2)", d.ID)
+	if err == nil && len(list) == 0 && d.Primary != nil {
+		return models.ListOwned[models.S3Storage](u.Ctx, team, "id", "id=$2", primary)
 	}
 	return primaryFirst(list, func(storage *models.S3Storage) bool { return storage.ID == primary }), err
 }
@@ -61,7 +64,7 @@ func StorageIDs(list []*models.S3Storage) []int64 {
 
 // Requested reads s3_storage_uuids and s3_storage_uuid of an API request: the storages with the primary one first. sent is
 // false when the request has neither. A storage must belong to the team and be usable, or already be a destination. unknown is
-// the message for a storage that the team does not have.
+// the message for a storage that the team cannot select.
 func (d Destinations) Requested(u *apiwrite.Unit, team int64, in apiwrite.Input, unknown string) (storages []*models.S3Storage, sent bool, err error) {
 	field, primary := "s3_storage_uuid", in.Text("s3_storage_uuid")
 	items := []any{in.Get(field)}
@@ -73,7 +76,7 @@ func (d Destinations) Requested(u *apiwrite.Unit, team int64, in apiwrite.Input,
 	}
 	uuids := []string{}
 	for _, item := range items {
-		if uuid := apiwrite.String(item); apiwrite.Bool(item) && !slices.Contains(uuids, uuid) {
+		if uuid := apiwrite.String(item); (d.Kind == "scheduled_database_backup" || apiwrite.Bool(item)) && !slices.Contains(uuids, uuid) {
 			uuids = append(uuids, uuid)
 		}
 	}
@@ -90,13 +93,14 @@ func (d Destinations) Requested(u *apiwrite.Unit, team int64, in apiwrite.Input,
 	if len(storages) != len(uuids) {
 		return nil, true, InvalidField{field, unknown}
 	}
-	current, err := d.Selected(u)
+	current, err := d.Selected(u, team)
 	if err != nil {
 		return nil, true, err
 	}
+	selected := StorageIDs(current)
 	for _, storage := range storages {
-		if !storage.IsUsable && !slices.Contains(StorageIDs(current), storage.ID) {
-			return nil, true, InvalidField{field, UnusableStorage}
+		if !storage.IsUsable && !slices.Contains(selected, storage.ID) {
+			return nil, true, InvalidField{field, unknown}
 		}
 	}
 	return primaryFirst(storages, func(storage *models.S3Storage) bool { return storage.UUID == primary }), true, nil

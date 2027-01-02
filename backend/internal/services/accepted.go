@@ -24,8 +24,12 @@ func Rejected(err error) (string, bool) {
 
 // EnsureAccepted is ensureDockerComposeAccepted(): Docker Compose on the server
 // reads the parsed file. A server that cannot answer does not block the save.
-func EnsureAccepted(c *apiwrite.Call, service *models.Service) error {
-	server, err := remote.LoadServer(c.Ctx, c.Tx, apiwrite.Int(phpvalue.Nullable(service.ServerID)))
+func EnsureAccepted(u *apiwrite.Unit, record *apiwrite.Record) error {
+	service, err := models.Of[models.Service](record)
+	if err != nil {
+		return err
+	}
+	server, err := remote.LoadServer(u.Ctx, u.Tx, apiwrite.Int(phpvalue.Nullable(service.ServerID)))
 	if errors.Is(err, remote.ErrServerNotFound) {
 		return nil
 	}
@@ -43,7 +47,7 @@ func EnsureAccepted(c *apiwrite.Call, service *models.Service) error {
 	if server.IsNonRoot() {
 		command = "sudo " + command
 	}
-	err = c.Remote.RunWithInput(c.Ctx, server, command, text, remote.Opts{})
+	err = u.Remote.RunWithInput(u.Ctx, server, command, text, remote.Opts{})
 	var failed *remote.Error
 	if !errors.As(err, &failed) || slices.Contains([]int{0, 124, 255}, failed.Code) {
 		return nil

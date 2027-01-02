@@ -181,3 +181,43 @@ func TestSearchResources(t *testing.T) {
 		}
 	}
 }
+
+func TestManageApplicationKeepsHiddenRepositoryCredentials(t *testing.T) {
+	c := testCall(t, "manage_application",
+		"INSERT INTO projects (id,uuid,name,team_id) VALUES (1,'project','shop',1)",
+		"INSERT INTO environments (id,uuid,name,project_id) VALUES (1,'environment','production',1)",
+		"INSERT INTO applications (id,uuid,name,environment_id,git_repository,git_branch,build_pack,ports_exposes,destination_type,destination_id) VALUES (1,'app','shop',1,'https://user:test@git.example.com/shop.git','main','dockerfile','80','App\\Models\\StandaloneDocker',0)")
+	var tool *restTool
+	for _, d := range meta().tools {
+		if d.name == c.name {
+			tool = d.rest
+			break
+		}
+	}
+	for _, tc := range []struct {
+		url    string
+		keep   bool
+		layers [][]scopes.Location
+	}{
+		{"https://git.example.com/shop.git", false, nil},
+		{"https://git.example.com/other.git", true, nil},
+		{"https://git.example.com/shop.git", true, [][]scopes.Location{{{Project: "other"}}}},
+	} {
+		c.p.Layers = tc.layers
+		c.args = m("action", "update", "uuid", "app", "data", m("name", "renamed", "git_repository", tc.url))
+		c.s.API = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			repo, present := body["git_repository"]
+			if body["name"] != "renamed" || present != tc.keep || present && repo != tc.url {
+				t.Errorf("unexpected update fields for %s", tc.url)
+			}
+			w.Write([]byte(`{"uuid":"app"}`))
+		})
+		if result, err := tool.run(c); err != nil || result.failed {
+			t.Fatalf("update: %v, %v", result, err)
+		}
+	}
+}

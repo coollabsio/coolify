@@ -50,15 +50,13 @@ beforeEach(function () {
 
 describe('Gitea source setup view', function () {
     test('derives api url when gitea url changes', function () {
-        Livewire::withQueryParams(['gitea_app_uuid' => $this->giteaApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitea_app_uuid' => $this->giteaApp->uuid])
             ->set('htmlUrl', 'https://gitea.example.com')
             ->assertSet('apiUrl', 'https://gitea.example.com/api/v1');
     });
 
     test('saves and reloads credentials and organization', function () {
-        Livewire::withQueryParams(['gitea_app_uuid' => $this->giteaApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitea_app_uuid' => $this->giteaApp->uuid])
             ->set('clientId', 'gitea-client-id')
             ->set('clientSecretInput', 'super-secret-value')
             ->set('organization', 'myorg')
@@ -69,16 +67,14 @@ describe('Gitea source setup view', function () {
         expect($this->giteaApp->client_secret)->toBe('super-secret-value')
             ->and($this->giteaApp->organization)->toBe('myorg');
 
-        Livewire::withQueryParams(['gitea_app_uuid' => $this->giteaApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitea_app_uuid' => $this->giteaApp->uuid])
             ->assertSet('clientId', 'gitea-client-id')
             ->assertSet('clientSecretInput', 'super-secret-value')
             ->assertSet('organization', 'myorg');
     });
 
     test('uses the gitea redirect path for a custom public endpoint', function () {
-        Livewire::withQueryParams(['gitea_app_uuid' => $this->giteaApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitea_app_uuid' => $this->giteaApp->uuid])
             ->set('use_custom_webhook_endpoint', true)
             ->set('custom_webhook_endpoint', 'http://100.75.155.70:8000')
             ->assertSet('redirectUri', 'http://100.75.155.70:8000/webhooks/source/gitea/redirect');
@@ -90,8 +86,7 @@ describe('Gitea source setup view', function () {
     test('builds the gitea oauth url and caches the state payload', function () {
         $this->giteaApp->update(['client_id' => 'gitea-client-id']);
 
-        $component = Livewire::withQueryParams(['gitea_app_uuid' => $this->giteaApp->uuid])
-            ->test(Change::class);
+        $component = Livewire::test(Change::class, ['gitea_app_uuid' => $this->giteaApp->uuid]);
 
         $state = $component->get('oauthState');
         $url = $component->instance()->getOAuthUrl();
@@ -121,8 +116,7 @@ describe('Gitea source setup view', function () {
             'webhook_secret' => 'gitea-webhook-secret',
         ]);
 
-        Livewire::withQueryParams(['gitea_app_uuid' => $this->giteaApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitea_app_uuid' => $this->giteaApp->uuid])
             ->assertSee('/webhooks/source/gitea/events')
             ->assertSet('webhookSecret', 'gitea-webhook-secret')
             ->assertSee('Test connection');
@@ -139,15 +133,13 @@ describe('Gitea source setup view', function () {
             'gitea.com/api/v1/user' => Http::response(['login' => 'gitea-user'], 200),
         ]);
 
-        Livewire::withQueryParams(['gitea_app_uuid' => $this->giteaApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitea_app_uuid' => $this->giteaApp->uuid])
             ->call('testConnection')
             ->assertDispatched('success', 'Connection successful! Authenticated as: gitea-user');
     });
 
     test('redirects after the gitea app is deleted', function () {
-        Livewire::withQueryParams(['gitea_app_uuid' => $this->giteaApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitea_app_uuid' => $this->giteaApp->uuid])
             ->call('delete')
             ->assertRedirect(route('source.all'));
 
@@ -160,8 +152,7 @@ describe('Gitea source authorization', function () {
         $otherTeam = Team::factory()->create();
         $foreign = makeGiteaChangeViewApp($otherTeam, ['client_secret' => 'foreign-secret']);
 
-        Livewire::withQueryParams(['gitea_app_uuid' => $foreign->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitea_app_uuid' => $foreign->uuid])
             ->assertStatus(404);
     });
 
@@ -173,8 +164,7 @@ describe('Gitea source authorization', function () {
             'webhook_secret' => 'shared-webhook-secret',
         ]);
 
-        $component = Livewire::withQueryParams(['gitea_app_uuid' => $shared->uuid])
-            ->test(Change::class)
+        $component = Livewire::test(Change::class, ['gitea_app_uuid' => $shared->uuid])
             ->assertSet('clientSecretInput', null)
             ->assertSet('webhookSecret', null);
 
@@ -192,8 +182,7 @@ describe('Gitea source authorization', function () {
         $this->actingAs($member);
         session(['currentTeam' => $this->team]);
 
-        $component = Livewire::withQueryParams(['gitea_app_uuid' => $this->giteaApp->uuid])
-            ->test(Change::class);
+        $component = Livewire::test(Change::class, ['gitea_app_uuid' => $this->giteaApp->uuid]);
 
         session(['currentTeam' => $ownTeam]);
 
@@ -210,8 +199,7 @@ describe('Gitea source authorization', function () {
 test('saves a changed webhook secret', function () {
     $this->giteaApp->forceFill(['webhook_secret' => str_repeat('a', 32)])->save();
 
-    Livewire::withQueryParams(['gitea_app_uuid' => $this->giteaApp->uuid])
-        ->test(Change::class)
+    Livewire::test(Change::class, ['gitea_app_uuid' => $this->giteaApp->uuid])
         ->set('webhookSecret', str_repeat('b', 64))
         ->call('submit')
         ->assertDispatched('success');
@@ -222,8 +210,7 @@ test('saves a changed webhook secret', function () {
 test('the system wide checkbox also saves the other pending edits', function () {
     $this->giteaApp->forceFill(['webhook_secret' => str_repeat('a', 32)])->save();
 
-    Livewire::withQueryParams(['gitea_app_uuid' => $this->giteaApp->uuid])
-        ->test(Change::class)
+    Livewire::test(Change::class, ['gitea_app_uuid' => $this->giteaApp->uuid])
         ->set('webhookSecret', str_repeat('b', 64))
         ->set('isSystemWide', false)
         ->call('instantSave')
@@ -243,8 +230,7 @@ test('the resources of the source show a repository address without its credenti
         'source_type' => GiteaApp::class,
     ]);
 
-    Livewire::withQueryParams(['gitea_app_uuid' => $this->giteaApp->uuid])
-        ->test(Change::class)
+    Livewire::test(Change::class, ['gitea_app_uuid' => $this->giteaApp->uuid])
         ->assertSee('https://10.0.0.5/acme/shop:main')
         ->assertDontSee('canary-token');
 });

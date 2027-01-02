@@ -1,7 +1,7 @@
 package compose
 
 import (
-	"strings"
+	"slices"
 
 	"app/internal/compose/php"
 )
@@ -24,7 +24,7 @@ func VariableUse(source, key string) string {
 			}
 		}
 		for _, variable := range environment.Keys() {
-			if value, ok := environment.Get(variable).(string); ok && strings.Contains(value, "$"+key) {
+			if value, ok := environment.Get(variable).(string); ok && slices.Contains(References(value), key) {
 				return "Environment variable '" + key + "' is referenced in the Docker Compose file."
 			}
 		}

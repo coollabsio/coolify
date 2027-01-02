@@ -142,7 +142,15 @@ func (d *deployment) resolveVariable(variable *models.EnvironmentVariable) strin
 // fetchSecrets reads one source of the application, once for the deployment. The values stay in memory and in the .env
 // file on the server.
 func (d *deployment) fetchSecrets(name string) {
-	if d.fetchedSources[name] {
+	if id, done := d.fetchedSources[name]; done {
+		var allowed bool
+		d.tx(func(u *apiwrite.Unit) (err error) {
+			allowed, err = secretmanager.AllowsToken(u, d.application, d.team, id)
+			return err
+		})
+		if !allowed {
+			throw(failure(secretmanager.Revoked))
+		}
 		return
 	}
 	var source *secretmanager.Source
@@ -162,6 +170,9 @@ func (d *deployment) fetchSecrets(name string) {
 		}
 		throw(failure("Environment variables reference the secret manager source \"%s\" ({{vault.%s.KEY}}), but this application has no source with that name.", name, name))
 	}
+	if source.Token == nil {
+		throw(failure(secretmanager.Unavailable))
+	}
 	provider, label := dns.Token{Provider: source.Token.Provider}.ProviderName(), ""
 	if name != secretmanager.Default {
 		label = "source " + name + ", "
@@ -175,12 +186,12 @@ func (d *deployment) fetchSecrets(name string) {
 		throw(failure("Could not fetch secrets from %s. The deployment was stopped so the application does not start with missing secrets.", provider))
 	}
 	if d.remoteSecrets == nil {
-		d.remoteSecrets, d.fetchedSources = map[string]string{}, map[string]bool{}
+		d.remoteSecrets, d.fetchedSources = map[string]string{}, map[string]int64{}
 	}
 	for key, value := range secrets {
 		d.remoteSecrets[secretmanager.Label(name, key)] = value
 	}
-	d.fetchedSources[name] = true
+	d.fetchedSources[name] = source.Token.ID
 	d.remoteValues = secretmanager.LogValues(slices.Collect(maps.Values(d.remoteSecrets))...)
 	d.line("%s", fmt.Sprintf("Fetched %d secrets from %s.", len(secrets), description))
 }

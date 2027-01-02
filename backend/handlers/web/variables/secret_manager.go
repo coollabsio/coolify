@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -24,8 +23,6 @@ import (
 	"app/internal/webauth"
 	"app/models"
 )
-
-const secretProviders = "provider IN ('doppler','infisical','vault')"
 
 func providerName(provider string) string {
 	switch provider {
@@ -50,32 +47,20 @@ func dopplerType(p *resources.Page, token *models.IntegrationToken) any {
 	return nil
 }
 
-func hasSecrets(token *models.IntegrationToken) bool {
-	return slices.Contains(names(token.Capabilities.Decode()), "secrets")
-}
-
-// sources gives the sources of the resource by name, without the ones that lost their token.
-func sources(p *resources.Page) (map[string]*secretmanager.Source, []string, error) {
-	links, err := models.List[models.SecretManagerLink](p.Unit.Ctx, "name", "resourceable_type=$1 AND resourceable_id=$2", p.Record.Model.Class, p.Record.ID())
-	if err != nil {
-		return nil, nil, err
-	}
-	found, order := map[string]*secretmanager.Source{}, []string{}
-	for _, link := range links {
-		name := link.Name
-		source, err := secretmanager.Find(p.Unit, p.Record, p.TeamID, name)
-		if err != nil {
-			return nil, nil, err
-		}
-		if source != nil && found[name] == nil {
-			found[name], order = source, append(order, name)
-		}
-	}
-	return found, order, nil
-}
-
 func defaultSource(p *resources.Page) (*secretmanager.Source, error) {
 	return secretmanager.Find(p.Unit, p.Record, p.TeamID, secretmanager.Default)
+}
+
+func availableSource(p *resources.Page) (*secretmanager.Source, error) {
+	source, err := defaultSource(p)
+	if err != nil {
+		return nil, err
+	}
+	ok, err := source.Available()
+	if !ok {
+		return nil, err
+	}
+	return source, nil
 }
 
 func secretManagerProps(p *resources.Page) (inertia.Props, error) {
@@ -83,45 +68,61 @@ func secretManagerProps(p *resources.Page) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	linked, order, err := sources(p)
+	links, err := models.List[models.SecretManagerLink](p.Unit.Ctx, "name", "resourceable_type=$1 AND resourceable_id=$2", p.Record.Model.Class, p.Record.ID())
 	if err != nil {
 		return nil, err
 	}
-	all, err := models.ListOwned[models.IntegrationToken](p.Unit.Ctx, p.TeamID, "id", secretProviders)
+	// A linked token can still resolve secrets after it loses the capability to create new links.
+	const linked = `id IN (SELECT integration_token_id FROM secret_manager_links WHERE resourceable_type=$3 AND resourceable_id=$4)`
+	args := []any{p.Record.Raw("environment_id"), p.Record.Model.Class, p.Record.ID()}
+	current, err := models.ListOwned[models.IntegrationToken](p.Unit.Ctx, p.TeamID, "id", secretmanager.AllowedInEnvironment+" AND "+linked, args...)
 	if err != nil {
 		return nil, err
 	}
-	hasTokens, tokens := false, []inertia.Props{}
-	for _, token := range all {
-		isLinked := slices.ContainsFunc(slices.Collect(maps.Values(linked)), func(s *secretmanager.Source) bool { return s.Token.ID == token.ID })
-		if !hasSecrets(token) || !resourcepage.UsesTeamCredentials(p) && !isLinked {
-			continue
-		}
-		hasTokens = true
-		if update {
+	byID := map[int64]*models.IntegrationToken{}
+	for _, token := range current {
+		byID[token.ID] = token
+	}
+	options, err := models.ListOwned[models.IntegrationToken](p.Unit.Ctx, p.TeamID, "id", secretmanager.LinkableTokens+" AND ("+linked+" OR $5)", append(args, resourcepage.UsesTeamCredentials(p))...)
+	if err != nil {
+		return nil, err
+	}
+	tokens := []inertia.Props{}
+	if update {
+		for _, token := range options {
 			tokens = append(tokens, inertia.P("value", token.UUID, "label", token.Name+" ("+providerName(token.Provider)+")"))
 		}
 	}
 	link, others := any(nil), []inertia.Props{}
-	for _, name := range order {
-		source := linked[name]
+	for _, row := range links {
+		name := row.Name
+		token, available := byID[row.IntegrationTokenID]
 		if name != secretmanager.Default {
-			others = append(others, inertia.P("uuid", source.Link.UUID, "name", name, "providerName", providerName(source.Token.Provider), "tokenName", source.Token.Name, "reference", secretmanager.Reference(name, "KEY")))
+			other := inertia.P("name", name, "reference", secretmanager.Reference(name, "KEY"), "unavailable", !available)
+			if available {
+				other = append(other, inertia.P("providerName", providerName(token.Provider), "tokenName", token.Name)...)
+			}
+			others = append(others, other)
+			continue
+		}
+		if !available {
+			link = inertia.P("unavailable", true)
 			continue
 		}
 		uuid, settings := any(nil), any(apiwrite.M())
 		if update {
-			uuid = source.Token.UUID
-			if saved := source.Link.Settings.Decode(); saved != nil {
+			uuid = token.UUID
+			if saved := row.Settings.Decode(); saved != nil {
 				settings = saved
 			}
 		}
-		link = inertia.P("tokenUuid", uuid, "provider", source.Token.Provider, "providerName", providerName(source.Token.Provider), "tokenName", source.Token.Name,
-			"dopplerTokenType", dopplerType(p, source.Token), "summary", source.Summary(), "settings", settings)
+		source := secretmanager.Source{Link: row, Token: token}
+		link = inertia.P("unavailable", false, "tokenUuid", uuid, "provider", token.Provider, "providerName", providerName(token.Provider), "tokenName", token.Name,
+			"dopplerTokenType", dopplerType(p, token), "summary", source.Summary(), "settings", settings)
 	}
 	return inertia.P(
 		"canUpdate", update, "canUseTeamCredentials", resourcepage.UsesTeamCredentials(p), "canViewIntegrationTokens", p.Team.Admin(),
-		"integrationTokensUrl", p.Path("security.integration-tokens"), "hasTokens", hasTokens, "tokens", tokens, "link", link, "otherSources", others,
+		"integrationTokensUrl", p.Path("security.integration-tokens"), "hasTokens", len(options) > 0, "tokens", tokens, "link", link, "otherSources", others,
 		"urls", resourcepage.Links(p, "secret-manager.", nil, "token", "settings", "remove", "keys", "reference", "import"),
 	), nil
 }
@@ -152,20 +153,23 @@ func LinkToken(p *resources.Page) (*webauth.Response, error) {
 	if errs := in.Validate(nil, apiwrite.F("integration_token_uuid", "required|string"), apiwrite.F("settings", "nullable|array")); errs.Any() {
 		return nil, webauth.Errors(errs)
 	}
-	found, err := models.ListOwned[models.IntegrationToken](p.Unit.Ctx, p.TeamID, "id", "uuid=$2 AND "+secretProviders, in.Text("integration_token_uuid"))
+	token, err := secretmanager.FindToken(p.Unit, p.Record, p.TeamID, in.Text("integration_token_uuid"))
 	if err != nil {
 		return nil, err
 	}
-	if len(found) == 0 || !hasSecrets(found[0]) {
+	if token == nil {
 		return resources.Toasts(p.Context, nil)
 	}
-	token := found[0]
 	source, err := defaultSource(p)
 	if err != nil {
 		return nil, err
 	}
 	var settings *apiwrite.Map
-	if source != nil && source.Token.Provider == token.Provider && dopplerType(p, source.Token) == dopplerType(p, token) {
+	available, err := source.Available()
+	if err != nil {
+		return nil, err
+	}
+	if available && source.Token.Provider == token.Provider && dopplerType(p, source.Token) == dopplerType(p, token) {
 		settings, _ = source.Link.Settings.Decode().(*apiwrite.Map)
 		if in.Has("settings") {
 			settings, _ = in.Get("settings").(*apiwrite.Map)
@@ -187,6 +191,11 @@ func LinkToken(p *resources.Page) (*webauth.Response, error) {
 	}
 	if !resourcepage.UsesTeamCredentials(p) {
 		return resources.Error(p.Context, "This action is unauthorized.")
+	}
+	if ok, err := secretmanager.AllowsToken(p.Unit, p.Record, p.TeamID, token.ID); err != nil {
+		return nil, err
+	} else if !ok {
+		return resources.Error(p.Context, secretmanager.Unavailable)
 	}
 	attributes := apiwrite.M("integration_token_id", token.ID, "settings", filled(allowed))
 	if source != nil {
@@ -210,7 +219,7 @@ func SaveSecretSettings(p *resources.Page) (*webauth.Response, error) {
 	if !resourcepage.UsesTeamCredentials(p) {
 		return nil, webauth.Forbidden
 	}
-	source, err := defaultSource(p)
+	source, err := availableSource(p)
 	if err != nil {
 		return nil, err
 	}
@@ -248,7 +257,9 @@ func RemoveSource(p *resources.Page) (*webauth.Response, error) {
 	}
 	uuid, provider := any(nil), any(nil)
 	if source != nil {
-		uuid, provider = source.Token.UUID, source.Token.Provider
+		if source.Token != nil {
+			uuid, provider = source.Token.UUID, source.Token.Provider
+		}
 		if err := models.Delete(p.Unit.Ctx, source.Link); err != nil {
 			return resourcepage.Caught(p, err)
 		}
@@ -287,12 +298,12 @@ func browsedKey(p *resources.Page, source *secretmanager.Source) string {
 }
 
 func BrowseKeys(p *resources.Page) (*webauth.Response, error) {
-	source, err := defaultSource(p)
+	source, err := availableSource(p)
 	if err != nil {
 		return nil, err
 	}
 	if source == nil {
-		return p.JSON(http.StatusOK, inertia.P("keys", []string{}, "invalid", []string{}))
+		return resources.Toasts(p.Context, inertia.P("unavailable", true))
 	}
 	keys, err := fetch(p, source)
 	if err != nil {
@@ -329,7 +340,7 @@ func AddReference(p *resources.Page) (*webauth.Response, error) {
 		return nil, webauth.Errors(errs)
 	}
 	key := in.Text("key")
-	source, err := defaultSource(p)
+	source, err := availableSource(p)
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +379,7 @@ func AddReference(p *resources.Page) (*webauth.Response, error) {
 }
 
 func ImportKeys(p *resources.Page) (*webauth.Response, error) {
-	source, err := defaultSource(p)
+	source, err := availableSource(p)
 	if err != nil {
 		return nil, err
 	}
@@ -447,6 +458,11 @@ func VaultKeys(p *resources.Page) (*webauth.Response, error) {
 	}
 	if err := p.Authorize("update"); err != nil {
 		return nil, err
+	}
+	if ok, err := source.Available(); err != nil {
+		return nil, err
+	} else if !ok {
+		return refuse(secretmanager.Unavailable)
 	}
 	var updated any
 	if source.Token.UpdatedAt != nil {

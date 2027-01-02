@@ -5,6 +5,8 @@ namespace App\Actions\Settings;
 use App\Models\InstanceSettings;
 use App\Rules\ValidHostname;
 use App\Support\SmtpPresets;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Lorisleiva\Actions\Concerns\AsAction;
 
@@ -129,6 +131,29 @@ class SaveInstanceEmailSettings
             'resendFromAddress.email' => 'Please enter a valid email address.',
             'resendFromName.required' => 'From Name is required.',
         ];
+    }
+
+    /**
+     * The errors of the enabled provider when its unsaved settings are incomplete, keyed by column name. Settings
+     * that did not change are not checked, so an older incomplete provider does not block the other fields.
+     *
+     * @return array<string, array<int, string>>
+     */
+    public static function enabledProviderErrors(InstanceSettings $settings): array
+    {
+        [$rules, $messages] = match (true) {
+            (bool) $settings->smtp_enabled => [self::smtpRules($settings->smtp_host), self::smtpMessages()],
+            (bool) $settings->resend_enabled => [self::resendRules(true), self::resendMessages()],
+            default => [[], []],
+        };
+        $columns = collect($rules)->keys()->mapWithKeys(fn (string $field): array => [$field => Str::snake($field)]);
+        if ($columns->isEmpty() || ! $settings->isDirty($columns->values()->all())) {
+            return [];
+        }
+
+        $validator = Validator::make($columns->map(fn (string $column): mixed => $settings->getAttribute($column))->all(), $rules, $messages);
+
+        return collect($validator->errors()->messages())->mapWithKeys(fn (array $errors, string $field): array => [Str::snake($field) => $errors])->all();
     }
 
     /**

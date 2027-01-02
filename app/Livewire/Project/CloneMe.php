@@ -6,6 +6,7 @@ use App\Actions\Project\CloneEnvironment;
 use App\Models\Environment;
 use App\Models\Project;
 use App\Models\Server;
+use App\Services\SecretManagers\ResourceSecretManager;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Component;
@@ -67,7 +68,18 @@ class CloneMe extends Component
 
     public function render()
     {
-        return view('livewire.project.clone-me');
+        return view('livewire.project.clone-me', [
+            'omittedSources' => $this->omittedSources(),
+        ]);
+    }
+
+    private function omittedSources(): array
+    {
+        if (! $this->environment || $this->environment->project_id !== $this->project->id || ! Gate::allows('update', $this->project)) {
+            return [];
+        }
+
+        return app(ResourceSecretManager::class)->sourcesOmittedByClone($this->environment);
     }
 
     public function selectServer($server_id, $destination_uuid)

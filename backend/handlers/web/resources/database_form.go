@@ -175,11 +175,23 @@ func (e *databaseEditor) validate(values apiwrite.Input) error {
 	return invalid(values.Validate(messages, append(rules, login...)...))
 }
 
-// write is DatabaseGeneralSettings::write(). A late type keeps its credentials after the first start.
+// write is DatabaseGeneralSettings::write(). ClickHouse and InfluxDB keep their credentials after the first start.
 func (e *databaseEditor) write(values apiwrite.Input) error {
+	if e.kind == "keydb" || e.kind == "dragonfly" {
+		name := e.kind + "Password"
+		if values.Has(name) && values.Get(name) != e.Record.Get(e.kind+"_password") {
+			message, err := databases.PasswordOverride(e.Unit, e.Record, values.Text("keydbConf"))
+			if err != nil {
+				return err
+			}
+			if message != nil {
+				return webauth.FieldMessages(name, []string{*message})
+			}
+		}
+	}
 	started := apiwrite.Bool(e.Record.Raw("started_at"))
 	for _, field := range e.form.all() {
-		if e.form.late && started && (field.rule == identifier || field.rule == password) {
+		if (e.kind == "clickhouse" || e.kind == "influxdb") && started && (field.rule == identifier || field.rule == password) {
 			continue
 		}
 		value := values.Get(field.name)
@@ -231,7 +243,7 @@ func summary(err error) (string, bool) {
 }
 
 func (e *databaseEditor) save() (*webauth.Response, error) {
-	if err := e.Authorize(saveAbility(e.kind)); err != nil {
+	if err := e.Authorize("update"); err != nil {
 		return nil, err
 	}
 	values := e.values()
@@ -270,10 +282,11 @@ func (e *databaseEditor) save() (*webauth.Response, error) {
 			return Error(e.Context, PortInUse(values.Get("publicPort")))
 		}
 		modern := e.kind == "redis" && newRedis(e.Record.Text("image"))
-		if err := e.write(values); err != nil {
-			return nil, err
+		problem = e.write(values)
+		if _, ok := summary(problem); problem != nil && !ok {
+			return nil, problem
 		}
-		if e.kind == "redis" {
+		if problem == nil && e.kind == "redis" {
 			err := e.writeLogin(values, modern)
 			if refused, ok := errors.AsType[*apiwrite.ValidationError](err); ok {
 				return Error(e.Context, phpvalue.EscapeHTML(refused.Message)) // The other settings are saved.

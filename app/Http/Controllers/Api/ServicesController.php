@@ -3,6 +3,11 @@
 namespace App\Http\Controllers\Api;
 
 use App\Actions\CoolifyTask\RunRemoteProcess;
+use App\Actions\EnvironmentVariable\DeleteEnvironmentVariable;
+use App\Actions\EnvironmentVariable\UpdateEnvironmentVariable;
+use App\Actions\ResourceStorage\DeletePersistentVolume;
+use App\Actions\ResourceStorage\FileStorageMount;
+use App\Actions\ResourceStorage\UpdatePersistentVolume;
 use App\Actions\Service\CreateServiceFromCompose;
 use App\Actions\Service\RestartService;
 use App\Actions\Service\StartService;
@@ -1630,6 +1635,13 @@ class ServicesController extends Controller
             return response()->json(['message' => 'Environment variable not found.'], 404);
         }
 
+        if ($request->has('value') && ($error = UpdateEnvironmentVariable::requiredValueError($env, $request->value))) {
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors' => ['value' => [$error]],
+            ], 422);
+        }
+
         if ($request->has('value')) {
             $env->value = $request->value;
         }
@@ -1765,7 +1777,7 @@ class ServicesController extends Controller
             return response()->json(['message' => 'Bulk data is required.'], 400);
         }
 
-        $updatedEnvs = collect();
+        $items = [];
         foreach ($bulk_data as $item) {
             $item = Arr::only($item, ['key', 'value', 'is_literal', 'is_multiline', 'is_shown_once', 'comment', 'compose_services']);
             if (array_key_exists('key', $item)) {
@@ -1789,13 +1801,32 @@ class ServicesController extends Controller
                 ], 422);
             }
             $key = str($item['key'])->trim()->replace(' ', '_')->value;
-            $env = $service->environment_variables()->updateOrCreate(
-                ['key' => $key],
-                $item
-            );
-
-            $updatedEnvs->push($this->removeSensitiveData($env));
+            if (array_key_exists('value', $item)) {
+                $existing = $service->environment_variables()->where('key', $key)->first();
+                if ($existing && ($error = UpdateEnvironmentVariable::requiredValueError($existing, $item['value']))) {
+                    return response()->json([
+                        'message' => 'Validation failed.',
+                        'errors' => ['value' => [$error]],
+                    ], 422);
+                }
+            }
+            $items[] = $item;
         }
+
+        $updatedEnvs = DB::transaction(function () use ($service, $items): Collection {
+            $updatedEnvs = collect();
+            foreach ($items as $item) {
+                $key = str($item['key'])->trim()->replace(' ', '_')->value;
+                $env = $service->environment_variables()->updateOrCreate(
+                    ['key' => $key],
+                    $item
+                );
+
+                $updatedEnvs->push($this->removeSensitiveData($env));
+            }
+
+            return $updatedEnvs;
+        }, attempts: 3);
 
         auditLog('api.service.env_bulk_upserted', [
             'team_id' => $teamId,
@@ -2028,7 +2059,10 @@ class ServicesController extends Controller
 
         $envKey = $env->key;
         $envUuid = $env->uuid;
-        $env->forceDelete();
+        [$type, $message] = DeleteEnvironmentVariable::run($env, $service->type());
+        if ($type === 'error') {
+            return response()->json(['message' => $message], 422);
+        }
 
         auditLog('api.service.env_deleted', [
             'team_id' => $teamId,
@@ -2250,11 +2284,8 @@ class ServicesController extends Controller
 
         $this->authorize('deploy', $service);
 
-        if (str($service->status)->contains('running')) {
-            return response()->json(['message' => 'Service is already running.'], 400);
-        }
-        if ($service->isStarting()) {
-            return response()->json(['message' => 'There is a deployment in progress.'], 400);
+        if ($reason = $service->startUnavailableReason()) {
+            return response()->json(['message' => $reason], 400);
         }
         try {
             $activity = StartService::run($service, true);
@@ -2700,9 +2731,8 @@ class ServicesController extends Controller
                         type: 'object',
                         required: ['type', 'mount_path', 'resource_uuid'],
                         properties: [
-                            'type' => ['type' => 'string', 'enum' => ['persistent', 'file'], 'description' => 'The type of storage.'],
+                            'type' => ['type' => 'string', 'enum' => ['file'], 'description' => 'The type of storage. A volume must be in the Docker Compose file of the service.'],
                             'resource_uuid' => ['type' => 'string', 'description' => 'UUID of the service application or database sub-resource.'],
-                            'name' => ['type' => 'string', 'description' => 'Volume name (persistent only, required for persistent).'],
                             'mount_path' => ['type' => 'string', 'description' => 'The container mount path.'],
                             'content' => ['type' => 'string', 'nullable' => true, 'description' => 'File content (file only, optional). Needs the deploy ability when set.'],
                             'is_directory' => ['type' => 'boolean', 'description' => 'Whether this is a directory mount (file only, default false).'],
@@ -2781,37 +2811,7 @@ class ServicesController extends Controller
         }
 
         if ($request->type === 'persistent') {
-            if (! $request->name) {
-                return response()->json([
-                    'message' => 'Validation failed.',
-                    'errors' => ['name' => ['The name field is required for persistent storages.']],
-                ], 422);
-            }
-
-            $typeSpecificInvalidFields = array_intersect(['content', 'is_directory', 'is_host_file', 'fs_path'], array_keys($request->all()));
-            if (! empty($typeSpecificInvalidFields)) {
-                return response()->json([
-                    'message' => 'Validation failed.',
-                    'errors' => collect($typeSpecificInvalidFields)
-                        ->mapWithKeys(fn ($field) => [$field => "Field '{$field}' is not valid for type 'persistent'."]),
-                ], 422);
-            }
-
-            $storage = new LocalPersistentVolume([
-                'name' => $subResource->uuid.'-'.$request->name,
-                'mount_path' => $request->mount_path,
-                'resource_id' => $subResource->id,
-                'resource_type' => $subResource->getMorphClass(),
-            ]);
-            if ($storage->hasDuplicateName()) {
-                return response()->json([
-                    'message' => 'Validation failed.',
-                    'errors' => ['name' => ['The name is in use by another storage of this resource.']],
-                ], 422);
-            }
-            $storage->save();
-
-            return response()->json($storage, 201);
+            return response()->json(['message' => LocalPersistentVolume::COMPOSE_VOLUME_MESSAGE], 422);
         }
 
         // File storage
@@ -3098,10 +3098,12 @@ class ServicesController extends Controller
         $lookupValue = $storageUuid ?? $storageId;
 
         $storage = null;
+        $storageOwner = null;
         if ($request->type === 'persistent') {
             foreach ($service->applications as $app) {
                 $storage = $app->persistentStorages->where($lookupField, $lookupValue)->first();
                 if ($storage) {
+                    $storageOwner = $app;
                     break;
                 }
             }
@@ -3109,6 +3111,7 @@ class ServicesController extends Controller
                 foreach ($service->databases as $db) {
                     $storage = $db->persistentStorages->where($lookupField, $lookupValue)->first();
                     if ($storage) {
+                        $storageOwner = $db;
                         break;
                     }
                 }
@@ -3117,6 +3120,7 @@ class ServicesController extends Controller
             foreach ($service->applications as $app) {
                 $storage = $app->fileStorages->where($lookupField, $lookupValue)->first();
                 if ($storage) {
+                    $storageOwner = $app;
                     break;
                 }
             }
@@ -3124,6 +3128,7 @@ class ServicesController extends Controller
                 foreach ($service->databases as $db) {
                     $storage = $db->fileStorages->where($lookupField, $lookupValue)->first();
                     if ($storage) {
+                        $storageOwner = $db;
                         break;
                     }
                 }
@@ -3135,6 +3140,8 @@ class ServicesController extends Controller
                 'message' => 'Storage not found.',
             ], 404);
         }
+
+        $storage->setRelation('resource', $storageOwner);
 
         if ($storage instanceof LocalFileVolume && $storage->is_detached_from_compose) {
             return response()->json([
@@ -3168,8 +3175,41 @@ class ServicesController extends Controller
             }
         }
 
+        $fileMountPath = null;
+        if (! $isReadOnly && $request->type === 'persistent' && $request->has('name') && $request->name !== $storage->name) {
+            if ($reason = UpdatePersistentVolume::renameBlockedReason($storage)) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['name' => [$reason]],
+                ], 422);
+            }
+        }
+
+        if (! $isReadOnly && $request->type === 'file' && $request->has('mount_path') && $request->mount_path !== $storage->mount_path) {
+            try {
+                $fileMountPath = validateFileMountPath((string) $request->mount_path, $storage->is_host_file ? 'host file destination path' : 'file storage path');
+            } catch (\Throwable $e) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['mount_path' => [$e->getMessage()]],
+                ], 422);
+            }
+        }
+
         if (! $isReadOnly && ($forbidden = $this->contentChangeForbiddenResponse($request, $storage))) {
             return $forbidden;
+        }
+
+        if (! $isReadOnly && $request->type === 'file' && $request->has('content') && $request->input('content') !== $storage->content) {
+            $contentError = $storage->is_directory
+                ? 'Directory mounts do not have file content.'
+                : FileStorageMount::editBlockedReason($storage);
+            if ($contentError) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['content' => [$contentError]],
+                ], 422);
+            }
         }
 
         // Always allowed
@@ -3188,14 +3228,7 @@ class ServicesController extends Controller
                 }
             } else {
                 if ($request->has('mount_path')) {
-                    try {
-                        $storage->mount_path = validateFileMountPath($request->mount_path, 'file storage path');
-                    } catch (\Exception $e) {
-                        return response()->json([
-                            'message' => 'Validation failed.',
-                            'errors' => ['mount_path' => [$e->getMessage()]],
-                        ], 422);
-                    }
+                    $storage->mount_path = $fileMountPath ?? $request->mount_path;
                 }
                 if ($request->has('content')) {
                     $storage->content = $request->content;
@@ -3244,6 +3277,13 @@ class ServicesController extends Controller
                 description: 'UUID of the storage.',
                 required: true,
                 schema: new OA\Schema(type: 'string')
+            ),
+            new OA\Parameter(
+                name: 'delete_files',
+                in: 'query',
+                description: 'Also delete the files of a file storage from the server. Set it to false to keep them. Files outside the resource directory, host files, and files that are not in the Compose file anymore always stay.',
+                required: false,
+                schema: new OA\Schema(type: 'boolean', default: true)
             ),
         ],
         responses: [
@@ -3308,7 +3348,11 @@ class ServicesController extends Controller
             return response()->json(['message' => 'Storage not found.'], 404);
         }
 
-        if ($storage->shouldBeReadOnlyInUI()) {
+        if ($storage instanceof LocalPersistentVolume) {
+            if ($reason = DeletePersistentVolume::blockedReason($storage->resource, $storage)) {
+                return response()->json(['message' => $reason], 422);
+            }
+        } elseif ($storage->shouldBeReadOnlyInUI()) {
             return response()->json([
                 'message' => 'This storage is read-only (managed by docker-compose or service definition) and cannot be deleted.',
             ], 422);
@@ -3316,8 +3360,8 @@ class ServicesController extends Controller
 
         $storage->abortIfScheduledBackupsExist();
 
-        // A file storage that is not in the Compose file anymore loses only its row. Its files on the server stay.
-        if ($storage instanceof LocalFileVolume && ! $storage->is_detached_from_compose) {
+        $deleteFiles = $storage instanceof LocalFileVolume && FileStorageMount::canDeleteFromServer($storage) && $request->boolean('delete_files', true);
+        if ($deleteFiles) {
             $storage->deleteStorageOnServer();
         }
 
@@ -3331,6 +3375,7 @@ class ServicesController extends Controller
             'storage_uuid' => $storageUuid,
             'storage_type' => $storageType,
             'mount_path' => $storageMountPath,
+            'deleted_from_server' => $deleteFiles,
         ]);
 
         return response()->json(['message' => 'Storage deleted.']);

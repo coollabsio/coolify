@@ -54,7 +54,7 @@ func (s *Schedule) destinations() Destinations {
 
 // Available is availableS3StorageIds(): the usable storages of the team and the current destinations.
 func (s *Schedule) Available(u *apiwrite.Unit) (available []*models.S3Storage, selected []int64, err error) {
-	list, err := s.destinations().Selected(u)
+	list, err := s.destinations().Selected(u, s.Team)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -333,21 +333,25 @@ func (s *Schedule) Toggle(u *apiwrite.Unit) (bool, error) {
 	return enabled, u.Audit("ui.database.backup_schedule_updated", s.AuditContext("changed_fields", changed))
 }
 
-// Start queues a backup now. The job skips a database that does not run, so Start gives false for it. status is that of the
-// database. The instance database, with the ID 0, always counts as running.
-func Start(u *apiwrite.Unit, database *apiwrite.Record, status string, schedule int64) bool {
-	if database.ID() != 0 && !strings.HasPrefix(status, "running") {
-		return false
+// BlockedReason is QueueDatabaseBackup::blockedReason. The instance database always counts as running.
+func BlockedReason(id int64, status string) string {
+	if id != 0 && !strings.HasPrefix(status, "running") {
+		return "The database must be running to start a backup."
 	}
+	return ""
+}
+
+// Dispatch queues a backup after the caller has checked the database status.
+func Dispatch(u *apiwrite.Unit, schedule int64) {
 	u.Dispatch(handoff.Job{Class: `App\Jobs\DatabaseBackupJob`, Args: handoff.Args{"backup": handoff.Model("ScheduledDatabaseBackup", schedule)}})
-	return true
 }
 
 // Queue is QueueDatabaseBackup.
 func (s *Schedule) Queue(u *apiwrite.Unit, status string) error {
-	if !Start(u, s.Database, status, s.ID) {
-		return Refusal("The database must be running to start a backup.")
+	if reason := BlockedReason(s.Database.ID(), status); reason != "" {
+		return Refusal(reason)
 	}
+	Dispatch(u, s.ID)
 	return u.Audit("ui.database.backup_started", s.AuditContext())
 }
 

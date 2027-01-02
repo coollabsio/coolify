@@ -23,16 +23,8 @@ class DeletePersistentVolume
      */
     public function handle(Model $resource, LocalPersistentVolume $storage, bool $deleteDockerVolume): ?string
     {
-        if ($storage->isSharedWithAnotherResource()) {
-            return 'This volume is connected to a SQLite database. Unlink it on the SQLite database page.';
-        }
-
-        if (ListResourceVolumes::isComposeOrService($resource) && $storage->isDeclaredInCompose() && ! $storage->ignoresComposeDriverOptionsOfDeclaration()) {
-            return 'This volume is managed by the current Docker Compose file.';
-        }
-
-        if ($storage->scheduledBackups()->exists()) {
-            return 'Delete this volume backup schedule and its archives before deleting the volume.';
+        if ($reason = self::blockedReason($resource, $storage)) {
+            return $reason;
         }
 
         $deleteDockerVolume = $deleteDockerVolume && ! $storage->is_external;
@@ -55,6 +47,26 @@ class DeletePersistentVolume
         $this->auditStorageChange($resource, 'deleted', $storage, [
             'docker_volume_deleted' => $deleteDockerVolume,
         ]);
+
+        return null;
+    }
+
+    /**
+     * Why the volume entry cannot be deleted, or null when it can. The REST API uses the same rule.
+     */
+    public static function blockedReason(Model $resource, LocalPersistentVolume $storage): ?string
+    {
+        if ($storage->isSharedWithAnotherResource()) {
+            return 'This volume is connected to a SQLite database. Unlink it on the SQLite database page.';
+        }
+
+        if (ListResourceVolumes::isComposeOrService($resource) && $storage->isDeclaredInCompose() && ! $storage->ignoresComposeDriverOptionsOfDeclaration()) {
+            return 'This volume is managed by the current Docker Compose file.';
+        }
+
+        if ($storage->scheduledBackups()->exists()) {
+            return 'Delete this volume backup schedule and its archives before deleting the volume.';
+        }
 
         return null;
     }

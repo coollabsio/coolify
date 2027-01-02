@@ -128,11 +128,19 @@ class SecretManager implements ChildRecords
     public function write(Model $owner, mixed $desired, ApplyContext $ctx): void
     {
         $sources = self::sources($desired);
-        $owner->secretManagerLinks()->whereNotIn('name', array_column($sources, 'name'))->delete();
-
+        $tokens = [];
         foreach ($sources as $source) {
             $token = NamedCredentials::find('token', $source['token'], $ctx->teamId)
                 ?? throw new LogicException("Integration token \"{$source['token']}\" not found.");
+            if (! $token->allowsEnvironment($ctx->teamId, $owner->environment_id)) {
+                throw new LogicException('This token is unavailable in this environment.');
+            }
+            $tokens[$source['name']] = $token;
+        }
+
+        $owner->secretManagerLinks()->whereNotIn('name', array_column($sources, 'name'))->delete();
+        foreach ($sources as $source) {
+            $token = $tokens[$source['name']];
             $settings = array_filter($source['settings'], fn ($value) => filled($value));
             $owner->secretManagerLinkNamed($source['name'])->updateOrCreate([], [
                 'integration_token_id' => $token->id,
@@ -147,8 +155,9 @@ class SecretManager implements ChildRecords
      *
      * @return list<ConfigError>
      */
-    public static function errors(string $base, mixed $desired, int $teamId): array
+    public static function errors(string $base, mixed $desired, ApplyContext $ctx): array
     {
+        $teamId = $ctx->teamId;
         if (! is_array($desired)) {
             return [];
         }
@@ -180,7 +189,13 @@ class SecretManager implements ChildRecords
             } elseif (($message = NamedCredentials::error('token', $token, $teamId)) !== null) {
                 $errors[] = new ConfigError("{$path}.token", $message);
             } else {
-                $errors = [...$errors, ...self::settingsErrors($path, $entry['settings'] ?? [], NamedCredentials::find('token', $token, $teamId))];
+                $credential = NamedCredentials::find('token', $token, $teamId);
+                if (! $credential?->allowsEnvironment($teamId, $ctx->environment->id)) {
+                    $errors[] = new ConfigError("{$path}.token", 'This token is unavailable in this environment.');
+
+                    continue;
+                }
+                $errors = [...$errors, ...self::settingsErrors($path, $entry['settings'] ?? [], $credential)];
             }
         }
 

@@ -140,6 +140,10 @@ func checkData(c *apiwrite.Call, in apiwrite.Input, server *application.Server, 
 	if !in.Has("domains") || !server.RunsProxy() {
 		return nil
 	}
+	return checkApplicationDomains(c, in, uuid)
+}
+
+func checkApplicationDomains(c *apiwrite.Call, in apiwrite.Input, uuid string) error {
 	urls := in.Text("domains")
 	if errs := compose.DomainErrors(urls); len(errs) > 0 {
 		return apiwrite.Fail(http.StatusUnprocessableEntity, apiwrite.M("message", "Validation failed.", "errors", errs))

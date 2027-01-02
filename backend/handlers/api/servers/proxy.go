@@ -89,8 +89,9 @@ func UpdateProxy(c *apiwrite.Call) (*apiwrite.Response, error) {
 		savedResolver = *settings.TraefikCertificateResolver
 	}
 	changesResolver := in.Has("traefik_certificate_resolver") && resolver != savedResolver
-	if changesResolver || in.Has("redirect_enabled") || in.Has("redirect_url") || in.Has("proxy_error_page") {
-		if err := needsDeploy(c, "Coolify applies the redirect, the error page, and the certificate resolver on the server at once, so they need a token with the deploy permission."); err != nil {
+	statusChanged := unknownHostStatusChanged(in, attributes.Get("unknown_host_status"))
+	if statusChanged || changesResolver || in.Has("redirect_enabled") || in.Has("redirect_url") || in.Has("proxy_error_page") {
+		if err := needsDeploy(c, "Coolify applies the redirect, the status for unknown hosts, the error page, and the certificate resolver on the server at once, so they need a token with the deploy permission."); err != nil {
 			return nil, err
 		}
 	}
@@ -101,7 +102,7 @@ func UpdateProxy(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if in.Has("redirect_url") {
 		attributes.Set("redirect_url", orNull(in.Get("redirect_url")))
 	}
-	if in.Has("unknown_host_status") {
+	if statusChanged {
 		attributes.Set("unknown_host_status", apiwrite.Int(in.Get("unknown_host_status")))
 	}
 	if in.Has("proxy_error_page") {
@@ -109,7 +110,7 @@ func UpdateProxy(c *apiwrite.Call) (*apiwrite.Response, error) {
 			return nil, err
 		}
 	}
-	changesRedirect := in.Has("redirect_enabled") || in.Has("redirect_url") || in.Has("unknown_host_status") || in.Has("proxy_error_page")
+	changesRedirect := in.Has("redirect_enabled") || in.Has("redirect_url") || statusChanged || in.Has("proxy_error_page")
 	if changesRedirect {
 		if err := server.Set("proxy", attributes); err != nil {
 			return nil, err
@@ -286,4 +287,8 @@ func ProxySettings(ctx context.Context, db interface {
 		result["configuration"] = configuration
 	}
 	return result, err
+}
+
+func unknownHostStatusChanged(in apiwrite.Input, saved any) bool {
+	return in.Has("unknown_host_status") && (saved == nil || apiwrite.Int(saved) != apiwrite.Int(in.Get("unknown_host_status")))
 }

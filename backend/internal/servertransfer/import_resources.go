@@ -500,6 +500,12 @@ func (i *importer) secretLinks(payload *apiwrite.Map, resource *apiwrite.Record,
 		if token == nil {
 			continue
 		}
+		if !must(i.Exists(`integration_tokens t WHERE t.id=$1 AND t.team_id=$2 AND
+ (NOT t.restrict_to_environments OR EXISTS (SELECT 1 FROM environment_integration_token g
+ WHERE g.integration_token_id=t.id AND g.environment_id=$3))`, token, i.Team, resource.Raw("environment_id"))) {
+			i.warn("%s: a secret manager token is unavailable in the destination environment.", label)
+			continue
+		}
 		i.create("secret_manager_link", i.kept("secret_manager_link", link.Map), apiwrite.M("resourceable_type", resource.Model.Class, "resourceable_id", resource.ID(),
 			"name", name, "integration_token_id", token, "settings", link.Get("settings")))
 	}

@@ -10,7 +10,6 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/backupschedules"
 	"app/internal/backupstorage"
-	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/remote"
@@ -164,10 +163,10 @@ func RunServiceSchedule(p *resources.Page) (*webauth.Response, error) {
 		if allowed, err := p.Can("manageBackups"); err != nil || !allowed {
 			return nil, errors.Join(err, webauth.Forbidden)
 		}
-		if len(database.Text("status")) < 7 || database.Text("status")[:7] != "running" {
-			return resources.Error(p.Context, "The database must be running to start a backup.")
+		if reason := backupschedules.BlockedReason(database.ID(), database.Text("status")); reason != "" {
+			return resources.Error(p.Context, reason)
 		}
-		p.Unit.Dispatch(handoff.Job{Class: `App\Jobs\DatabaseBackupJob`, Args: handoff.Args{"backup": handoff.Model("ScheduledDatabaseBackup", s.ID)}})
+		backupschedules.Dispatch(p.Unit, s.ID)
 		return resources.Success(p.Context, "Backup queued.")
 	}
 	return nil, webauth.NotFound

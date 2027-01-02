@@ -361,7 +361,7 @@ class ServiceDatabasesController extends Controller
             return response()->json(['message' => 'Public port already used by another database.'], 400);
         }
 
-        $shouldStartProxy = $isPublic && ($publicStateChanged || $publicProxySettingsChanged);
+        $shouldStartProxy = $isPublic && ($publicStateChanged || ($publicPort && $publicProxySettingsChanged && str($serviceDatabase->status)->startsWith('running')));
         $shouldStopProxy = ! $isPublic && $wasPublic;
 
         $serviceDatabase->fill($payload);

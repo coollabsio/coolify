@@ -11,13 +11,15 @@ import (
 	"app/internal/access"
 	"app/internal/api"
 	"app/internal/apipage"
+	"app/internal/secretmanager"
 	"app/internal/sqltext"
 )
 
 var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
 type resource struct {
-	id                          int64
+	id, environmentID           int64
+	managed                     bool
 	model, project, environment string
 }
 
@@ -27,37 +29,40 @@ func lookup(ctx context.Context, db *sqltext.DB, kind, uuid string, team int64) 
 	var q sqltext.SQL
 	switch kind {
 	case "applications":
-		q = `SELECT id, environment_id, 'Application' AS model FROM applications WHERE deleted_at IS NULL AND uuid=$1`
+		q = `SELECT id, environment_id, config_key, 'Application' AS model FROM applications WHERE deleted_at IS NULL AND uuid=$1`
 	case "services":
-		q = `SELECT id, environment_id, 'Service' AS model FROM services WHERE deleted_at IS NULL AND uuid=$1`
+		q = `SELECT id, environment_id, config_key, 'Service' AS model FROM services WHERE deleted_at IS NULL AND uuid=$1`
 	case "databases":
-		q = `SELECT id, environment_id, 'StandalonePostgresql' AS model FROM standalone_postgresqls WHERE deleted_at IS NULL AND uuid=$1 AND id<>0
-            UNION ALL SELECT id, environment_id, 'StandaloneRedis' FROM standalone_redis WHERE deleted_at IS NULL AND uuid=$1
-            UNION ALL SELECT id, environment_id, 'StandaloneMongodb' FROM standalone_mongodbs WHERE deleted_at IS NULL AND uuid=$1
-            UNION ALL SELECT id, environment_id, 'StandaloneMysql' FROM standalone_mysqls WHERE deleted_at IS NULL AND uuid=$1
-            UNION ALL SELECT id, environment_id, 'StandaloneMariadb' FROM standalone_mariadbs WHERE deleted_at IS NULL AND uuid=$1
-            UNION ALL SELECT id, environment_id, 'StandaloneKeydb' FROM standalone_keydbs WHERE deleted_at IS NULL AND uuid=$1
-            UNION ALL SELECT id, environment_id, 'StandaloneDragonfly' FROM standalone_dragonflies WHERE deleted_at IS NULL AND uuid=$1
-            UNION ALL SELECT id, environment_id, 'StandaloneClickhouse' FROM standalone_clickhouses WHERE deleted_at IS NULL AND uuid=$1
-            UNION ALL SELECT id, environment_id, 'StandaloneInfluxdb' FROM standalone_influxdbs WHERE deleted_at IS NULL AND uuid=$1
-            UNION ALL SELECT id, environment_id, 'StandaloneSqlite' FROM standalone_sqlites WHERE deleted_at IS NULL AND uuid=$1`
+		// InfluxDB has no config_key column and cannot be managed by coolify.json.
+		q = `SELECT id, environment_id, config_key, 'StandalonePostgresql' AS model FROM standalone_postgresqls WHERE deleted_at IS NULL AND uuid=$1 AND id<>0
+            UNION ALL SELECT id, environment_id, config_key, 'StandaloneRedis' FROM standalone_redis WHERE deleted_at IS NULL AND uuid=$1
+            UNION ALL SELECT id, environment_id, config_key, 'StandaloneMongodb' FROM standalone_mongodbs WHERE deleted_at IS NULL AND uuid=$1
+            UNION ALL SELECT id, environment_id, config_key, 'StandaloneMysql' FROM standalone_mysqls WHERE deleted_at IS NULL AND uuid=$1
+            UNION ALL SELECT id, environment_id, config_key, 'StandaloneMariadb' FROM standalone_mariadbs WHERE deleted_at IS NULL AND uuid=$1
+            UNION ALL SELECT id, environment_id, config_key, 'StandaloneKeydb' FROM standalone_keydbs WHERE deleted_at IS NULL AND uuid=$1
+            UNION ALL SELECT id, environment_id, config_key, 'StandaloneDragonfly' FROM standalone_dragonflies WHERE deleted_at IS NULL AND uuid=$1
+            UNION ALL SELECT id, environment_id, config_key, 'StandaloneClickhouse' FROM standalone_clickhouses WHERE deleted_at IS NULL AND uuid=$1
+            UNION ALL SELECT id, environment_id, NULL, 'StandaloneInfluxdb' FROM standalone_influxdbs WHERE deleted_at IS NULL AND uuid=$1
+            UNION ALL SELECT id, environment_id, config_key, 'StandaloneSqlite' FROM standalone_sqlites WHERE deleted_at IS NULL AND uuid=$1`
 	default:
 		return resource{}, sql.ErrNoRows
 	}
 	var item resource
 	err := db.QueryRowContext(ctx, `
-        SELECT x.id,x.model,p.uuid,e.uuid FROM (`+q+`) x
+        SELECT x.id,x.model,p.uuid,e.uuid,e.id,
+        x.config_key IS NOT NULL AND EXISTS (SELECT 1 FROM environment_config_links c WHERE c.environment_id=e.id AND c.suspended_at IS NULL) FROM (`+q+`) x
         JOIN environments e ON e.id=x.environment_id
-        JOIN projects p ON p.id=e.project_id WHERE p.team_id=$2`, uuid, team).Scan(&item.id, &item.model, &item.project, &item.environment)
+        JOIN projects p ON p.id=e.project_id WHERE p.team_id=$2`, uuid, team).Scan(&item.id, &item.model, &item.project, &item.environment, &item.environmentID, &item.managed)
 	item.model = `App\Models\` + item.model
 	return item, err
 }
 
 type source struct {
-	Name     string          `json:"name"`
-	Token    *string         `json:"integration_token_uuid"`
-	Provider *string         `json:"provider"`
-	Settings json.RawMessage `json:"settings"`
+	Name      string          `json:"name"`
+	Available bool            `json:"available"`
+	Token     *string         `json:"integration_token_uuid"`
+	Provider  *string         `json:"provider"`
+	Settings  json.RawMessage `json:"settings"`
 }
 
 type option struct {
@@ -66,11 +71,12 @@ type option struct {
 	Provider string `json:"provider"`
 }
 
-func (item resource) sources(ctx context.Context, db *sqltext.DB, team int64) ([]source, error) {
+func (item resource) sources(ctx context.Context, db *sqltext.DB, team int64, update bool) ([]source, error) {
 	rows, err := db.QueryContext(ctx, `
-        SELECT coalesce(l.name,'default'),t.uuid,t.provider, CASE WHEN l.settings::jsonb='{}' THEN '[]'::jsonb ELSE l.settings::jsonb END
-        FROM secret_manager_links l JOIN integration_tokens t ON t.id=l.integration_token_id AND t.team_id=$1
-        WHERE l.resourceable_type=$2 AND l.resourceable_id=$3 ORDER BY coalesce(l.name,'default') COLLATE "C"`, team, item.model, item.id)
+        SELECT coalesce(l.name,'default'),integration_tokens.uuid,integration_tokens.provider, CASE WHEN l.settings::jsonb='{}' THEN '[]'::jsonb ELSE l.settings::jsonb END
+        FROM secret_manager_links l LEFT JOIN integration_tokens ON integration_tokens.id=l.integration_token_id
+        AND integration_tokens.team_id=$1 AND `+secretmanager.AllowedInEnvironment+`
+        WHERE l.resourceable_type=$3 AND l.resourceable_id=$4 ORDER BY coalesce(l.name,'default') COLLATE "C"`, team, item.environmentID, item.model, item.id)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +88,12 @@ func (item resource) sources(ctx context.Context, db *sqltext.DB, team int64) ([
 		if err := rows.Scan(&s.Name, &s.Token, &s.Provider, &settings); err != nil {
 			return nil, err
 		}
-		s.Settings = settings
+		s.Available = s.Token != nil
+		if update && s.Available {
+			s.Settings = settings
+		} else {
+			s.Token = nil
+		}
 		sources = append(sources, s)
 	}
 	return sources, rows.Err()
@@ -90,11 +101,11 @@ func (item resource) sources(ctx context.Context, db *sqltext.DB, team int64) ([
 
 func (item resource) available(ctx context.Context, db *sqltext.DB, p access.Principal) ([]option, error) {
 	rows, err := db.QueryContext(ctx, `
-        SELECT t.uuid,t.name,t.provider FROM integration_tokens t
-        WHERE t.team_id=$1 AND t.provider IN ('doppler','infisical','vault') AND t.capabilities::jsonb @> '["secrets"]'::jsonb
-        AND ($2 OR EXISTS (
-            SELECT 1 FROM secret_manager_links l WHERE l.integration_token_id=t.id AND l.resourceable_type=$3 AND l.resourceable_id=$4
-        )) ORDER BY t.id`, p.TeamID, p.CanUseTeamCredentials(), item.model, item.id)
+        SELECT uuid,name,provider FROM integration_tokens
+        WHERE team_id=$1 AND `+secretmanager.LinkableTokens+`
+        AND ($3 OR EXISTS (
+            SELECT 1 FROM secret_manager_links l WHERE l.integration_token_id=integration_tokens.id AND l.resourceable_type=$4 AND l.resourceable_id=$5
+        )) ORDER BY id`, p.TeamID, item.environmentID, p.CanUseTeamCredentials(), item.model, item.id)
 	if err != nil {
 		return nil, err
 	}
@@ -141,22 +152,28 @@ func show(c *api.Context, kind, label string) {
 		apipage.Write(w, 422, map[string]any{"message": "Validation failed.", "errors": map[string][]string{"name": {"Use a source name of lowercase letters, digits, - and _ (up to 63 characters), starting with a letter or digit."}}})
 		return
 	}
-	sources, err := item.sources(r.Context(), c.DB, p.TeamID)
+	update := !item.managed && p.Allows("write", item.project, item.environment, uuid)
+	sources, err := item.sources(r.Context(), c.DB, p.TeamID, update)
 	if err != nil {
 		apipage.Failed(w)
 		return
 	}
-	choices, err := item.available(r.Context(), c.DB, p)
+	choices := []option{}
+	if update {
+		choices, err = item.available(r.Context(), c.DB, p)
+	}
 	if err != nil {
 		apipage.Failed(w)
 		return
 	}
+	linked := false
 	selected := source{Name: name}
 	for _, s := range sources {
 		if s.Name == name {
+			linked = true
 			selected = s
 			break
 		}
 	}
-	apipage.Write(w, 200, map[string]any{"name": name, "linked": selected.Token != nil, "integration_token_uuid": selected.Token, "provider": selected.Provider, "settings": selected.Settings, "available_tokens": choices, "sources": sources})
+	apipage.Write(w, 200, map[string]any{"name": name, "linked": linked, "available": selected.Available, "integration_token_uuid": selected.Token, "provider": selected.Provider, "settings": selected.Settings, "available_tokens": choices, "sources": sources})
 }

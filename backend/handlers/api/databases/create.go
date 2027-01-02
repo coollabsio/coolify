@@ -57,11 +57,6 @@ func create(c *apiwrite.Call, e databases.Engine) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if in.Has("public_port") && apiwrite.Bool(in.Get("is_public")) {
-		if err := databases.CheckPublicPort(c, server.ID(), in.Get("public_port"), nil); err != nil {
-			return nil, err
-		}
-	}
 	for _, field := range []string{"limits_memory", "limits_memory_swap", "limits_memory_reservation", "limits_cpus", "limits_cpuset"} {
 		switch value := in.Get(field).(type) {
 		case int64, float64:
@@ -73,12 +68,14 @@ func create(c *apiwrite.Call, e databases.Engine) (*apiwrite.Response, error) {
 	if errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
+	if in.Filled("public_port") && in.Boolean("is_public", false) {
+		if err := databases.CheckPublicPort(c, server.ID(), in.Get("public_port"), nil); err != nil {
+			return nil, err
+		}
+	}
 	tags, err := tagspkg.Names(c, in)
 	if err != nil {
 		return nil, err
-	}
-	if port := in.Get("public_port"); apiwrite.Bool(port) && (apiwrite.Float(port) < 1024 || apiwrite.Float(port) > 65535) {
-		return nil, apiwrite.InvalidField("public_port", "The public port should be between 1024 and 65535.")
 	}
 	errs = in.Validate(apiwrite.APIMessages(nil), e.Rules()...).Extra(in, slices.Concat(e.Columns(), location, e.FieldNames())...)
 	if errs.Any() {
@@ -135,7 +132,7 @@ func create(c *apiwrite.Call, e databases.Engine) (*apiwrite.Response, error) {
 }
 
 func createRules() []apiwrite.FieldRules {
-	shared := databases.SharedRules("numeric|nullable")
+	shared := databases.SharedRules()
 	// The rules are in the order of PHP, which is the order of the errors.
 	return slices.Concat(shared[:3], []apiwrite.FieldRules{
 		apiwrite.F("project_uuid", "string|required"),

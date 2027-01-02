@@ -10,7 +10,6 @@ import (
 	"app/internal/dns"
 	"app/internal/services"
 	tagspkg "app/internal/tags"
-	"app/models"
 
 	"go.laravel.com/str"
 )
@@ -187,11 +186,7 @@ func createCustom(c *apiwrite.Call, in apiwrite.Input, at place) (*apiwrite.Reco
 	if _, err := composestore.ParseService(c.Unit, service); err != nil {
 		return nil, err
 	}
-	parsed, err := models.Of[models.Service](service)
-	if err != nil {
-		return nil, err
-	}
-	return service, services.EnsureAccepted(c, parsed)
+	return service, services.EnsureAccepted(c.Unit, service)
 }
 
 // createFromTemplate creates the service of a request with a one-click template.

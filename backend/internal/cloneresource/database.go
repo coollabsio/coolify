@@ -54,10 +54,11 @@ func Database(u *apiwrite.Unit, r Request) (*apiwrite.Record, error) {
 	if err := c.backups(source, c.clone); err != nil {
 		return c.clone, err
 	}
-	if !r.Unmanaged {
-		return c.clone, c.variables(source, c.clone)
+	var except []string
+	if r.Unmanaged {
+		except = []string{"config_meta"}
 	}
-	if err := c.variables(source, c.clone, "config_meta"); err != nil {
+	if err := c.variables(source, c.clone, except...); err != nil {
 		return c.clone, err
 	}
 	return c.clone, c.secretLinks()

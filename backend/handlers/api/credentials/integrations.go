@@ -13,14 +13,23 @@ import (
 )
 
 func flagRules(provider string) []apiwrite.FieldRules {
+	access := "sometimes|nullable|array|list"
 	metadata, automatic, proxied := "sometimes|array", "prohibited", "prohibited"
 	if integrationtokens.IsDNSProvider(provider) {
+		access = "missing"
 		metadata, automatic = "prohibited", "sometimes|boolean"
 	}
 	if provider == "cloudflare" {
 		proxied = "sometimes|boolean"
 	}
-	return []apiwrite.FieldRules{apiwrite.F("metadata", metadata), apiwrite.F("automatic_dns", automatic), apiwrite.F("proxied_dns", proxied)}
+	return []apiwrite.FieldRules{apiwrite.F("environment_uuids", access), apiwrite.F("environment_uuids.*", "string|distinct"), apiwrite.F("metadata", metadata), apiwrite.F("automatic_dns", automatic), apiwrite.F("proxied_dns", proxied)}
+}
+
+func tokenAccess(in apiwrite.Input) *integrationtokens.Access {
+	if !in.Has("environment_uuids") {
+		return nil
+	}
+	return &integrationtokens.Access{Selected: integrationtokens.UUIDs(in.Get("environment_uuids"))}
 }
 
 // CreateIntegration is IntegrationTokensController::store().
@@ -39,16 +48,20 @@ func CreateIntegration(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	rules := append([]apiwrite.FieldRules{apiwrite.F("provider", "required|in:cloudflare,hetzner,digitalocean,doppler,infisical,vault")}, integrationtokens.TokenRules(provider, "required")...)
 	errs := in.Validate(apiwrite.APIMessages(nil), append(rules, flagRules(provider)...)...).
-		Extra(in, "provider", "name", "token", "capabilities", "automatic_dns", "proxied_dns", "metadata")
+		Extra(in, "provider", "name", "token", "capabilities", "automatic_dns", "proxied_dns", "metadata", "environment_uuids")
 	if errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
-	token, err := integrationtokens.Store(c, c.P.TeamID, integrationtokens.Token{Provider: provider, Name: in.Text("name"), Secret: in.Text("token"), Capabilities: integrationtokens.CapabilityList(in.Get("capabilities")),
+	token, err := integrationtokens.Store(c, c.P.TeamID, integrationtokens.Token{Access: tokenAccess(in), Provider: provider, Name: in.Text("name"), Secret: in.Text("token"), Capabilities: integrationtokens.CapabilityList(in.Get("capabilities")),
 		Metadata: integrationtokens.Settings(provider, idtoken.Array(in.Get("metadata"))), Automatic: apiwrite.Bool(inputOr(in, "automatic_dns", true)), Proxied: apiwrite.Bool(in.Get("proxied_dns"))})
 	if err != nil {
 		return nil, err
 	}
-	if err := c.Audit("api.integration_token.created", apiwrite.M("team_id", c.P.TeamID, "integration_token_uuid", token.UUID, "provider", provider)); err != nil {
+	audit := apiwrite.M("team_id", c.P.TeamID, "integration_token_uuid", token.UUID, "provider", provider)
+	if integrationtokens.IsSecretManager(provider) {
+		audit.Set("environment_uuids", integrationtokens.AuditAccess(integrationtokens.UUIDs(in.Get("environment_uuids"))))
+	}
+	if err := c.Audit("api.integration_token.created", audit); err != nil {
 		return nil, err
 	}
 	return apiwrite.JSON(201, apiwrite.M("uuid", token.UUID))
@@ -90,12 +103,12 @@ func UpdateIntegration(c *apiwrite.Call) (*apiwrite.Response, error) {
 	merged := apiwrite.Input{Map: apiwrite.M("name", or("name", token.Name), "token", in.Get("token"),
 		"capabilities", or("capabilities", token.Capabilities.Decode()), "metadata", metadata)}
 	errs := merged.Validate(apiwrite.APIMessages(nil), integrationtokens.TokenRules(provider, "nullable")...)
-	flags := in.Validate(apiwrite.APIMessages(nil), flagRules(provider)...).Extra(in, "name", "token", "capabilities", "automatic_dns", "proxied_dns", "metadata")
+	flags := in.Validate(apiwrite.APIMessages(nil), flagRules(provider)...).Extra(in, "name", "token", "capabilities", "automatic_dns", "proxied_dns", "metadata", "environment_uuids")
 	if errs.Any() || flags.Any() {
 		return nil, apiwrite.Invalid(errs.Merge(flags))
 	}
 	automatic, proxied := integrationtokens.Flags(token)
-	change := integrationtokens.Token{Name: merged.Text("name"), Capabilities: integrationtokens.CapabilityList(merged.Get("capabilities")), Metadata: metadata,
+	change := integrationtokens.Token{Access: tokenAccess(in), Name: merged.Text("name"), Capabilities: integrationtokens.CapabilityList(merged.Get("capabilities")), Metadata: metadata,
 		Automatic: apiwrite.Bool(or("automatic_dns", automatic)), Proxied: apiwrite.Bool(or("proxied_dns", proxied))}
 	if in.Filled("token") {
 		change.Secret = in.Text("token")
@@ -125,6 +138,13 @@ func tokenData(c *apiwrite.Call, token *models.IntegrationToken) (*apiwrite.Resp
 		}
 		data.Set("dns_zones_count", zones)
 		data.Set("zones_synced_at", idtoken.Array(token.Metadata.Decode()).Get("zones_synced_at"))
+	}
+	if integrationtokens.IsSecretManager(provider) {
+		access, err := integrationtokens.EnvironmentAccess(c.Ctx, token)
+		if err != nil {
+			return nil, err
+		}
+		data.Set("environment_uuids", access)
 	}
 	data.Set("created_at", models.JSONTime(token.CreatedAt))
 	data.Set("updated_at", models.JSONTime(token.UpdatedAt))
@@ -215,6 +235,13 @@ func integrations(c *api.Context, uuid string) ([]json.RawMessage, error) {
         ) ELSE '{}'::jsonb END
           || CASE WHEN t.provider='cloudflare' THEN jsonb_build_object(
             'proxied_dns',(t.metadata::jsonb->'proxied_dns') IS NOT DISTINCT FROM 'true'::jsonb
+        ) ELSE '{}'::jsonb END
+          || CASE WHEN t.provider IN ('doppler','infisical','vault') THEN jsonb_build_object(
+            'environment_uuids', CASE WHEN t.restrict_to_environments THEN coalesce((
+                SELECT jsonb_agg(e.uuid ORDER BY e.uuid) FROM environment_integration_token g
+                JOIN environments e ON e.id=g.environment_id JOIN projects p ON p.id=e.project_id
+                WHERE g.integration_token_id=t.id AND p.team_id=t.team_id
+            ),'[]'::jsonb) END
         ) ELSE '{}'::jsonb END
         FROM integration_tokens t WHERE t.team_id=$1 AND ($2='' OR t.uuid=$2)
         ORDER BY t.created_at DESC,t.id`, c.P.TeamID, uuid)

@@ -9,6 +9,7 @@ use App\Models\S3Storage;
 use App\Support\ValidationPatterns;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use OpenApi\Attributes as OA;
 
@@ -41,6 +42,8 @@ class S3StoragesController extends Controller
      *
      * @return array<int, string>
      */
+    private const CONNECTION_COLUMNS = ['endpoint', 'bucket', 'region', 'key', 'secret', 'private_key_id', 'use_path_style_endpoint', 'skip_tls_verification'];
+
     private function connectionFields(BackupStorageType $type): array
     {
         return match ($type) {
@@ -113,6 +116,33 @@ class S3StoragesController extends Controller
         } catch (\Throwable $e) {
             return ['valid' => false, 'error' => $e->getMessage()];
         }
+    }
+
+    /**
+     * Saves the storage and marks it usable, but only when the connection works. A failed test saves nothing. The
+     * caller gets the error, so the team gets no email about it.
+     */
+    private function saveUsableStorage(S3Storage $storage): ?JsonResponse
+    {
+        $emailSent = $storage->unusable_email_sent;
+        try {
+            DB::transaction(function () use ($storage): void {
+                $storage->is_usable = false;
+                $storage->save();
+                $storage->unusable_email_sent = true;
+                $storage->testConnection(shouldSave: false, acceptNewHostKey: true);
+                $storage->save();
+            });
+        } catch (\Throwable $e) {
+            $storage->unusable_email_sent = $emailSent;
+
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors' => ['is_usable' => ['The connection test failed, so nothing was saved. '.$e->getMessage()]],
+            ], 422);
+        }
+
+        return null;
     }
 
     /**
@@ -309,7 +339,7 @@ class S3StoragesController extends Controller
                         'key' => ['type' => 'string', 'description' => 'S3: the access key. Other types: the username.'],
                         'secret' => ['type' => 'string', 'description' => 'S3: the secret key. Other types: the password. SFTP: not needed with private_key_uuid.'],
                         'private_key_uuid' => ['type' => 'string', 'nullable' => true, 'description' => 'SFTP only: the UUID of a private key of your team to log in with instead of a password.'],
-                        'is_usable' => ['type' => 'boolean', 'description' => 'Whether the storage is marked usable.'],
+                        'is_usable' => ['type' => 'boolean', 'description' => 'Backups use only a usable storage. With true, Coolify tests the connection first, and saves nothing when the test fails.'],
                     ],
                 ),
             ),
@@ -380,7 +410,7 @@ class S3StoragesController extends Controller
             return $login;
         }
 
-        $storage = S3Storage::create([
+        $storage = new S3Storage([
             'team_id' => $teamId,
             'type' => $type,
             'name' => $body['name'],
@@ -393,8 +423,15 @@ class S3StoragesController extends Controller
             ...$login,
             'use_path_style_endpoint' => $isS3 ? ($body['use_path_style_endpoint'] ?? S3Storage::detectPathStyleEndpoint($body['endpoint'])) : true,
             'skip_tls_verification' => $isS3 && ($body['skip_tls_verification'] ?? false),
-            'is_usable' => $body['is_usable'] ?? false,
+            'is_usable' => false,
         ]);
+        if ($body['is_usable'] ?? false) {
+            if ($failed = $this->saveUsableStorage($storage)) {
+                return $failed;
+            }
+        } else {
+            $storage->save();
+        }
 
         auditLog('api.s3_storage.created', [
             'team_id' => $teamId,
@@ -437,7 +474,7 @@ class S3StoragesController extends Controller
                         'key' => ['type' => 'string', 'description' => 'S3: the access key. Other types: the username.'],
                         'secret' => ['type' => 'string', 'description' => 'S3: the secret key. Other types: the password. SFTP: sending a password switches the login to the password.'],
                         'private_key_uuid' => ['type' => 'string', 'nullable' => true, 'description' => 'SFTP only: the UUID of a private key of your team to log in with. Null switches the login to the saved password.'],
-                        'is_usable' => ['type' => 'boolean', 'description' => 'Whether the storage is marked usable.'],
+                        'is_usable' => ['type' => 'boolean', 'description' => 'Backups use only a usable storage. With true, Coolify tests the connection first, and saves nothing when the test fails. A change of the connection of a usable storage is also tested. A usable storage without a connection change is not tested again: use POST /s3-storages/{uuid}/validate for that.'],
                     ],
                 ),
             ),
@@ -513,7 +550,19 @@ class S3StoragesController extends Controller
         if ($storage->type === BackupStorageType::Sftp && blank($attributes['secret'] ?? null)) {
             unset($attributes['secret']);
         }
-        $storage->update([...$attributes, ...$login]);
+        $connection = $storage->only(self::CONNECTION_COLUMNS);
+        $wasUsable = (bool) $storage->is_usable;
+        $storage->fill([...$attributes, ...$login]);
+        $connectionChanged = $storage->only(self::CONNECTION_COLUMNS) !== $connection;
+        $shouldBeUsable = (bool) ($body['is_usable'] ?? $wasUsable);
+        // Only a connection test makes a storage usable, the same as in the UI.
+        if ($shouldBeUsable && ($connectionChanged || ! $wasUsable)) {
+            if ($failed = $this->saveUsableStorage($storage)) {
+                return $failed;
+            }
+        } else {
+            $storage->save();
+        }
 
         auditLog('api.s3_storage.updated', [
             'team_id' => $teamId,

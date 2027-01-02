@@ -102,7 +102,12 @@ func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 	}
 	// The key is removed before the record of the server, while the connection still works.
-	if removeKey && !fromProvider {
+	hetzner := fromProvider && apiwrite.Bool(server.HetznerServerID)
+	vultr := fromProvider && apiwrite.Bool(server.VultrInstanceID)
+	ocean := fromProvider && apiwrite.Bool(server.DigitalOceanDropletID)
+	hostinger := fromProvider && apiwrite.Bool(server.HostingerVirtualMachineID)
+	removeBeforeDelete := removeKey && !servers.DeletesCloudServerNow(hetzner, vultr, ocean)
+	if removeBeforeDelete {
 		if len(resources) > 0 {
 			return nil, apiwrite.FailMessage(422, "Delete the resources of the server first, then delete the server with remove_ssh_key.")
 		}
@@ -118,11 +123,11 @@ func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	c.Dispatch(handoff.Job{Class: `App\Actions\Server\DeleteServer`, Args: handoff.Args{
-		"serverId": server.ID, "deleteFromHetzner": fromProvider, "hetznerServerId": server.HetznerServerID,
+		"serverId": server.ID, "deleteFromHetzner": hetzner, "hetznerServerId": server.HetznerServerID,
 		"cloudProviderTokenId": server.CloudProviderTokenID, "teamId": server.TeamID,
-		"deleteFromVultr": fromProvider, "vultrInstanceId": server.VultrInstanceID,
-		"deleteFromDigitalOcean": fromProvider, "digitalOceanDropletId": server.DigitalOceanDropletID,
-		"deleteFromHostinger": false, "hostingerVirtualMachineId": nil, "removeResourcesFromServer": removeResources,
+		"deleteFromVultr": vultr, "vultrInstanceId": server.VultrInstanceID,
+		"deleteFromDigitalOcean": ocean, "digitalOceanDropletId": server.DigitalOceanDropletID,
+		"deleteFromHostinger": hostinger, "hostingerVirtualMachineId": server.HostingerVirtualMachineID, "sentinelStopAttempted": removeBeforeDelete, "removeResourcesFromServer": removeResources,
 	}})
 	about.Set("force", force)
 	about.Set("delete_from_provider", fromProvider)
@@ -139,7 +144,7 @@ func providerTokens(c *apiwrite.Call, server *models.Server) error {
 	for _, provider := range []struct {
 		name    string
 		machine any
-	}{{"hetzner", server.HetznerServerID}, {"vultr", server.VultrInstanceID}, {"digitalocean", server.DigitalOceanDropletID}} {
+	}{{"hetzner", server.HetznerServerID}, {"vultr", server.VultrInstanceID}, {"digitalocean", server.DigitalOceanDropletID}, {"hostinger", server.HostingerVirtualMachineID}} {
 		if !apiwrite.Bool(provider.machine) {
 			continue
 		}
@@ -177,7 +182,7 @@ func removeAuthorizedKey(c *apiwrite.Call, server *models.Server) (*apiwrite.Res
 	if err := c.Commit(); err != nil {
 		return nil, err
 	}
-	removed, failure := servers.RemoveAuthorizedKey(c.Unit, server, settings, key)
+	removed, failure := servers.StopSentinelAndRemoveSSHKey(c.Unit, server, settings, key)
 	level, result := "info", "kept_for_other_server"
 	switch {
 	case failure != nil && c.Ctx.Err() != nil:

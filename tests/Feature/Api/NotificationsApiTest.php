@@ -183,6 +183,7 @@ describe('PATCH /api/v1/notifications/*', function () {
             ->patchJson('/api/v1/notifications/email', [
                 'smtp_enabled' => true,
                 'smtp_from_address' => 'alerts@example.com',
+                'smtp_from_name' => 'Alerts',
                 'smtp_host' => 'smtp.example.com',
                 'smtp_ehlo_domain' => 'coolify.example.com',
                 'smtp_port' => 587,
@@ -530,6 +531,10 @@ describe('PATCH /api/v1/notifications/*', function () {
             ->patchJson('/api/v1/notifications/email', [
                 'smtp_enabled' => true,
                 'smtp_from_address' => 'other@example.com',
+                'smtp_from_name' => 'Other',
+                'smtp_host' => 'smtp.example.com',
+                'smtp_port' => 587,
+                'smtp_encryption' => 'starttls',
             ])
             ->assertSuccessful();
 

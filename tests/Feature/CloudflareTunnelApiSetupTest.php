@@ -238,7 +238,7 @@ test('a failed dns step deletes only a tunnel that the same run created', functi
 
 describe('disable', function () {
     beforeEach(function () {
-        Process::fake();
+        fakeRemoteProcesses(['*docker ps -aq*' => Process::result(output: 'checked')]);
         Sleep::fake();
         Storage::fake('ssh-keys');
         Storage::fake('ssh-mux');
@@ -273,7 +273,7 @@ describe('disable', function () {
 
         // Detached, so stopping cloudflared does not cut the SSH session that runs through the tunnel.
         Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "sh -c 'nohup setsid sh -c \"sleep 2; docker rm -f coolify-cloudflared\" > /dev/null 2>&1 < /dev/null &'"));
-        Sleep::assertNeverSlept();
+        Sleep::assertSleptTimes(1);
 
         Http::assertSent(fn (Request $request) => $request->method() === 'DELETE' && str_ends_with($request->url(), CF_TUNNEL_API.'/tun-1'));
         Http::assertSent(fn (Request $request) => $request->method() === 'DELETE' && str_ends_with($request->url(), CF_TUNNEL_DNS.'/rec-1'));
@@ -300,7 +300,7 @@ describe('disable', function () {
         $settings = $this->server->settings->fresh();
         expect($settings->is_cloudflare_tunnel)->toBeFalsy()
             ->and($settings->cloudflare_tunnel_id)->toBeNull();
-        Sleep::assertSleptTimes(4);
+        Sleep::assertSleptTimes(5);
     });
 
     test('waits until the stopping connector disconnects before the tunnel is deleted', function () {
@@ -325,7 +325,7 @@ describe('disable', function () {
             ->assertNotDispatched('warning');
 
         expect($deletes)->toBe(2);
-        Sleep::assertSleptTimes(1);
+        Sleep::assertSleptTimes(2);
     });
 
     test('stops cloudflared detached for a non-root ssh user on a server without bash', function () {
@@ -468,3 +468,19 @@ describe('cloudflare token template url', function () {
             ->toContain(['key' => 'argotunnel', 'type' => 'edit']);
     });
 });
+
+test('the token dialog of the Svelte tunnel page does not create secret manager tokens', function (string $provider, int $created) {
+    config()->set('ui.stack', 'svelte');
+    config()->set('app.maintenance.store', 'array');
+    Http::fake(['api.doppler.com/*' => Http::response(['success' => true]), 'dns.hetzner.com/*' => Http::response(['zones' => []]), '*' => Http::response(['zones' => []])]);
+
+    $this->post("/server/{$this->server->uuid}/cloudflare-tunnel/tokens", [
+        'teamId' => $this->team->id,
+        'provider' => $provider,
+        'name' => 'From tunnel page',
+        'token' => 'dp.st.prd.secret',
+        'capabilities' => [$provider === 'doppler' ? 'secrets' : 'dns'],
+    ]);
+
+    expect(IntegrationToken::query()->where('name', 'From tunnel page')->count())->toBe($created);
+})->with([['doppler', 0], ['hetzner', 1]]);

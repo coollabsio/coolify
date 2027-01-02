@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Actions\Shared\DeleteScheduledVolumeBackup;
+use App\Actions\VolumeBackup\SaveVolumeBackupSchedule;
 use App\Http\Controllers\Api\Concerns\RequiresDeployAbility;
 use App\Http\Controllers\Controller;
 use App\Jobs\VolumeBackupJob;
@@ -209,7 +210,7 @@ class VolumeBackupsController extends Controller
             return response()->json(['message' => 'Storage not found.'], 404);
         }
 
-        ['errors' => $errors, 's3Storages' => $s3Storages, 'saveToS3' => $saveToS3] = $this->validateUpsertRequest($request, $storage, $teamId);
+        ['errors' => $errors, 's3Storages' => $s3Storages, 'saveToS3' => $saveToS3] = $this->validateUpsertRequest($request, $storage, $resource);
 
         if ($errors->isNotEmpty()) {
             return response()->json([
@@ -227,7 +228,7 @@ class VolumeBackupsController extends Controller
     private function validateUpsertRequest(
         Request $request,
         LocalPersistentVolume|LocalFileVolume $storage,
-        int|string $teamId,
+        Model $resource,
     ): array {
         $validator = customApiValidator($request->all(), [
             'frequency' => 'required|string|max:255',
@@ -285,9 +286,7 @@ class VolumeBackupsController extends Controller
             $uuids = collect($hasList ? $request->input('s3_storage_uuids') : [$request->input('s3_storage_uuid')])->filter()->unique()->values();
             $primaryUuid = $request->input('s3_storage_uuid') ?? $uuids->first();
 
-            $s3Storages = S3Storage::query()
-                ->where('team_id', $teamId)
-                ->where('is_usable', true)
+            $s3Storages = SaveVolumeBackupSchedule::selectableS3Storages($storage, $resource)
                 ->whereIn('uuid', $uuids->all())
                 ->get()
                 ->sortBy(fn (S3Storage $s3Storage): int => $s3Storage->uuid === $primaryUuid ? 0 : 1)
@@ -449,7 +448,7 @@ class VolumeBackupsController extends Controller
 
     #[OA\Delete(
         summary: 'Delete application storage backup schedule',
-        description: 'Delete the backup schedule and its local and S3 archives for an application storage.',
+        description: 'Delete the backup schedule and, by default, its local and S3 archives for an application storage.',
         path: '/applications/{uuid}/storages/{storage_uuid}/backups',
         operationId: 'delete-application-storage-backup-schedule',
         security: [['bearerAuth' => []]],
@@ -457,9 +456,11 @@ class VolumeBackupsController extends Controller
         parameters: [
             new OA\Parameter(name: 'uuid', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
             new OA\Parameter(name: 'storage_uuid', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'delete_local_archives', in: 'query', description: 'Also delete the backup archives on the server.', required: false, schema: new OA\Schema(type: 'boolean', default: true)),
+            new OA\Parameter(name: 'delete_s3_archives', in: 'query', description: 'Also delete the backup archives on the S3 storages.', required: false, schema: new OA\Schema(type: 'boolean', default: true)),
         ],
         responses: [
-            new OA\Response(response: 200, description: 'Backup schedule and archives deleted.'),
+            new OA\Response(response: 200, description: 'Backup schedule deleted.'),
             new OA\Response(response: 401, ref: '#/components/responses/401'),
             new OA\Response(response: 403, description: 'Forbidden.'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
@@ -468,7 +469,7 @@ class VolumeBackupsController extends Controller
     )]
     #[OA\Delete(
         summary: 'Delete database storage backup schedule',
-        description: 'Delete the backup schedule and its local and S3 archives for a database storage.',
+        description: 'Delete the backup schedule and, by default, its local and S3 archives for a database storage.',
         path: '/databases/{uuid}/storages/{storage_uuid}/backups',
         operationId: 'delete-database-storage-backup-schedule',
         security: [['bearerAuth' => []]],
@@ -476,9 +477,11 @@ class VolumeBackupsController extends Controller
         parameters: [
             new OA\Parameter(name: 'uuid', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
             new OA\Parameter(name: 'storage_uuid', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'delete_local_archives', in: 'query', description: 'Also delete the backup archives on the server.', required: false, schema: new OA\Schema(type: 'boolean', default: true)),
+            new OA\Parameter(name: 'delete_s3_archives', in: 'query', description: 'Also delete the backup archives on the S3 storages.', required: false, schema: new OA\Schema(type: 'boolean', default: true)),
         ],
         responses: [
-            new OA\Response(response: 200, description: 'Backup schedule and archives deleted.'),
+            new OA\Response(response: 200, description: 'Backup schedule deleted.'),
             new OA\Response(response: 401, ref: '#/components/responses/401'),
             new OA\Response(response: 403, description: 'Forbidden.'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
@@ -487,7 +490,7 @@ class VolumeBackupsController extends Controller
     )]
     #[OA\Delete(
         summary: 'Delete service storage backup schedule',
-        description: 'Delete the backup schedule and its local and S3 archives for a service storage.',
+        description: 'Delete the backup schedule and, by default, its local and S3 archives for a service storage.',
         path: '/services/{uuid}/storages/{storage_uuid}/backups',
         operationId: 'delete-service-storage-backup-schedule',
         security: [['bearerAuth' => []]],
@@ -495,9 +498,11 @@ class VolumeBackupsController extends Controller
         parameters: [
             new OA\Parameter(name: 'uuid', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
             new OA\Parameter(name: 'storage_uuid', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'delete_local_archives', in: 'query', description: 'Also delete the backup archives on the server.', required: false, schema: new OA\Schema(type: 'boolean', default: true)),
+            new OA\Parameter(name: 'delete_s3_archives', in: 'query', description: 'Also delete the backup archives on the S3 storages.', required: false, schema: new OA\Schema(type: 'boolean', default: true)),
         ],
         responses: [
-            new OA\Response(response: 200, description: 'Backup schedule and archives deleted.'),
+            new OA\Response(response: 200, description: 'Backup schedule deleted.'),
             new OA\Response(response: 401, ref: '#/components/responses/401'),
             new OA\Response(response: 403, description: 'Forbidden.'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
@@ -529,8 +534,11 @@ class VolumeBackupsController extends Controller
             return response()->json(['message' => 'Storage backup schedule not found.'], 404);
         }
 
+        $deleteLocalArchives = $request->boolean('delete_local_archives', true);
+        $deleteS3Archives = $request->boolean('delete_s3_archives', true);
+
         try {
-            DeleteScheduledVolumeBackup::run($backup);
+            DeleteScheduledVolumeBackup::run($backup, deleteLocalArchives: $deleteLocalArchives, deleteS3Archives: $deleteS3Archives);
         } catch (RuntimeException $exception) {
             return response()->json(['message' => $exception->getMessage()], 409);
         }
@@ -541,9 +549,11 @@ class VolumeBackupsController extends Controller
             'resource_uuid' => $resource->uuid,
             'storage_uuid' => $storage->uuid,
             'backup_uuid' => $backup->uuid,
+            'delete_local_archives' => $deleteLocalArchives,
+            'delete_s3_archives' => $deleteS3Archives,
         ]);
 
-        return response()->json(['message' => 'Storage backup schedule and archives deleted.']);
+        return response()->json(['message' => $deleteLocalArchives && $deleteS3Archives ? 'Storage backup schedule and archives deleted.' : 'Storage backup schedule deleted.']);
     }
 
     private function findResource(string $resourceType, string $uuid, int|string $teamId): ?Model

@@ -15,6 +15,7 @@ import (
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/places"
+	"app/internal/servers"
 	"app/internal/sshkeys"
 	"app/internal/webauth"
 	"app/internal/webshell"
@@ -294,19 +295,7 @@ func (s *Server) logDrainConfig(c *webauth.Context, update bool) (inertia.Props,
 }
 
 // sentinelUnavailable is sentinelUnavailableReason().
-func (s *Server) sentinelUnavailable() string {
-	switch {
-	case s.IsBuild() && !s.BuildSentinel:
-		return "Sentinel is off on this build server."
-	case s.IsSwarm():
-		return "Sentinel does not run on Swarm servers."
-	case s.Server.Settings.ForceDisabled:
-		return "Sentinel does not run on a disabled server."
-	case s.IsTransferredAway():
-		return "Sentinel does not run on a server that was transferred to another Coolify instance."
-	}
-	return ""
-}
+func (s *Server) sentinelUnavailable() string { return servers.SentinelUnavailable(s.Server) }
 
 // metricsFields are the fields of UpdateServerMetricsSettings and their columns.
 var metricsFields = []struct{ name, column string }{

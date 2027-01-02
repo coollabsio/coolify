@@ -159,6 +159,8 @@ test('write-only token can send an unchanged is_public value', function () {
 });
 
 test('write and deploy token can make a database public', function () {
+    $this->database->update(['status' => 'running:healthy']);
+
     $this->withHeaders(deployAbilityHeaders($this->user, $this->team->id, ['write', 'deploy']))
         ->patchJson("/api/v1/databases/{$this->database->uuid}", ['is_public' => true, 'public_port' => 25432])
         ->assertOk();
@@ -166,14 +168,14 @@ test('write and deploy token can make a database public', function () {
     expect((bool) $this->database->fresh()->is_public)->toBeTrue();
 });
 
-test('database update rejects a public port outside 1024-65535', function (int $port) {
+test('database update rejects a public port outside 1-65535', function (int $port) {
     $this->withHeaders(deployAbilityHeaders($this->user, $this->team->id, ['write', 'deploy']))
         ->patchJson("/api/v1/databases/{$this->database->uuid}", ['public_port' => $port])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('public_port');
 
     expect($this->database->fresh()->public_port)->toBeNull();
-})->with([80, 70000]);
+})->with([0, 70000]);
 
 test('service database is_public change needs the deploy permission', function (array $abilities, int $status) {
     $service = Service::factory()->create($this->destinationAttributes + [
@@ -325,7 +327,7 @@ test('write-only token cannot run a volume backup now', function () {
 });
 
 test('a new port or timeout of a public database restarts its proxy and needs the deploy permission', function (bool $inService, array $changes, array $abilities, int $status, bool $restarts) {
-    $public = ['is_public' => true, 'public_port' => 25433, 'public_port_timeout' => 3600];
+    $public = ['status' => 'running:healthy', 'is_public' => true, 'public_port' => 25433, 'public_port_timeout' => 3600];
     if ($inService) {
         $service = Service::factory()->create($this->destinationAttributes + [
             'server_id' => $this->server->id,

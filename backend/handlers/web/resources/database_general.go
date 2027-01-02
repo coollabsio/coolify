@@ -218,14 +218,6 @@ func (p *Page) databaseValues(kind string, form databaseForm, login *credentials
 	return values
 }
 
-// saveAbility is the ability that saves the form. Redis and KeyDB save environment variables.
-func saveAbility(kind string) string {
-	if kind == "redis" || kind == "keydb" {
-		return "manageEnvironment"
-	}
-	return "update"
-}
-
 func newRedis(image string) bool {
 	parts := strings.Split(image, ":")
 	return phpvalue.CompareVersions(append(parts, "0.0")[1], "6.0") >= 0
@@ -253,7 +245,7 @@ func databaseGeneralProps(p *Page) (inertia.Props, error) {
 		return nil, err
 	}
 	reveal := p.CanIgnoringFile()
-	save, err := p.Can(saveAbility(kind))
+	override, err := databases.PasswordOverride(p.Unit, p.Record, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -299,9 +291,10 @@ func databaseGeneralProps(p *Page) (inertia.Props, error) {
 		"kind", kind,
 		"canUpdate", update,
 		"configLink", link,
-		"canSave", save,
+		"canSave", update,
 		"hidden", !reveal,
 		"startedAt", p.Record.Raw("started_at") != nil,
+		"passwordOverride", override,
 		"serverMissing", host == nil,
 		"values", p.databaseValues(kind, form, login, reveal),
 		"redis", redis,

@@ -47,6 +47,15 @@ test('assertValid throws validation exception', function () {
     ServerTransferBundle::assertValid(['schema_version' => 99]);
 })->throws(ValidationException::class);
 
+test('validate reads bundles of older instances and rejects unknown schema versions', function (int $version, bool $valid) {
+    expect(ServerTransferBundle::validate([...bundleTestMinimalBundle(), 'schema_version' => $version])['valid'])->toBe($valid);
+})->with([
+    'before the first version' => [0, false],
+    'without environment access of tokens' => [1, true],
+    'with environment access of tokens' => [2, true],
+    'from a newer instance' => [3, false],
+]);
+
 function bundleTestMinimalBundle(): array
 {
     return ServerTransferBundle::wrap([

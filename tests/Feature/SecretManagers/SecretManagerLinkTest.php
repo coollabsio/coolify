@@ -688,3 +688,30 @@ test('deleting a resource deletes all of its secret manager sources', function (
 
     expect(SecretManagerLink::query()->count())->toBe(0);
 });
+
+test('the deployment stops when a previously fetched source loses access', function () {
+    Http::fake(['https://api.doppler.com/*' => Http::response(['A' => '1'])]);
+    $link = createSecretManagerLink('doppler');
+    $variable = $this->application->environment_variables()->create(['key' => 'A', 'value' => '{{vault.A}}']);
+    $job = makeDeploymentJobForSecrets();
+    resolveEnvOnJob($job, $variable);
+    $link->integrationToken->syncEnvironmentAccess([]);
+    expect(fn () => resolveEnvOnJob($job, $variable))->toThrow(DeploymentException::class);
+    Http::assertSentCount(1);
+});
+
+test('a running deployment keeps its fetched secrets when the source changes to another token', function () {
+    Http::fake(['https://api.doppler.com/*' => Http::response(['A' => '1'])]);
+    $link = createSecretManagerLink('doppler');
+    $variable = $this->application->environment_variables()->create(['key' => 'A', 'value' => '{{vault.A}}']);
+    $job = makeDeploymentJobForSecrets();
+    $value = resolveEnvOnJob($job, $variable);
+    expect($this->application->resolveSecretManagerEnvironmentVariable($variable))->toBe('1');
+
+    $other = IntegrationToken::factory()->create(['team_id' => $this->team->id, 'provider' => 'doppler', 'capabilities' => ['secrets']]);
+    $link->update(['integration_token_id' => $other->id]);
+
+    expect(resolveEnvOnJob($job, $variable))->toBe($value)
+        ->and($this->application->resolveSecretManagerEnvironmentVariable($variable))->toBe('1');
+    Http::assertSentCount(2);
+});

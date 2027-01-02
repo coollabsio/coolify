@@ -80,7 +80,7 @@ test('every exported value arrives unchanged on the target', function () {
     foreach (array_keys(ServerTransferCoverage::TRANSFERRED) as $class) {
         DB::table((new $class)->getTable())->delete();
     }
-    foreach (['taggables', 'scheduled_database_backup_s3_storage', 'scheduled_volume_backup_s3_storage'] as $pivot) {
+    foreach (['environment_integration_token', 'taggables', 'scheduled_database_backup_s3_storage', 'scheduled_volume_backup_s3_storage'] as $pivot) {
         DB::table($pivot)->delete();
     }
     if (DB::connection()->getDriverName() === 'pgsql') {

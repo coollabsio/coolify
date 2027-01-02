@@ -92,8 +92,8 @@ func validate(u *apiwrite.Unit, safeURL func(outbound.Rule) apiwrite.RuleFunc, v
 	add := func(message string) { v.errors = append(v.errors, message) }
 	if schema := bundle.Get("schema_version"); schema == nil {
 		add("Missing schema_version.")
-	} else if apiwrite.Int(schema) != SchemaVersion {
-		add(fmt.Sprintf("Unsupported schema_version %s. Expected %d.", apiwrite.String(schema), SchemaVersion))
+	} else if !supportsSchemaVersion(apiwrite.Int(schema)) {
+		add(fmt.Sprintf("Unsupported schema_version %s. Expected %d to %d.", apiwrite.String(schema), oldestSchemaVersion, SchemaVersion))
 	}
 	if source, _ := bundle.Get("coolify_version").(string); source == "" {
 		add("Missing coolify_version. Export the server again with Coolify " + version + " or newer.")

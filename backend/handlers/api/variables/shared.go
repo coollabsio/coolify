@@ -1,9 +1,11 @@
 package variables
 
 import (
+	"slices"
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/sharedvariables"
 	"app/internal/sqltext"
 	"app/models"
 )
@@ -138,6 +140,9 @@ func CreateShared(kind string) apiwrite.Handler {
 				return nil, err
 			}
 		}
+		if kind == "server" && slices.Contains(sharedvariables.BuiltIn, in.Text("key")) {
+			return nil, apiwrite.FailMessage(422, "Cannot create predefined variable.")
+		}
 		if taken, err := s.taken(c, in.Text("key"), nil); err != nil {
 			return nil, err
 		} else if taken {
@@ -192,12 +197,18 @@ func UpdateShared(kind string) apiwrite.Handler {
 		if err != nil {
 			return nil, err
 		}
+		if kind == "server" && slices.Contains(sharedvariables.BuiltIn, variable.Key) {
+			return nil, apiwrite.FailMessage(422, "Cannot update predefined variable.")
+		}
 		in, err := sharedPayload(c, "environmentVariableKeyRules(required: false)")
 		if err != nil {
 			return nil, err
 		}
 		attributes := apiwrite.M()
 		if in.Has("key") && in.Get("key") != variable.Key {
+			if kind == "server" && slices.Contains(sharedvariables.BuiltIn, in.Text("key")) {
+				return nil, apiwrite.FailMessage(422, "Cannot use the name of a predefined variable.")
+			}
 			taken, err := s.taken(c, in.Text("key"), variable.ID)
 			if err != nil {
 				return nil, err
@@ -246,6 +257,9 @@ func DeleteShared(kind string) apiwrite.Handler {
 		s, variable, err := change(c, kind)
 		if err != nil {
 			return nil, err
+		}
+		if kind == "server" && slices.Contains(sharedvariables.BuiltIn, variable.Key) {
+			return nil, apiwrite.FailMessage(422, "Cannot delete predefined variable.")
 		}
 		if err := models.Delete(c.Ctx, variable); err != nil {
 			return nil, err

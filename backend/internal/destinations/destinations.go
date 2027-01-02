@@ -4,9 +4,12 @@ package destinations
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/serverstate"
 	"app/internal/sqltext"
 	"app/internal/stopping"
 )
@@ -62,4 +65,37 @@ func removeNetwork(ctx context.Context, runner *remote.Runner, server *remote.Se
 	// Docker 28 and later print "exit status 1" on a second line.
 	_, err := runner.Run(ctx, server, []string{stopping.IgnoringError("docker network rm "+quoted, "network .* not found|^exit status 1$")}, remote.Opts{})
 	return err
+}
+
+type NetworkProblem struct {
+	Status  int
+	Message string
+	Field   bool
+}
+
+// NetworkError checks new destinations. The separate import action intentionally uses an existing network.
+func NetworkError(u *apiwrite.Unit, server *serverstate.Server, network string) (*NetworkProblem, error) {
+	switch strings.ToLower(network) {
+	case "bridge", "host", "none":
+		return &NetworkProblem{422, "The network name is reserved by Docker. Use a different name.", true}, nil
+	}
+	if server.IsSwarm() {
+		return nil, nil
+	}
+	if !server.FunctionalOrClose() {
+		return &NetworkProblem{400, "Server is not functional.", false}, nil
+	}
+	if err := u.Commit(); err != nil {
+		return nil, err
+	}
+	output, err := u.Remote.Run(u.Ctx, server.Server, []string{"docker network ls --format '{{.Name}}'"}, remote.Opts{})
+	if err != nil {
+		return &NetworkProblem{422, "Could not read the Docker networks on the server. Check that the server is reachable and try again.", false}, nil
+	}
+	for name := range strings.SplitSeq(output.Text, "\n") {
+		if phpvalue.Trim(name) == network {
+			return &NetworkProblem{422, "A Docker network with this name already exists on the server. Use a new network name.", true}, nil
+		}
+	}
+	return nil, nil
 }

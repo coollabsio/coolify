@@ -123,10 +123,9 @@ class Change extends Component
         }
     }
 
-    public function mount()
+    public function mount(string $gitea_app_uuid)
     {
         try {
-            $gitea_app_uuid = request()->gitea_app_uuid;
             $this->gitea_app = GiteaApp::where(function ($query) {
                 $query->where('team_id', currentTeam()->id)->orWhere('is_system_wide', true);
             })->whereUuid($gitea_app_uuid)->firstOrFail();

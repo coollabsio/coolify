@@ -19,7 +19,15 @@ class DeleteServer
 {
     use AsAction;
 
-    public function handle(int $serverId, bool $deleteFromHetzner = false, ?int $hetznerServerId = null, ?int $cloudProviderTokenId = null, ?int $teamId = null, bool $deleteFromVultr = false, ?string $vultrInstanceId = null, bool $deleteFromDigitalOcean = false, ?int $digitalOceanDropletId = null, bool $deleteFromHostinger = false, ?int $hostingerVirtualMachineId = null, bool $removeResourcesFromServer = true)
+    /**
+     * Whether the provider deletes the cloud server at once. A Hostinger VPS stays until the paid period ends.
+     */
+    public static function deletesCloudServerNow(bool $deleteFromHetzner, bool $deleteFromVultr, bool $deleteFromDigitalOcean): bool
+    {
+        return $deleteFromHetzner || $deleteFromVultr || $deleteFromDigitalOcean;
+    }
+
+    public function handle(int $serverId, bool $deleteFromHetzner = false, ?int $hetznerServerId = null, ?int $cloudProviderTokenId = null, ?int $teamId = null, bool $deleteFromVultr = false, ?string $vultrInstanceId = null, bool $deleteFromDigitalOcean = false, ?int $digitalOceanDropletId = null, bool $deleteFromHostinger = false, ?int $hostingerVirtualMachineId = null, bool $removeResourcesFromServer = true, bool $sentinelStopAttempted = false)
     {
         $server = Server::withTrashed()->find($serverId);
         // Another Coolify instance manages the cloud server of a transferred server.
@@ -29,15 +37,16 @@ class DeleteServer
 
         // Before the cloud server is deleted, while the containers can still be removed.
         // A deleted cloud server takes its containers with it, and another instance runs those of a transferred server.
-        $deletesCloudServer = $deleteFromHetzner || $deleteFromVultr || $deleteFromDigitalOcean || $deleteFromHostinger;
+        // A Hostinger VPS keeps running until the paid period ends, so its containers stay there too.
+        $deletesCloudServer = self::deletesCloudServerNow($deleteFromHetzner, $deleteFromVultr, $deleteFromDigitalOcean);
         $resourcesDeleted = ! $server || $this->deleteResources(
             $server,
             removeFromServer: $removeResourcesFromServer && ! $deletesCloudServer && ! $server->isTransferredAway(),
         );
 
         // A Sentinel that keeps running would push to Coolify for a server that no longer exists.
-        if ($server && ! $server->isTransferredAway() && ! $deleteFromHetzner && ! $deleteFromVultr && ! $deleteFromDigitalOcean) {
-            $this->stopSentinel($server);
+        if ($server && ! $server->isTransferredAway() && ! $deletesCloudServer && ! $sentinelStopAttempted) {
+            self::stopSentinel($server);
         }
 
         // Delete from Hetzner even if server is already gone from Coolify
@@ -124,7 +133,15 @@ class DeleteServer
         return $deleted;
     }
 
-    private function stopSentinel(Server $server): void
+    public static function stopSentinelAndRemoveSshKey(Server $server): bool
+    {
+        // Sentinel must stop while Coolify still has SSH access.
+        self::stopSentinel($server);
+
+        return AuthorizedKeys::remove($server, $server->privateKey);
+    }
+
+    private static function stopSentinel(Server $server): void
     {
         if (! $server->settings?->is_sentinel_enabled || ! $server->isFunctional()) {
             return;

@@ -7,6 +7,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/compose"
+	"app/internal/database"
 	"app/internal/envvars"
 	"app/internal/phpvalue"
 	"app/models"
@@ -207,7 +208,7 @@ func (t *target) add(in apiwrite.Input) (*apiwrite.Record, error) {
 
 func (t *target) change(in apiwrite.Input, variable *apiwrite.Record) error {
 	if in.Has("value") {
-		if envvars.LacksValue(apiwrite.Bool(variable.Get("is_required")), in.Get("value")) {
+		if apiwrite.Bool(variable.Get("is_required")) && in.Text("value") == "" {
 			return apiwrite.InvalidField("value", envvars.RequiredMessage)
 		}
 		if err := variable.Set("value", in.Get("value")); err != nil {
@@ -299,25 +300,62 @@ func Bulk(kind string) apiwrite.Handler {
 		if err != nil {
 			return nil, err
 		}
-		body := []any{}
 		for _, item := range items {
 			if errs := t.validate(item, true); errs.Any() {
 				return nil, apiwrite.Invalid(errs)
 			}
-			variable, err := t.upsert(item)
-			if err != nil {
-				return nil, err
+			if item.Has("value") && item.Text("value") == "" {
+				stored, err := t.owner.Find(item.Text("key"), t.preview(item))
+				if err != nil {
+					return nil, err
+				}
+				if stored != nil && stored.IsRequired {
+					return nil, apiwrite.InvalidField("value", envvars.RequiredMessage)
+				}
 			}
-			env, err := t.serialize(c, variable)
-			if err != nil {
-				return nil, err
+		}
+		var body []any
+		err = bulkTransaction(c.Unit, func() error {
+			body = make([]any, 0, len(items))
+			for _, item := range items {
+				variable, err := t.upsert(item)
+				if err != nil {
+					return err
+				}
+				env, err := t.serialize(c, variable)
+				if err != nil {
+					return err
+				}
+				body = append(body, env)
 			}
-			body = append(body, env)
+			return nil
+		})
+		if err != nil {
+			return nil, err
 		}
 		if err := t.audit(c, "bulk_upserted", "env_count", len(body)); err != nil {
 			return nil, err
 		}
 		return apiwrite.JSON(201, body)
+	}
+}
+
+// A deadlock aborts the transaction. Discard its writes and queued effects
+// before attempting the entire batch again, as DB::transaction does.
+func bulkTransaction(u *apiwrite.Unit, write func() error) error {
+	for attempt := 1; ; attempt++ {
+		err := u.InTransaction(write)
+		switch database.Code(err) {
+		case "40P01", "40001", "55P03":
+			if attempt == 3 {
+				return err
+			}
+			if err := u.Restart(); err != nil {
+				return err
+			}
+		default:
+			return err
+		}
 	}
 }
 
@@ -409,7 +447,7 @@ func Delete(kind string) apiwrite.Handler {
 			if needed, err := envvars.NeededByCompose(c.Ctx, t.Record, variable); err != nil {
 				return nil, err
 			} else if needed {
-				return nil, apiwrite.InvalidField("env_uuid", "Remove the environment variable from the Docker Compose file first.")
+				return nil, apiwrite.FailMessage(422, "Cannot delete environment variable '"+variable.Key+"'. Please remove it from the Docker Compose file first.")
 			}
 		}
 		if err := t.owner.Delete(variable); err != nil {

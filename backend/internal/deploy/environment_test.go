@@ -4,11 +4,16 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"app/internal/access"
+	"app/internal/apiwrite"
+	"app/internal/database"
+	"app/internal/live"
 	"app/internal/secretmanager"
 )
 
@@ -102,5 +107,38 @@ func TestSuggestedKey(t *testing.T) {
 		if got := suggestedKey(key); got != want {
 			t.Errorf("%q: got %q, want %q", key, got, want)
 		}
+	}
+}
+
+func TestDeploymentRechecksTheTokenThatFetchedTheSecrets(t *testing.T) {
+	db, err := database.Open("sqlite:"+filepath.Join(t.TempDir(), "deploy.sqlite"), database.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.Exec(`
+ CREATE TABLE integration_tokens(id INTEGER,team_id INTEGER,restrict_to_environments BOOLEAN);
+ CREATE TABLE environment_integration_token(integration_token_id INTEGER,environment_id INTEGER);
+ INSERT INTO integration_tokens VALUES(5,7,true),(6,7,false);
+ INSERT INTO environment_integration_token VALUES(5,9);`); err != nil {
+		t.Fatal(err)
+	}
+	write := &apiwrite.Service{DB: db, Effects: &access.Effects{Writer: db}}
+	u, _ := write.Joined(t.Context(), db)
+	d := deployment{ctx: t.Context(), Deps: &live.Deps{Write: write}}
+	d.team = 7
+	d.application = u.New("application")
+	if err := d.application.Fill(apiwrite.M("id", 1, "environment_id", 9)); err != nil {
+		t.Fatal(err)
+	}
+	d.fetchedSources = map[string]int64{"default": 5}
+	if err := attempt(func() { d.fetchSecrets("default") }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("DELETE FROM environment_integration_token"); err != nil {
+		t.Fatal(err)
+	}
+	if err := attempt(func() { d.fetchSecrets("default") }); err == nil || err.kind != deploymentFailed || err.Error() != "The secret manager source is no longer available." {
+		t.Fatalf("after revocation: %v", err)
 	}
 }

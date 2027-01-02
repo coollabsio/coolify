@@ -276,6 +276,7 @@ func (i *importer) project(payload *apiwrite.Map) {
 	for _, sent := range phpvalue.ArrayItems(payload.Get("environments")) {
 		payload := asMap(sent)
 		environment := i.environment(payload, project)
+		i.restoreGrants(apiwrite.String(payload.Get("uuid")), environment.ID)
 		for _, application := range phpvalue.ArrayItems(payload.Get("applications")) {
 			i.application(asMap(application), environment)
 		}

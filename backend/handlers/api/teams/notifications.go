@@ -7,8 +7,6 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/notificationchannels"
 	"app/internal/outbound"
-	"app/internal/phpvalue"
-	"app/internal/smtpservers"
 )
 
 const (
@@ -101,58 +99,60 @@ var boundCredentials = map[string][]string{
 	"gotify_url": {"gotify_token"},
 }
 
-// validateChannel checks the settings after the change, with the saved values of omitted fields. A change of only the
-// events is always possible, because PHP stored channels without these checks.
-func validateChannel(channel string, settings *apiwrite.Record, fields []string) *apiwrite.Errors {
+// A change to one required field checks the whole group. Unrelated edits can
+// still be made to incomplete settings saved by an older version.
+func validateChannel(channel string, settings *apiwrite.Record) *apiwrite.Errors {
 	errs := apiwrite.NewErrors()
-	if channel == "email" {
-		return validateEmail(settings, fields)
-	}
 	dirty := settings.Dirty()
-	if !apiwrite.Bool(settings.Get(channel + "_enabled")) {
-		return errs
-	}
-	turnedOn := slices.Contains(dirty, channel+"_enabled")
-	for _, name := range fields {
-		message := notificationchannels.Requirement(name)
-		if message != "" && (turnedOn || slices.Contains(dirty, name)) && apiwrite.Blank(settings.Get(name)) {
-			errs.Add(name, message)
+	check := func(enabled string, fields ...string) {
+		if !apiwrite.Bool(settings.Get(enabled)) {
+			return
 		}
+		if !slices.Contains(dirty, enabled) && !slices.ContainsFunc(fields, func(field string) bool { return slices.Contains(dirty, field) }) {
+			return
+		}
+		for _, field := range fields {
+			if apiwrite.Blank(settings.Get(field)) {
+				errs.Add(field, "The "+field+" field is required when "+enabled+" is true.")
+			}
+		}
+	}
+	switch channel {
+	case "email":
+		check("smtp_enabled", "smtp_from_address", "smtp_from_name", "smtp_host", "smtp_port", "smtp_encryption")
+		check("resend_enabled", "resend_api_key", "resend_from_address", "resend_from_name")
+	case "discord", "slack":
+		check(channel+"_enabled", channel+"_webhook_url")
+	case "telegram":
+		check("telegram_enabled", "telegram_token", "telegram_chat_id")
+	case "pushover":
+		check("pushover_enabled", "pushover_user_key", "pushover_api_token")
+	case "ntfy":
+		check("ntfy_enabled", "ntfy_url", "ntfy_topic")
+	case "gotify":
+		check("gotify_enabled", "gotify_url", "gotify_token")
+	case "webhook":
+		check("webhook_enabled", "webhook_url")
 	}
 	return errs
 }
 
-func validateEmail(settings *apiwrite.Record, fields []string) *apiwrite.Errors {
-	errs := apiwrite.NewErrors()
-	connection := func(name string) bool {
-		return strings.HasPrefix(name, "smtp_") || strings.HasPrefix(name, "resend_") || name == "use_instance_email_settings"
+// selectProvider changes only the saved settings. The audit lists the fields sent by the client.
+func selectProvider(settings *apiwrite.Record, in apiwrite.Input) error {
+	smtp, resend := in.Boolean("smtp_enabled", false), in.Boolean("resend_enabled", false)
+	switch {
+	case smtp && resend:
+		const message = "SMTP and Resend cannot be enabled at the same time."
+		errs := apiwrite.NewErrors()
+		errs.Add("smtp_enabled", message)
+		errs.Add("resend_enabled", message)
+		return apiwrite.Invalid(errs)
+	case smtp:
+		return settings.Set("resend_enabled", false)
+	case resend:
+		return settings.Set("smtp_enabled", false)
 	}
-	if apiwrite.Bool(settings.Get("use_instance_email_settings")) || !slices.ContainsFunc(settings.Dirty(), connection) {
-		return errs
-	}
-	form, columns := apiwrite.M(), map[string]string{}
-	for _, name := range fields {
-		if !connection(name) {
-			continue
-		}
-		parts := strings.Split(name, "_")
-		for i := range parts[1:] {
-			parts[i+1] = phpvalue.UCFirst(parts[i+1])
-		}
-		property := strings.Join(parts, "")
-		columns[property] = name
-		form.Set(property, settings.Get(name))
-	}
-	add := func(invalid *apiwrite.Errors) {
-		invalid.All(func(property, message string) { errs.Add(columns[property], message) })
-	}
-	if apiwrite.Bool(settings.Get("smtp_enabled")) {
-		add(smtpservers.Invalid(form, apiwrite.F("smtpHost", "required|string")))
-	}
-	if apiwrite.Bool(settings.Get("resend_enabled")) {
-		add(smtpservers.InvalidResend(form))
-	}
-	return errs
+	return nil
 }
 
 // UpdateChannel is NotificationsController::updateChannel().
@@ -184,6 +184,11 @@ func UpdateChannel(channel string) apiwrite.Handler {
 		if err := settings.Fill(in.Map); err != nil {
 			return nil, err
 		}
+		if channel == "email" {
+			if err := selectProvider(settings, in); err != nil {
+				return nil, err
+			}
+		}
 		for url, credentials := range boundCredentials {
 			if !slices.Contains(settings.Dirty(), url) {
 				continue
@@ -202,7 +207,7 @@ func UpdateChannel(channel string) apiwrite.Handler {
 				return nil, err
 			}
 		}
-		if errs := validateChannel(channel, settings, allowed); errs.Any() {
+		if errs := validateChannel(channel, settings); errs.Any() {
 			return nil, apiwrite.Invalid(errs)
 		}
 		if err := c.Save(settings); err != nil {

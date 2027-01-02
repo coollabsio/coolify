@@ -83,7 +83,7 @@ class Configuration extends Component
     public function restartApplication(int $id)
     {
         try {
-            $this->authorize('update', $this->service);
+            $this->authorize('deploy', $this->service);
             $application = $this->service->applications->find($id);
             if ($application) {
                 $application->restart();
@@ -97,7 +97,7 @@ class Configuration extends Component
     public function restartDatabase(int $id)
     {
         try {
-            $this->authorize('update', $this->service);
+            $this->authorize('deploy', $this->service);
             $database = $this->service->databases->find($id);
             if ($database) {
                 $database->restart();

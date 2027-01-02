@@ -3,6 +3,7 @@ package security
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/dns"
@@ -71,8 +72,17 @@ func integrationList(c *webauth.Context, errs inertia.Props) (*webauth.Response,
 		return nil, webauth.Forbidden
 	}
 	list := []inertia.Props{}
+	var projects []inertia.Props
 	err := c.Write(func(u *apiwrite.Unit) error {
 		tokens, err := models.ListOwned[models.IntegrationToken](u.Ctx, c.Team.ID, "created_at DESC", "true")
+		if err != nil {
+			return err
+		}
+		projects, err = environmentProjects(u, c.Team.ID)
+		if err != nil {
+			return err
+		}
+		resources, err := resourcesWithAccess(u, c.Team.ID)
 		if err != nil {
 			return err
 		}
@@ -81,14 +91,25 @@ func integrationList(c *webauth.Context, errs inertia.Props) (*webauth.Response,
 			if err != nil {
 				return err
 			}
-			list = append(list, props)
+			var access []string
+			linked := []inertia.Props{}
+			if integrationtokens.IsSecretManager(token.Provider) {
+				access, err = integrationtokens.EnvironmentAccess(u.Ctx, token)
+				if err != nil {
+					return err
+				}
+				if resources[token.ID] != nil {
+					linked = resources[token.ID]
+				}
+			}
+			list = append(list, props.With("environmentAccess", access).With("resourcesWithAccess", linked))
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	props := inertia.P("tokens", list, "create", createProps(c, "security.integration-tokens.store"),
+	props := inertia.P("tokens", list, "environmentProjects", projects, "create", createProps(c, "security.integration-tokens.store"),
 		"cloudflareTemplateUrls", inertia.P("dns", integrationtokens.CloudflareTemplate(false), "tunnel", integrationtokens.CloudflareTemplate(true)))
 	if len(errs) > 0 {
 		props = props.With("errors", errs)
@@ -108,8 +129,14 @@ func integrationInput(c *webauth.Context, secret string) apiwrite.Input {
 			}
 		}
 	}
-	return apiwrite.Input{Map: apiwrite.M("provider", in.Get("provider"), "name", in.Get("name"), "token", in.Get(secret), "capabilities", in.Get("capabilities"),
+	out := apiwrite.Input{Map: apiwrite.M("provider", in.Get("provider"), "name", in.Get("name"), "token", in.Get(secret), "capabilities", in.Get("capabilities"),
 		"metadata", metadata, "automaticDns", in.Boolean("automaticDns", false), "proxiedDns", in.Boolean("proxiedDns", false))}
+	for _, field := range []string{"environmentAccess", "loadedEnvironmentAccess"} {
+		if in.Has(field) {
+			out.Set(field, in.Get(field))
+		}
+	}
+	return out
 }
 
 func integrationOf(in apiwrite.Input, provider string) integrationtokens.Token {
@@ -123,8 +150,38 @@ func integrationOf(in apiwrite.Input, provider string) integrationtokens.Token {
 	if _, forDNS := integrationtokens.Provider(provider); !forDNS && provider != "doppler" {
 		metadata = integrationtokens.Settings(provider, in.Get("metadata").(*apiwrite.Map))
 	}
-	return integrationtokens.Token{Provider: provider, Name: in.Text("name"), Secret: in.Text("token"), Capabilities: capabilities, Metadata: metadata,
+	var access *integrationtokens.Access
+	if integrationtokens.IsSecretManager(provider) {
+		access = &integrationtokens.Access{Form: true, Selected: integrationtokens.UUIDs(in.Get("environmentAccess")), Loaded: integrationtokens.UUIDs(in.Get("loadedEnvironmentAccess"))}
+	}
+	return integrationtokens.Token{Access: access, Provider: provider, Name: in.Text("name"), Secret: in.Text("token"), Capabilities: capabilities, Metadata: metadata,
 		Automatic: in.Get("automaticDns") == true, Proxied: in.Get("proxiedDns") == true}
+}
+
+func integrationRules(provider string, update bool) []apiwrite.FieldRules {
+	rules := integrationtokens.Rules(provider, update)
+	if integrationtokens.IsSecretManager(provider) {
+		fields := []string{"environmentAccess"}
+		if update {
+			fields = append(fields, "loadedEnvironmentAccess")
+		}
+		for _, field := range fields {
+			rules = append(rules, apiwrite.F(field, "present|nullable|array|list"), apiwrite.F(field+".*", "string|distinct"))
+		}
+	}
+	return rules
+}
+
+func formErrors(errs *apiwrite.Errors) inertia.Props {
+	out := inertia.Props{}
+	for _, prop := range webaction.FirstMessages(errs) {
+		field, _, _ := strings.Cut(prop.Name, ".")
+		if field == "environmentAccess" || field == "loadedEnvironmentAccess" {
+			prop.Name = "environmentAccess"
+		}
+		out = out.With(prop.Name, prop.Value)
+	}
+	return out
 }
 
 var integrationMessages = apiwrite.Messages{"capabilities.required": "Select at least one capability.", "capabilities.min": "Select at least one capability."}
@@ -147,8 +204,8 @@ func CreateIntegrationToken(c *webauth.Context, show func(errs inertia.Props) (*
 	for key, text := range integrationMessages {
 		messages[key] = text
 	}
-	if errs := in.Validate(messages, integrationtokens.Rules(provider, false)...); errs.Any() {
-		return show(webaction.FirstMessages(errs))
+	if errs := in.Validate(messages, integrationRules(provider, false)...); errs.Any() {
+		return show(formErrors(errs))
 	}
 	err := sameTeam(c)
 	if err == nil {
@@ -157,11 +214,23 @@ func CreateIntegrationToken(c *webauth.Context, show func(errs inertia.Props) (*
 			if err != nil {
 				return err
 			}
-			return u.Audit("ui.integration_token.created", apiwrite.M("team_id", c.Team.ID, "integration_token_uuid", token.UUID,
-				"integration_token_name", token.Name, "provider", provider))
+			audit := apiwrite.M("team_id", c.Team.ID, "integration_token_uuid", token.UUID,
+				"integration_token_name", token.Name, "provider", provider)
+			if integrationtokens.IsSecretManager(provider) {
+				access, err := integrationtokens.EnvironmentAccess(u.Ctx, token)
+				if err != nil {
+					return err
+				}
+				audit.Set("environment_uuids", integrationtokens.AuditAccess(access))
+			}
+			return u.Audit("ui.integration_token.created", audit)
 		})
 	}
 	if err != nil {
+		var invalid *webauth.Invalid
+		if errors.As(err, &invalid) && len(invalid.Errors) > 0 {
+			return show(inertia.P("environmentAccess", invalid.Errors[0].Message))
+		}
 		if err := flashError(c, err); err != nil {
 			return nil, err
 		}
@@ -200,7 +269,7 @@ func UpdateIntegrationToken(c *webauth.Context) (*webauth.Response, error) {
 		for key, text := range integrationMessages {
 			messages[key] = text
 		}
-		if errs = in.Validate(messages, integrationtokens.Rules(provider, true)...); errs.Any() {
+		if errs = in.Validate(messages, integrationRules(provider, true)...); errs.Any() {
 			return nil
 		}
 		return integrationtokens.Change(call, token, integrationOf(in, provider), "ui")
@@ -210,7 +279,7 @@ func UpdateIntegrationToken(c *webauth.Context) (*webauth.Response, error) {
 	}
 	c.RenderAs(c.Path("security.integration-tokens"))
 	if errs != nil && errs.Any() {
-		shown := webaction.FirstMessages(errs)
+		shown := formErrors(errs)
 		for i := range shown {
 			if shown[i].Name == "token" {
 				shown[i].Name = "newToken"
@@ -222,6 +291,9 @@ func UpdateIntegrationToken(c *webauth.Context) (*webauth.Response, error) {
 	if errors.As(err, &invalid) {
 		message := ""
 		for _, e := range invalid.Errors {
+			if e.Field == "environment_uuids" {
+				return integrationList(c, inertia.P("environmentAccess", e.Message))
+			}
 			if e.Field == "token" {
 				message = e.Message
 				break

@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/outbound"
 
 	"go.laravel.com/str"
 )
@@ -23,7 +22,7 @@ func CreateGitlab(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, safe := apiwrite.F, c.SafeWebhookURL(outbound.Rule{})
+	f, safe := apiwrite.F, c.SafeWebhookURL(c.HTTP.GitSource())
 	errs := in.Validate(apiwrite.APIMessages(nil),
 		f("name", "required|string|max:255"),
 		f("html_url", "required", "string", "url", safe),
@@ -109,7 +108,7 @@ func UpdateGitlab(c *apiwrite.Call) (*apiwrite.Response, error) {
 		allowed = without(allowed, "is_system_wide")
 	}
 	in := apiwrite.OnlyInOrder(all, allowed)
-	safe := c.SafeWebhookURL(outbound.Rule{})
+	safe := c.SafeWebhookURL(c.HTTP.GitSource())
 	// The nullable fields are also validated, and saved, when they are null.
 	rules := map[string][]any{
 		"name": {"string|max:255"}, "html_url": {"url", safe}, "api_url": {"url", safe},

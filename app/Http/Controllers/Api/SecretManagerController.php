@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use OpenApi\Attributes as OA;
@@ -25,6 +26,7 @@ use Throwable;
     properties: [
         new OA\Property(property: 'name', type: 'string', description: 'Name of the source that the other fields describe.'),
         new OA\Property(property: 'linked', type: 'boolean'),
+        new OA\Property(property: 'available', type: 'boolean', description: 'False when no source is linked, or when its token does not allow the environment of the resource. The token, provider, and settings are then null, and deployments that use the source fail.'),
         new OA\Property(property: 'integration_token_uuid', type: 'string', nullable: true),
         new OA\Property(property: 'provider', type: 'string', nullable: true, enum: ['doppler', 'infisical', 'vault', null]),
         new OA\Property(property: 'settings', type: 'object', nullable: true, description: 'Doppler: project, config. Infisical: project_id, environment, secret_path. Vault: mount, path.'),
@@ -35,8 +37,9 @@ use Throwable;
         ])),
         new OA\Property(property: 'sources', type: 'array', description: 'All sources of the resource, sorted by name.', items: new OA\Items(type: 'object', properties: [
             new OA\Property(property: 'name', type: 'string'),
-            new OA\Property(property: 'integration_token_uuid', type: 'string'),
-            new OA\Property(property: 'provider', type: 'string'),
+            new OA\Property(property: 'available', type: 'boolean', description: 'False when the token does not allow the environment of the resource.'),
+            new OA\Property(property: 'integration_token_uuid', type: 'string', nullable: true),
+            new OA\Property(property: 'provider', type: 'string', nullable: true),
             new OA\Property(property: 'settings', type: 'object', nullable: true),
         ])),
     ],
@@ -47,7 +50,7 @@ class SecretManagerController extends Controller
 
     #[OA\Get(
         summary: 'Get Secret Manager Source',
-        description: 'The secret manager source of an application, service, or database, and the secret manager tokens of its team that can be linked.',
+        description: 'The secret manager source of an application, service, or database, and the secret manager tokens of its team that can be linked. For users who cannot update the resource, `integration_token_uuid` and `settings` are null and `available_tokens` is empty.',
         path: '/{resource_type}/{uuid}/secret-manager',
         operationId: 'get-secret-manager-source',
         security: [['bearerAuth' => []]],
@@ -405,28 +408,46 @@ class SecretManagerController extends Controller
     }
 
     /**
+     * Users who cannot update the resource see the providers, but not the tokens and settings, as in the UI.
+     *
      * @return array<string, mixed>
      */
     private function sourceData(Model $resource, string $name): array
     {
+        $canUpdate = Gate::allows('update', $resource);
         $links = $resource->secretManagerLinks()->with('integrationToken')->get()->sortBy(fn (SecretManagerLink $link) => $link->sourceName())->values();
         $link = $links->first(fn (SecretManagerLink $link) => $link->sourceName() === $name);
 
         return [
             'name' => $name,
             'linked' => $link !== null,
-            'integration_token_uuid' => $link?->integrationToken?->uuid,
-            'provider' => $link?->integrationToken?->provider,
-            'settings' => $link?->settings,
-            'available_tokens' => $this->secretManager->availableTokens($resource)
-                ->map(fn (IntegrationToken $token): array => ['uuid' => $token->uuid, 'name' => $token->name, 'provider' => $token->provider])
-                ->all(),
+            ...$this->linkData($link, $canUpdate),
+            'available_tokens' => $canUpdate
+                ? $this->secretManager->availableTokens($resource)
+                    ->map(fn (IntegrationToken $token): array => ['uuid' => $token->uuid, 'name' => $token->name, 'provider' => $token->provider])
+                    ->all()
+                : [],
             'sources' => $links->map(fn (SecretManagerLink $link): array => [
                 'name' => $link->sourceName(),
-                'integration_token_uuid' => $link->integrationToken?->uuid,
-                'provider' => $link->integrationToken?->provider,
-                'settings' => $link->settings,
+                ...$this->linkData($link, $canUpdate),
             ])->all(),
+        ];
+    }
+
+    /**
+     * The details of a source whose token does not allow the environment stay hidden, as on the resource page.
+     *
+     * @return array{available: bool, integration_token_uuid: ?string, provider: ?string, settings: ?array<string, mixed>}
+     */
+    private function linkData(?SecretManagerLink $link, bool $canUpdate): array
+    {
+        $available = (bool) $link?->isAvailable();
+
+        return [
+            'available' => $available,
+            'integration_token_uuid' => $available && $canUpdate ? $link->integrationToken->uuid : null,
+            'provider' => $available ? $link->integrationToken->provider : null,
+            'settings' => $available && $canUpdate ? $link->settings : null,
         ];
     }
 

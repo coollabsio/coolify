@@ -494,7 +494,13 @@ func (p *Page) runService(event string, o services.Options) (outcome, error) {
 	if err != nil {
 		return outcome{}, err
 	}
-	id, err := lifecycle.DeployService(&apiwrite.Call{Unit: p.Unit, R: p.R}, service, o)
+	call := &apiwrite.Call{Unit: p.Unit, R: p.R}
+	var id int64
+	if o.StopFirst {
+		id, err = lifecycle.DeployService(call, service, o)
+	} else {
+		id, err = lifecycle.StartService(call, service)
+	}
 	if refused, ok := errors.AsType[*lifecycle.Refusal](err); ok {
 		return say("error", "Error", refused.Message)
 	}

@@ -519,6 +519,14 @@ func (v *checker) gitSource() error {
 	return err
 }
 
+const unavailableToken = "This token is unavailable in this environment."
+
+func (c *Context) tokenAllowed(id int64, environment any) (bool, error) {
+	return c.Exists(`integration_tokens t WHERE t.id=$1 AND t.team_id=$2 AND
+ (NOT t.restrict_to_environments OR EXISTS (SELECT 1 FROM environment_integration_token g
+ WHERE g.integration_token_id=t.id AND g.environment_id=$3))`, id, c.Link.Team, environment)
+}
+
 // sources checks the secret managers and the variables that read them.
 func (v *checker) sources() error {
 	value := v.Entry.Get("secret_manager")
@@ -576,6 +584,14 @@ func (v *checker) source(path string, value any, single bool, names map[string]b
 	}
 	if message != "" {
 		v.add(path+".token", "%s", message)
+		return nil
+	}
+	allowed, err := v.tokenAllowed(token.ID(), v.Link.Environment.ID)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		v.add(path+".token", unavailableToken)
 		return nil
 	}
 	settings := get(value, "settings")

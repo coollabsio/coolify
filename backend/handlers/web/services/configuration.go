@@ -14,6 +14,7 @@ import (
 	"app/internal/compose"
 	"app/internal/composestore"
 	"app/internal/config"
+	"app/internal/dns"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/redaction"
@@ -21,7 +22,6 @@ import (
 	"app/internal/servicefiles"
 	"app/internal/services"
 	"app/internal/webauth"
-	"app/models"
 )
 
 // Configuration is the General section of a service.
@@ -308,7 +308,12 @@ func submitService(p *resources.Page, fields []serviceField, environment bool) e
 			editable = append(editable, field)
 		}
 	}
-	err := resourcepage.InTransaction(p, func() error {
+	records := dns.New(p.Unit).Resource(p.Record, p.TeamID, resourcepage.UsesTeamCredentials(p))
+	previous, err := records.HostnamesByModel()
+	if err != nil {
+		return err
+	}
+	err = resourcepage.InTransaction(p, func() error {
 		if err := p.Unit.Save(p.Record); err != nil {
 			return err
 		}
@@ -320,13 +325,13 @@ func submitService(p *resources.Page, fields []serviceField, environment bool) e
 		if _, err := composestore.ParseService(p.Unit, p.Record); err != nil || !changed {
 			return err
 		}
-		parsed, err := models.Of[models.Service](p.Record)
-		if err != nil {
-			return err
-		}
-		return services.EnsureAccepted(resourcepage.CallOf(p), parsed)
+		return services.EnsureAccepted(p.Unit, p.Record)
 	})
 	if err != nil {
+		return err
+	}
+	// Commit the DNS jobs with the saved domains before the SSH write can fail.
+	if err := records.QueueChanges(previous); err != nil {
 		return err
 	}
 	return writeServiceFiles(p)

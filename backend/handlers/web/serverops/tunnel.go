@@ -12,6 +12,7 @@ import (
 	"app/internal/integrationtokens"
 	"app/internal/phpserialize"
 	"app/internal/phpvalue"
+	"app/internal/servers/tunnel"
 	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/models"
@@ -72,7 +73,7 @@ func renderTunnel(c *webauth.Context, errs inertia.Props, keepConflict bool) (*w
 	}
 	var managed any
 	if !apiwrite.Blank(s.Settings.Get("cloudflare_tunnel_id")) {
-		managed = tunnelName(s.UUID)
+		managed = tunnel.Name(s.UUID)
 	}
 	path := func(action string) string { return serverPath(c, s, "server.cloudflare-tunnel."+action) }
 	props := inertia.P("title", titled(s, "Cloudflare Tunnel"), "isFunctional", s.Functional(), "canUpdate", s.Admin(c), "canCreateToken", c.Team.Admin(),
@@ -90,10 +91,14 @@ func renderTunnel(c *webauth.Context, errs inertia.Props, keepConflict bool) (*w
 
 // TunnelToken creates an integration token in the dialog of the page.
 func TunnelToken(c *webauth.Context) (*webauth.Response, error) {
-	return security.CreateIntegrationToken(c, func(errs inertia.Props) (*webauth.Response, error) {
+	show := func(errs inertia.Props) (*webauth.Response, error) {
 		c.RenderAs(c.Path("server.cloudflare-tunnel", "server_uuid", c.Params["server_uuid"]))
 		return renderTunnel(c, errs, true)
-	})
+	}
+	if c.Team.Admin() && integrationtokens.IsSecretManager(c.Form().Text("provider")) {
+		return show(inertia.P("provider", "The selected provider is invalid."))
+	}
+	return security.CreateIntegrationToken(c, show)
 }
 
 // TunnelManual saves that the user configured the tunnel.
@@ -119,35 +124,20 @@ func TunnelDisable(c *webauth.Context, s *servers.Server) (*webauth.Response, er
 	}
 	list := []toast{}
 	if err := s.Change(c, func(u *apiwrite.Unit, server *models.Server, settings *models.ServerSetting) error {
-		if !apiwrite.Blank(phpvalue.OrEmpty(settings.CloudflareTunnelID)) {
-			warnings, err := tearDown(u, s, server, settings)
-			if err != nil {
-				return err
-			}
-			for _, warning := range warnings {
-				list = append(list, toast{"warning", warning})
-			}
-		} else if err := removeConnector(u, s.Server.Server); err != nil {
-			return err
-		}
-		// The SSH session can save the host key of the server, which the change below forgets.
-		current, err := models.Load[models.ServerSetting](u.Ctx, "server_id=$1", s.ID)
+		enabled, restore := settings.IsCloudflareTunnel, apiwrite.Bool(server.IPPrevious)
+		warnings, err := tunnel.Disable(u, s.Server.Server, server, settings, "ui.server.cloudflare_tunnel.disabled")
 		if err != nil {
 			return err
 		}
-		if err := models.Update(u.Ctx, current, apiwrite.M("is_cloudflare_tunnel", false)); err != nil {
-			return err
+		for _, warning := range warnings {
+			list = append(list, toast{"warning", phpvalue.EscapeHTML(warning)})
 		}
-		if err := u.Audit("ui.server.cloudflare_tunnel.disabled", servers.AuditContext(server)); err != nil {
-			return err
+		if !enabled {
+			list = append(list, toast{"success", "Cloudflare Tunnel disabled."})
+		} else if restore {
+			list = append(list, toast{"success", "Cloudflare Tunnel disabled.<br><br>Manually updated the server IP address to its previous IP address."})
 		}
-		previous := phpvalue.OrEmpty(server.IPPrevious)
-		if !apiwrite.Bool(previous) {
-			list = append(list, toast{"warning", "Cloudflare Tunnel disabled. Action required: Update the server IP address to its real IP address in the Advanced settings."})
-			return nil
-		}
-		list = append(list, toast{"success", "Cloudflare Tunnel disabled.<br><br>Manually updated the server IP address to its previous IP address."})
-		return models.Update(u.Ctx, server, apiwrite.M("ip", previous))
+		return nil
 	}); err != nil {
 		return nil, err
 	}

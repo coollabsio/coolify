@@ -1,6 +1,7 @@
 package servertransfer
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -38,5 +39,23 @@ func TestDatabaseDockerRunOptionsOnImport(t *testing.T) {
 				t.Fatalf("expected import error for %s, got %v", field, v.errors)
 			}
 		})
+	}
+}
+
+func TestTransferSchemaVersions(t *testing.T) {
+	for _, version := range []int{0, 1, 2, 3} {
+		errs, _ := validate(nil, nil, "4.0", apiwrite.M("schema_version", version))
+		var got, want string
+		for _, msg := range errs {
+			if strings.Contains(msg, "schema_version") {
+				got = msg
+			}
+		}
+		if version == 0 || version == 3 {
+			want = fmt.Sprintf("Unsupported schema_version %d. Expected 1 to 2.", version)
+		}
+		if got != want {
+			t.Errorf("version %d: got %q, want %q", version, got, want)
+		}
 	}
 }

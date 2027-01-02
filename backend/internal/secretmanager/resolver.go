@@ -22,13 +22,14 @@ type Resolver struct {
 	owner       *envvars.Owner
 	settingsURL string
 	secrets     map[string]string // By label. Nil before the first fetch.
-	fetched     map[string]error  // By source.
+	fetched     map[string]int64  // Original token ID by source.
+	failed      map[string]error
 	linked      *bool
 }
 
 // For makes the resolver of a resource. Keep it for the whole deployment.
 func For(u *apiwrite.Unit, owner *envvars.Owner, settingsURL string) *Resolver {
-	return &Resolver{unit: u, owner: owner, settingsURL: settingsURL, fetched: map[string]error{}}
+	return &Resolver{unit: u, owner: owner, settingsURL: settingsURL, fetched: map[string]int64{}, failed: map[string]error{}}
 }
 
 // uses tells if a variable with this resolved value reads a secret. Without a
@@ -80,7 +81,17 @@ func (r *Resolver) ResolveText(key string, literal bool, value string) (resolved
 }
 
 func (r *Resolver) fetch(name string) error {
-	if err, done := r.fetched[name]; done {
+	if id, done := r.fetched[name]; done {
+		allowed, err := AllowsToken(r.unit, r.owner.Record, r.owner.Team, id)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return &Error{Revoked}
+		}
+		return nil
+	}
+	if err := r.failed[name]; err != nil {
 		return err
 	}
 	source, err := Find(r.unit, r.owner.Record, r.owner.Team, name)
@@ -98,12 +109,16 @@ func (r *Resolver) fetch(name string) error {
 		return errors.Join(r.unit.Ctx.Err(), err)
 	}
 	if err != nil {
+		if _, ok := errors.AsType[*Error](err); ok {
+			r.failed[name] = err
+			return err
+		}
 		from := ""
 		if name != Default {
 			from = ` of source "` + name + `"`
 		}
-		r.fetched[name] = &Error{"Could not fetch remote secrets" + from + ": " + err.Error()}
-		return r.fetched[name]
+		r.failed[name] = &Error{"Could not fetch remote secrets" + from + ": " + err.Error()}
+		return r.failed[name]
 	}
 	if r.secrets == nil {
 		r.secrets = map[string]string{}
@@ -111,7 +126,7 @@ func (r *Resolver) fetch(name string) error {
 	for key, value := range secrets {
 		r.secrets[Label(name, key)] = value
 	}
-	r.fetched[name] = nil
+	r.fetched[name] = source.Token.ID
 	return nil
 }
 

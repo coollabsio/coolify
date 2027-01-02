@@ -58,7 +58,7 @@ class UpdatePersistentVolume
             return ['status' => self::READ_ONLY, 'rename' => null];
         }
 
-        $isRename = ! $storage->is_external && ! $storage->isSharedWithAnotherResource() && $name !== $storage->name;
+        $isRename = self::renameBlockedReason($storage) === null && $name !== $storage->name;
         $rename = ['storageId' => $storage->id, 'from' => $storage->name, 'to' => $name];
         if ($isRename && $confirmedRename !== $rename) {
             return ['status' => self::CONFIRM_RENAME, 'rename' => $rename];
@@ -74,6 +74,22 @@ class UpdatePersistentVolume
         $this->saveAndAudit($resource, $storage);
 
         return ['status' => self::SAVED, 'rename' => null];
+    }
+
+    /**
+     * Why the volume name cannot change, or null when it can. The REST API uses the same rule.
+     */
+    public static function renameBlockedReason(LocalPersistentVolume $storage): ?string
+    {
+        if ($storage->is_external) {
+            return 'This is an existing Docker volume and cannot be renamed.';
+        }
+
+        if ($storage->isSharedWithAnotherResource()) {
+            return 'This volume is connected to a SQLite database. Unlink it on the SQLite database page to rename it.';
+        }
+
+        return null;
     }
 
     /**

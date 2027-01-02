@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"app/handlers/web/servers"
 	"app/internal/activity"
@@ -15,9 +14,9 @@ import (
 	"app/internal/compose/php"
 	"app/internal/compose/yaml"
 	"app/internal/dns"
-	"app/internal/outbound"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/servers/tunnel"
 	"app/internal/webauth"
 	"app/models"
 )
@@ -25,14 +24,7 @@ import (
 const (
 	cloudflaredDirectory = "/data/coolify/cloudflared"
 	cloudflaredImage     = "peakimages/cloudflared:2026.12.2-v0.2.3" // ConfigureCloudflared::IMAGE
-	cloudflareAPI        = "https://api.cloudflare.com/client/v4"
-	tunnelPermission     = "The Cloudflare token needs the Account → Cloudflare Tunnel → Edit permission."
-	// Cloudflare does not delete a tunnel while its connector is connected.
-	tunnelDeleteAttempts = 5
 )
-
-// tunnelName is CloudflareTunnelService::tunnelName().
-func tunnelName(uuid string) string { return "coolify-" + uuid }
 
 // configureCloudflared is ConfigureCloudflared: it starts cloudflared and returns the activity.
 func configureCloudflared(u *apiwrite.Unit, server *remote.Server, token, hostname string) (int64, error) {
@@ -61,19 +53,14 @@ type tunnels struct {
 	token *models.IntegrationToken
 }
 
-func (t tunnels) send(method, path string, query url.Values, body any) (*outbound.Response, error) {
-	return t.u.HTTP.Do(t.u.Ctx, outbound.Request{Method: method, URL: cloudflareAPI + path, Query: query, JSON: body, Token: t.token.Token.Text(t.u.Crypt),
-		Header: map[string]string{"Accept": "application/json"}})
-}
-
 // request returns the decoded answer of a successful request.
 func (t tunnels) request(method, path string, query url.Values, body any) (*apiwrite.Map, error) {
-	response, err := t.send(method, path, query, body)
+	response, err := tunnel.Send(t.u, t.token, method, path, query, body)
 	if err != nil {
 		return nil, err
 	}
 	if response.Status == http.StatusForbidden {
-		return nil, webauth.Refusal(tunnelPermission)
+		return nil, webauth.Refusal(tunnel.Permission)
 	}
 	value, _ := apiwrite.Decode(response.Body)
 	answer, _ := value.(*apiwrite.Map)
@@ -110,7 +97,7 @@ func (t tunnels) setUp(s *servers.Server, server *models.Server, settings *model
 	if err != nil {
 		return 0, err
 	}
-	id, secret, created, err := t.findOrCreate(account, tunnelName(s.UUID))
+	id, secret, created, err := t.findOrCreate(account, tunnel.Name(s.UUID))
 	if err != nil {
 		return 0, err
 	}
@@ -129,7 +116,7 @@ func (t tunnels) setUp(s *servers.Server, server *models.Server, settings *model
 	if err != nil {
 		// Coolify does not know the tunnel yet, so a tunnel of this run would stay at Cloudflare.
 		if created {
-			_, _ = t.send(http.MethodDelete, path, nil, nil)
+			_, _ = tunnel.Send(t.u, t.token, http.MethodDelete, path, nil, nil)
 		}
 		return 0, err
 	}
@@ -221,82 +208,6 @@ func (t tunnels) findOrCreate(account, name string) (id, secret string, created 
 	return id, secret, created, nil
 }
 
-// The outer sh lets sudo run this fixed command on a server without Bash.
-func detachedCloudflaredCommand(command string) string {
-	return `sh -c 'nohup setsid sh -c "sleep 2; ` + command + `" > /dev/null 2>&1 < /dev/null &'`
-}
-
-// removeConnector removes the cloudflared container. Coolify usually reaches the server through this tunnel, so the
-// removal runs after the SSH session. It commits the changes of u.
-func removeConnector(u *apiwrite.Unit, server *remote.Server) error {
-	if err := u.Detach(); err != nil {
-		return err
-	}
-	_, err := u.Remote.Run(u.Ctx, server, []string{detachedCloudflaredCommand("docker rm -f coolify-cloudflared")},
-		remote.Opts{IgnoreErrors: true})
-	return err
-}
-
-// tearDown stops cloudflared and deletes the tunnel and its DNS record. It returns warnings and always forgets the tunnel.
-func tearDown(u *apiwrite.Unit, s *servers.Server, server *models.Server, settings *models.ServerSetting) ([]string, error) {
-	if err := removeConnector(u, s.Server.Server); err != nil {
-		return nil, err
-	}
-	user, err := models.Record(u.Ctx, server)
-	if err != nil {
-		return nil, err
-	}
-	released, err := dns.New(u).ReleaseOf(user, s.TeamID, "")
-	if err != nil {
-		return nil, err
-	}
-	warnings := []string{}
-	for _, record := range released {
-		switch record.Result {
-		case dns.ChangedExternally:
-			warnings = append(warnings, "The DNS record "+record.Hostname+" changed outside Coolify and was left untouched.")
-		case dns.Failed, dns.Busy:
-			warnings = append(warnings, "The DNS record "+record.Hostname+" could not be deleted. Delete it in Cloudflare.")
-		}
-	}
-	name := tunnelName(s.UUID)
-	token, err := models.LoadOwned[models.IntegrationToken](u.Ctx, s.TeamID, "id=$2", settings.CloudflareTunnelIntegrationTokenID)
-	if err != nil {
-		return nil, err
-	}
-	if err := u.Commit(); err != nil {
-		return nil, err
-	}
-	if token == nil {
-		warnings = append(warnings, "The Cloudflare token of the tunnel no longer exists. Delete the tunnel "+name+" in Cloudflare.")
-	} else if warning := (tunnels{u, token}).deleteStopped(phpvalue.OrEmpty(settings.CloudflareTunnelAccountID), phpvalue.OrEmpty(settings.CloudflareTunnelID), name); warning != "" {
-		warnings = append(warnings, warning)
-	}
-	return warnings, models.Update(u.Ctx, settings, apiwrite.M("cloudflare_tunnel_id", nil, "cloudflare_tunnel_account_id", nil, "cloudflare_tunnel_integration_token_id", nil))
-}
-
-func (t tunnels) deleteStopped(account, id, name string) string {
-	path := "/accounts/" + account + "/cfd_tunnel/" + id
-	for attempt := 1; ; attempt++ {
-		_, err := t.send(http.MethodDelete, path+"/connections", nil, nil)
-		var response *outbound.Response
-		if err == nil {
-			response, err = t.send(http.MethodDelete, path, nil, nil)
-		}
-		switch {
-		case err != nil:
-			return "Cloudflare did not respond. Delete the tunnel " + name + " in Cloudflare."
-		case response.Successful() || response.Status == http.StatusNotFound:
-			return ""
-		case response.Status == http.StatusForbidden:
-			return tunnelPermission + " Delete the tunnel " + name + " in Cloudflare."
-		case attempt == tunnelDeleteAttempts:
-			return "Cloudflare could not delete the tunnel " + name + ". Delete it in Cloudflare."
-		}
-		time.Sleep(2 * time.Second)
-	}
-}
-
 // updateCloudflared is UpdateCloudflared. The new container starts after the SSH session, because Coolify usually reaches
 // the server through this tunnel.
 func updateCloudflared(u *apiwrite.Unit, server *remote.Server) (int64, error) {
@@ -314,7 +225,7 @@ func updateCloudflared(u *apiwrite.Unit, server *remote.Server) (int64, error) {
 		"echo Pulling Cloudflare Tunnel image.",
 		"docker compose pull",
 		"echo Recreating the Cloudflare Tunnel container in the background. SSH through the tunnel reconnects in a few seconds.",
-		detachedCloudflaredCommand("docker compose up -d --force-recreate --remove-orphans"),
+		tunnel.DetachedCommand("docker compose up -d --force-recreate --remove-orphans"),
 	}, activity.Options{})
 }
 

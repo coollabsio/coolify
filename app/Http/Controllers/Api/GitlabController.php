@@ -224,8 +224,8 @@ class GitlabController extends Controller
 
         $validator = customApiValidator($request->all(), [
             'name' => 'required|string|max:255',
-            'html_url' => ['required', 'string', 'url', new SafeExternalUrl],
-            'api_url' => ['nullable', 'string', 'url', new SafeExternalUrl],
+            'html_url' => ['required', 'string', 'url', SafeExternalUrl::forGitSource()],
+            'api_url' => ['nullable', 'string', 'url', SafeExternalUrl::forGitSource()],
             'custom_user' => 'nullable|string|max:255',
             'custom_port' => 'nullable|integer|min:1|max:65535',
             'group_name' => 'nullable|string|max:255',
@@ -390,10 +390,10 @@ class GitlabController extends Controller
                 $rules['name'] = 'string|max:255';
             }
             if (isset($payload['html_url'])) {
-                $rules['html_url'] = ['url', new SafeExternalUrl];
+                $rules['html_url'] = ['url', SafeExternalUrl::forGitSource()];
             }
             if (isset($payload['api_url'])) {
-                $rules['api_url'] = ['url', new SafeExternalUrl];
+                $rules['api_url'] = ['url', SafeExternalUrl::forGitSource()];
             }
             if (isset($payload['custom_user'])) {
                 $rules['custom_user'] = 'string|max:255';

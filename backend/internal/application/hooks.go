@@ -145,7 +145,7 @@ func applicationSaving(u *apiwrite.Unit, app *apiwrite.Record) error {
 		}
 	}
 	if dirty("fqdn") {
-		if err := normalizeApplicationDomains(app); err != nil {
+		if err := NormalizeApplicationDomains(app); err != nil {
 			return err
 		}
 	}
@@ -226,7 +226,8 @@ func shownAliases(value any) any {
 	return strings.Join(names, ",")
 }
 
-func normalizeApplicationDomains(app *apiwrite.Record) error {
+// NormalizeApplicationDomains resolves per-domain ports before labels are generated or the row is saved.
+func NormalizeApplicationDomains(app *apiwrite.Record) error {
 	if app.Raw("fqdn") == "" {
 		if err := app.Set("fqdn", nil); err != nil {
 			return err

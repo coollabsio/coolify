@@ -248,13 +248,21 @@ func DeleteBackup(kind string) apiwrite.Handler {
 		if err != nil {
 			return nil, err
 		}
-		if err := t.deleteBackup(backup); err != nil {
+		in, err := c.All()
+		if err != nil {
 			return nil, err
 		}
-		if err := t.auditBackup("schedule_deleted", s, backup); err != nil {
+		local, copies := in.Boolean("delete_local_archives", true), in.Boolean("delete_s3_archives", true)
+		if err := t.deleteBackup(backup, local, copies); err != nil {
 			return nil, err
 		}
-		return apiwrite.Message(200, "Storage backup schedule and archives deleted.")
+		if err := t.auditBackup("schedule_deleted", s, backup, "delete_local_archives", local, "delete_s3_archives", copies); err != nil {
+			return nil, err
+		}
+		if local && copies {
+			return apiwrite.Message(200, "Storage backup schedule and archives deleted.")
+		}
+		return apiwrite.Message(200, "Storage backup schedule deleted.")
 	}
 }
 

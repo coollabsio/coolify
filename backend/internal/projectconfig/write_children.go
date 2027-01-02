@@ -277,8 +277,24 @@ func (w *writer) tags(owner *apiwrite.Record, desired any) error {
 
 func (w *writer) secretManager(owner *apiwrite.Record, desired any) error {
 	sources := sourcesOf(desired)
+	tokens := make(map[string]int64, len(sources))
 	names := []string{}
 	for _, s := range sources {
+		token, _, err := w.credential("integration_token", s.token)
+		if err != nil {
+			return err
+		}
+		if token == nil {
+			return fmt.Errorf(`Integration token "%s" not found.`, s.token)
+		}
+		allowed, err := w.tokenAllowed(token.ID(), owner.Raw("environment_id"))
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return fmt.Errorf(unavailableToken)
+		}
+		tokens[s.name] = token.ID()
 		names = append(names, s.name)
 	}
 	if _, err := w.Tx.ExecContext(w.Ctx, "DELETE FROM secret_manager_links WHERE resourceable_type=$1 AND resourceable_id=$2 AND NOT name=ANY($3)", owner.Model.Class, owner.ID(), names); err != nil {
@@ -290,20 +306,13 @@ func (w *writer) secretManager(owner *apiwrite.Record, desired any) error {
 	}
 	existing := byName(links, func(row *models.SecretManagerLink) string { return row.Name })
 	for _, s := range sources {
-		token, _, err := w.credential("integration_token", s.token)
-		if err != nil {
-			return err
-		}
-		if token == nil {
-			return fmt.Errorf(`Integration token "%s" not found.`, s.token)
-		}
 		settings := apiwrite.M()
 		for _, e := range s.settings {
 			if apiwrite.Filled(e.value) {
 				settings.Set(e.key, e.value)
 			}
 		}
-		attributes := apiwrite.M("integration_token_id", token.ID(), "settings", nil)
+		attributes := apiwrite.M("integration_token_id", tokens[s.name], "settings", nil)
 		if settings.Len() > 0 {
 			attributes.Set("settings", settings)
 		}

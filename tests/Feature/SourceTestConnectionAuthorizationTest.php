@@ -63,8 +63,8 @@ function fakeSourceProvider(): void
 function testSourceConnection(string $provider, GiteaApp|GitlabApp $source): Testable
 {
     return $provider === 'gitea'
-        ? Livewire::withQueryParams(['gitea_app_uuid' => $source->uuid])->test(GiteaChange::class)->call('testConnection')
-        : Livewire::withQueryParams(['gitlab_app_uuid' => $source->uuid])->test(GitlabChange::class)->call('testConnection');
+        ? Livewire::test(GiteaChange::class, ['gitea_app_uuid' => $source->uuid])->call('testConnection')
+        : Livewire::test(GitlabChange::class, ['gitlab_app_uuid' => $source->uuid])->call('testConnection');
 }
 
 function expectSourceCredentialsUnchanged(GiteaApp|GitlabApp $source): void

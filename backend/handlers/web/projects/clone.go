@@ -50,6 +50,7 @@ func Clone(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	omitted := []string{}
 	destinations, resources := []inertia.Props{}, []inertia.Props{}
 	err = c.Write(func(u *apiwrite.Unit) error {
 		servers, err := newresource.PlaceableServers(c, u)
@@ -68,6 +69,12 @@ func Clone(c *webauth.Context) (*webauth.Response, error) {
 		applications, databases, services, err := clonable(u, p.Environment.ID)
 		if err != nil {
 			return err
+		}
+		if p.Access.Allows("write", p.Project.UUID, "", "") {
+			omitted, err = cloneresource.OmittedSources(u, p.Team, applications, databases, services)
+			if err != nil {
+				return err
+			}
 		}
 		for _, group := range []struct {
 			label string
@@ -89,7 +96,7 @@ func Clone(c *webauth.Context) (*webauth.Response, error) {
 	}
 	return c.Render("Project/Clone", inertia.P("title", phpvalue.Shorten(p.Project.Name, 10)+" > Clone | Coolify", "project", inertia.P("name", p.Project.Name),
 		"environment", inertia.P("name", p.Environment.Name), "newName", composephp.Slug(cloneresource.CloneName(p.Project.Name, uuid)), "destinations", destinations,
-		"resources", resources, "cloneUrl", c.Path("project.clone-me.store", p.Params()...), "breadcrumbs", breadcrumbs))
+		"resources", resources, "omittedSources", omitted, "cloneUrl", c.Path("project.clone-me.store", p.Params()...), "breadcrumbs", breadcrumbs))
 }
 
 // StoreClone copies the resources into a new environment, or into a new project with an environment of that name.

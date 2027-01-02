@@ -2,6 +2,8 @@ package mcp
 
 import (
 	"bytes"
+	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +15,7 @@ import (
 
 	"app/internal/access"
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 )
 
 // action is one REST route behind a tool. A tool never lets the client choose a route.
@@ -135,6 +138,11 @@ func (t *restTool) run(c *call) (*response, error) {
 			context.Set(param[0], apiwrite.String(value))
 		}
 	}
+	if t.name == "manage_application" && a.method == http.MethodPatch {
+		if err := c.keepRepositoryCredentials(params, data); err != nil {
+			return nil, err
+		}
+	}
 	result, refused := c.callAPI(a.method, path, params, data)
 	if refused != "" {
 		return c.fail(refused)
@@ -171,6 +179,31 @@ func (t *restTool) run(c *call) (*response, error) {
 		return nil, err
 	}
 	return &response{text: text}, c.audit("success", context)
+}
+
+// MCP lists repositories without credentials even for a root token. A client
+// that sends the listed URL back must not erase the stored credentials.
+func (c *call) keepRepositoryCredentials(params, data fields) error {
+	repository, ok := data.Get("git_repository").(string)
+	if !ok || params.Get("uuid") == nil {
+		return nil
+	}
+	uuid := apiwrite.String(params.Get("uuid"))
+	var project, environment string
+	var stored *string
+	err := c.s.DB.QueryRowContext(c.ctx, `SELECT p.uuid,e.uuid,a.git_repository FROM applications a
+ JOIN environments e ON e.id=a.environment_id JOIN projects p ON p.id=e.project_id
+ WHERE p.team_id=$1 AND a.uuid=$2 AND a.deleted_at IS NULL`, c.p.TeamID, uuid).Scan(&project, &environment, &stored)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if c.sees(project, environment, uuid) && stored != nil && repository != *stored && repository == phpvalue.GitURLWithoutCredentials(*stored) {
+		data.Delete("git_repository")
+	}
+	return nil
 }
 
 func array(value any) (any, bool) {

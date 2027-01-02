@@ -43,6 +43,8 @@ var ErrNotFound = errors.New("the application does not exist")
 
 // Options are the arguments of loadComposeFile() for a record that LoadInto changes.
 type Options struct {
+	// Unit keeps the file and parser writes in the API update transaction. A failed reload rolls back the whole request.
+	Unit *apiwrite.Unit
 	// BaseDirectory and Location are the values that the application gets when Coolify cannot use the file. Nil keeps
 	// the ones of the record.
 	BaseDirectory, Location any
@@ -71,7 +73,7 @@ func Load(ctx context.Context, d *Deps, applicationID int64) error {
 }
 
 // LoadInto is $application->loadComposeFile() for a record that can have unsaved changes. The load saves them, also when it
-// refuses the file. It gives the parsed file. The caller has no open transaction with a lock on the application.
+// refuses the file. It gives the parsed file. Callers that already hold the application lock must supply Unit.
 func LoadInto(ctx context.Context, d *Deps, app *apiwrite.Record, o Options) (*php.Array, error) {
 	l := &load{Deps: d, Options: o, app: app, pending: map[string]any{}}
 	for _, column := range app.Dirty() {
@@ -110,6 +112,9 @@ func (l *load) load(ctx context.Context, applicationID int64) (*php.Array, error
 		document, err = l.save(ctx, source)
 	}
 	if refused := (*unusable)(nil); errors.As(err, &refused) {
+		if l.Unit != nil {
+			return nil, refused.error
+		}
 		return nil, cmp.Or(l.restore(ctx), refused.error)
 	}
 	return document, err
@@ -123,7 +128,7 @@ func (l *load) restore(ctx context.Context) error {
 	if len(l.pending) == 0 {
 		return nil
 	}
-	return l.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+	return l.inTx(ctx, func(u *apiwrite.Unit) error {
 		if err := l.lock(u); err != nil {
 			return err
 		}
@@ -147,9 +152,16 @@ func (l *load) lock(u *apiwrite.Unit) error {
 	return nil
 }
 
+func (l *load) inTx(ctx context.Context, fn func(*apiwrite.Unit) error) error {
+	if l.Unit != nil {
+		return fn(l.Unit)
+	}
+	return l.Write.InTx(ctx, fn)
+}
+
 func (l *load) read(ctx context.Context, id int64) error {
 	var server sql.NullInt64
-	err := l.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+	err := l.inTx(ctx, func(u *apiwrite.Unit) error {
 		if l.app == nil {
 			// A queued job also gets an application in the trash.
 			rows, err := u.ListTrashed("application", "id", "id=$1", id)
@@ -313,7 +325,7 @@ func Store(ctx context.Context, write *apiwrite.Service, app *apiwrite.Record, s
 func (l *load) store(ctx context.Context, source string, check func(u *apiwrite.Unit) error) (document *php.Array, err error) {
 	app := l.app
 	// PHP keeps the file when the parser fails, so the parser has its own transaction.
-	if err := l.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+	if err := l.inTx(ctx, func(u *apiwrite.Unit) error {
 		if err := l.lock(u); err != nil {
 			return err
 		}
@@ -323,11 +335,14 @@ func (l *load) store(ctx context.Context, source string, check func(u *apiwrite.
 		if err := app.Set("docker_compose_raw", source); err != nil {
 			return err
 		}
+		if l.Unit != nil {
+			return u.SaveWithoutAudit(app)
+		}
 		return u.Save(app)
 	}); err != nil {
 		return nil, err
 	}
-	err = l.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
+	err = l.inTx(ctx, func(u *apiwrite.Unit) (err error) {
 		if err := lock(u, app); err != nil {
 			return err
 		}
@@ -348,6 +363,9 @@ func (l *load) store(ctx context.Context, source string, check func(u *apiwrite.
 		}
 		if err := app.Set("docker_compose_domains", kept); err != nil {
 			return err
+		}
+		if l.Unit != nil {
+			return u.SaveWithoutAudit(app)
 		}
 		return u.Save(app)
 	})

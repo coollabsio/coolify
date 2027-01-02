@@ -168,9 +168,8 @@ class Heading extends Component
     {
         try {
             $this->authorizeService('deploy');
-            $this->checkDeployments();
-            if ($this->isDeploymentProgress) {
-                $this->dispatch('error', 'There is a deployment in progress.');
+            if ($reason = $this->service->startUnavailableReason()) {
+                $this->dispatch('error', $reason);
 
                 return;
             }

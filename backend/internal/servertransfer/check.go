@@ -17,7 +17,12 @@ import (
 )
 
 // SchemaVersion is ServerTransferBundle::SCHEMA_VERSION.
-const SchemaVersion = 1
+const SchemaVersion = 2
+const oldestSchemaVersion = 1
+
+func supportsSchemaVersion(version int64) bool {
+	return version >= oldestSchemaVersion && version <= SchemaVersion
+}
 
 // ImportCheck is one condition for the import of a server. Field is the part of the bundle that a problem is about.
 type ImportCheck struct{ Field, Label, Problem string }
@@ -118,8 +123,8 @@ func resolve(ctx context.Context, host string) (netip.Addr, error) {
 // waits for the connection.
 func CheckImport(c *apiwrite.Call, uuid, ip string, port, version int64) (checks []any, failed []string, err error) {
 	bundle := ImportCheck{Label: "the transfer bundle version is supported"}
-	if version != SchemaVersion {
-		bundle.Problem = fmt.Sprintf("This instance reads transfer bundle version %d, but the source sends version %d. Upgrade both instances to the same Coolify version.", SchemaVersion, version)
+	if !supportsSchemaVersion(version) {
+		bundle.Problem = fmt.Sprintf("This instance reads transfer bundle versions %d to %d, but the source sends version %d. Upgrade both instances to the same Coolify version.", oldestSchemaVersion, SchemaVersion, version)
 	}
 	connected, allowed := probe(c, ip, port)
 	more, _, err := ImportChecks(c.Unit, uuid, ip, c.P.TeamID, port)

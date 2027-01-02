@@ -1,6 +1,9 @@
 <?php
 
 use App\Actions\Shared\MigrateResourceToDestination;
+use App\Actions\Shared\MoveResourceToEnvironment;
+use App\Actions\Shared\SaveResourceHealthCheck;
+use App\Actions\Shared\SaveResourceLimits;
 use App\Enums\BuildPackTypes;
 use App\Enums\HttpBasicAuthHashAlgorithm;
 use App\Enums\LoadBalancerStrategy;
@@ -357,6 +360,8 @@ function serializeApiResource(Model $resource): array
  */
 function sharedDataApplications(?Application $application = null): array
 {
+    $healthCheckRules = SaveResourceHealthCheck::validationRules();
+
     return [
         'git_repository' => 'string',
         'git_branch' => ['string', new ValidGitBranch],
@@ -445,26 +450,20 @@ function sharedDataApplications(?Application $application = null): array
         'health_check_return_code' => 'integer|between:100,599',
         'health_check_scheme' => 'string|in:http,https',
         'health_check_response_text' => ['string', 'nullable', 'max:255', 'not_regex:/[\x00-\x1F\x7F]/'],
-        'health_check_interval' => 'numeric',
-        'health_check_timeout' => 'numeric',
-        'health_check_retries' => 'numeric',
-        'health_check_start_period' => 'numeric',
-        'limits_memory' => 'string',
-        'limits_memory_swap' => 'string',
-        'limits_memory_swappiness' => 'numeric',
-        'limits_memory_reservation' => 'string',
-        'limits_cpus' => ValidationPatterns::cpuLimitRules(),
-        'limits_cpuset' => ['nullable', ...ValidationPatterns::cpusetRules()],
-        'limits_cpu_shares' => 'numeric',
+        'health_check_interval' => $healthCheckRules['healthCheckInterval'],
+        'health_check_timeout' => $healthCheckRules['healthCheckTimeout'],
+        'health_check_retries' => $healthCheckRules['healthCheckRetries'],
+        'health_check_start_period' => $healthCheckRules['healthCheckStartPeriod'],
+        ...SaveResourceLimits::apiRules(),
         'custom_labels' => 'string|nullable',
         'custom_docker_run_options' => ValidationPatterns::shellSafeCommandRules(2000),
         'custom_docker_build_options' => ['nullable', 'string', new ValidDockerBuildOptions],
         // Security: deployment commands are intentionally arbitrary shell (e.g. "php artisan migrate").
         // Access is gated by API token authentication. Commands run inside the app container, not the host.
         'post_deployment_command' => 'string|nullable',
-        'post_deployment_command_container' => ValidationPatterns::containerNameRules(),
+        'post_deployment_command_container' => ['nullable', ...ValidationPatterns::containerNameRules()],
         'pre_deployment_command' => 'string|nullable',
-        'pre_deployment_command_container' => ValidationPatterns::containerNameRules(),
+        'pre_deployment_command_container' => ['nullable', ...ValidationPatterns::containerNameRules()],
         'manual_webhook_secret_github' => ['nullable', 'string', new ManualWebhookSecret($application?->manual_webhook_secret_github)],
         'manual_webhook_secret_gitlab' => ['nullable', 'string', new ManualWebhookSecret($application?->manual_webhook_secret_gitlab)],
         'manual_webhook_secret_bitbucket' => ['nullable', 'string', new ManualWebhookSecret($application?->manual_webhook_secret_bitbucket)],
@@ -522,6 +521,13 @@ function moveResourceToEnvironment(Request $request, $resource, string $resource
     }
 
     EnvironmentVariable::authorizeSharedVariableReferencesInEnvironment($resource, $newEnvironment);
+
+    if ($blocker = MoveResourceToEnvironment::blocker($resource, $newEnvironment)) {
+        return response()->json([
+            'message' => 'Validation failed.',
+            'errors' => ['environment_uuid' => [$blocker]],
+        ], 422);
+    }
 
     $oldEnvironment = $resource->environment()->with('project')->first();
 

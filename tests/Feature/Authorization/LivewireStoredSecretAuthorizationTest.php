@@ -69,8 +69,7 @@ it('does not serialize GitHub App secrets for a member who cannot update it', fu
     $this->actingAs($this->member);
     session(['currentTeam' => $this->team]);
 
-    Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-        ->test(GithubAppChange::class)
+    Livewire::test(GithubAppChange::class, ['github_app_uuid' => $githubApp->uuid])
         ->assertSuccessful()
         ->assertSet('clientSecret', null)
         ->assertSet('webhookSecret', null)
@@ -87,8 +86,7 @@ it('does not serialize secrets from a system-wide GitHub App for another team', 
     $this->actingAs($otherUser);
     session(['currentTeam' => $otherTeam]);
 
-    Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-        ->test(GithubAppChange::class)
+    Livewire::test(GithubAppChange::class, ['github_app_uuid' => $githubApp->uuid])
         ->assertSuccessful()
         ->assertSet('clientSecret', null)
         ->assertSet('webhookSecret', null)
@@ -102,8 +100,7 @@ it('keeps GitHub App secrets available to an owner who can update it', function 
     $this->actingAs($this->owner);
     session(['currentTeam' => $this->team]);
 
-    Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-        ->test(GithubAppChange::class)
+    Livewire::test(GithubAppChange::class, ['github_app_uuid' => $githubApp->uuid])
         ->assertSuccessful()
         ->assertSet('clientSecret', 'stored-client-secret')
         ->assertSet('webhookSecret', 'stored-webhook-secret');

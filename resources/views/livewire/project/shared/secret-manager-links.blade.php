@@ -5,10 +5,14 @@
     @endphp
     <x-application.settings-section title="Secret manager" :description="$secretManagerDescription">
 
+        @if ($unavailable)
+            <p class="text-sm text-warning">Access to this source has been revoked for this environment.</p>
+        @endif
+
         @if (! $link && $availableTokens->isEmpty())
             @can('viewAny', \App\Models\IntegrationToken::class)
-                <x-empty title="No secret manager tokens"
-                    description="Add a Doppler, Infisical, or HashiCorp Vault token first."
+                <x-empty title="No tokens available for this environment"
+                    description="Add a Doppler, Infisical, or HashiCorp Vault token or allow access to this environment."
                     icon-name="keys" size="sm">
                     <x-slot:actions>
                         <a class="button" href="{{ route('security.integration-tokens') }}" {{ wireNavigate() }}>
@@ -23,14 +27,16 @@
         @else
             @can('update', $resource)
                 <div class="application-settings-form flex w-full flex-col gap-4">
-                    <div class="flex items-end gap-2">
-                        <x-forms.listbox id="integration_token_uuid" label="Integration token" :live="true"
-                            placeholder="Select a secret manager token" :options="$availableTokens
-                                ->map(fn ($token) => [
-                                    'value' => $token->uuid,
-                                    'label' => $token->name.' ('.$token->providerName().')',
-                                ])
-                                ->all()" />
+                    <div class="flex items-end gap-2" wire:key="source-picker-{{ $availableTokens->pluck('id')->join('-') }}-{{ (int) $unavailable }}">
+                        @if ($availableTokens->isNotEmpty() && (! $unavailable || auth()->user()->can('useTeamCredentials', $resource)))
+                            <x-forms.listbox id="integration_token_uuid" :label="$unavailable ? 'Replace token' : 'Integration token'" :live="true"
+                                placeholder="Select a secret manager token" :options="$availableTokens
+                                    ->map(fn ($token) => [
+                                        'value' => $token->uuid,
+                                        'label' => $token->name.' ('.$token->providerName().')',
+                                    ])
+                                    ->all()" />
+                        @endif
                         @if ($link)
                             <x-modal-confirmation title="Remove secret manager source?" isErrorButton
                                 buttonTitle="Remove" submitAction="removeSource"
@@ -40,7 +46,7 @@
                         @endif
                     </div>
 
-                    @if ($link)
+                    @if ($link && ! $unavailable)
                         @if ($selectedToken?->provider === 'doppler')
                             @if ($selectedToken->dopplerTokenType() === 'service_account')
                                 <div class="grid gap-4 lg:grid-cols-2">
@@ -127,7 +133,7 @@
                         </div>
                     @endif
                 </div>
-            @else
+            @elseif (! $unavailable)
                 @if ($link)
                     <div class="px-1 py-2 text-[13px] text-black dark:text-fg">
                         {{ $link->integrationToken->providerName() }}
@@ -152,7 +158,11 @@
                             <div class="flex min-w-0 flex-col">
                                 <span class="font-mono text-[12px] text-black dark:text-fg">{{ $source->sourceName() }}</span>
                                 <span class="text-[12px] text-neutral-500 dark:text-fg-dim">
-                                    {{ $source->integrationToken->providerName() }} &middot; {{ $source->integrationToken->name }}
+                                    @if ($availableTokens->contains('id', $source->integration_token_id))
+                                        {{ $source->integrationToken->providerName() }} &middot; {{ $source->integrationToken->name }}
+                                    @else
+                                        Unavailable in this environment
+                                    @endif
                                 </span>
                             </div>
                             <span class="font-mono text-[11px] text-neutral-400 dark:text-fg-dim">{{ $source->referenceFor('KEY') }}</span>

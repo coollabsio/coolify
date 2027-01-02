@@ -12,6 +12,7 @@ import (
 	"app/internal/database"
 	"app/internal/schema"
 	"app/internal/sqltext"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/redis/go-redis/v9"
 	"go.laravel.com/crypt"
 )
@@ -87,6 +88,9 @@ func TestProtectComposeVariable(t *testing.T) {
 			if w.Code != tc.status {
 				t.Errorf("status %d: %s", w.Code, w.Body.String())
 			}
+			if tc.status == 422 && tc.method == "PATCH" && w.Body.String() != `{"message":"Validation failed.","errors":{"value":["Required environment variables cannot be empty."]}}` {
+				t.Errorf("required value response %s", w.Body.String())
+			}
 			if tc.status == 200 {
 				return
 			}
@@ -124,6 +128,7 @@ func TestRefusedBulkUpdateChangesNothing(t *testing.T) {
 		want    string
 	}{
 		"invalid key":          {`,{"key":"1A","value":"x"}`, 422, "TOKEN:"},
+		"model rejects NUL":    {`,{"key":"BAD","value":"a\u0000b"}`, 422, "TOKEN:"},
 		"empty required value": {`,{"key":"TOKEN","value":""}`, 422, "TOKEN:"},
 		"accepted":             {"", 201, "TOKEN:changed,CREATED:"},
 	} {
@@ -145,5 +150,103 @@ func TestRefusedBulkUpdateChangesNothing(t *testing.T) {
 				t.Errorf("variables %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestComposeDeleteReferences(t *testing.T) {
+	for value, blocked := range map[string]bool{"$TOKEN_HOST": false, "$$TOKEN": false, "$TOKEN/x": true, "${TOKEN}": true, "${TOKEN:-fallback}": true} {
+		t.Run(value, func(t *testing.T) {
+			api := testAPI(t)
+			if _, err := api.DB.Exec("UPDATE services SET docker_compose=$1", "services:\n  web:\n    environment:\n      OTHER: "+value+"\n"); err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest("DELETE", "/api/v1/services/svc/envs/var", nil)
+			req.SetPathValue("uuid", "svc")
+			req.SetPathValue("env_uuid", "var")
+			w := httptest.NewRecorder()
+			api.Handle(Delete("service"))(w, req, access.Principal{TeamID: 1, UserID: 1, Admin: true})
+			if blocked {
+				if w.Code != 422 || w.Body.String() != `{"message":"Cannot delete environment variable 'TOKEN'. Please remove it from the Docker Compose file first."}` {
+					t.Errorf("%d %s", w.Code, w.Body.String())
+				}
+			} else if w.Code != 200 {
+				t.Errorf("%d %s", w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestServerBuiltIns(t *testing.T) {
+	api := testAPI(t)
+	if _, err := api.DB.Exec("INSERT INTO shared_environment_variables (id,key,type,server_id,team_id,value) VALUES (10,'COOLIFY_SERVER_UUID','server',1,1,$1),(11,'CUSTOM','server',1,1,$1)", api.Crypt.EncryptString(`s:5:"saved";`)); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		method, id, body, message string
+		handler                   apiwrite.Handler
+	}{
+		{"POST", "", `{"key":"COOLIFY_SERVER_NAME"}`, "Cannot create predefined variable.", CreateShared("server")},
+		{"PATCH", "11", `{"key":"COOLIFY_SERVER_NAME"}`, "Cannot use the name of a predefined variable.", UpdateShared("server")},
+		{"PATCH", "10", `{"value":"other"}`, "Cannot update predefined variable.", UpdateShared("server")},
+		{"DELETE", "10", "", "Cannot delete predefined variable.", DeleteShared("server")},
+	} {
+		req := httptest.NewRequest(tc.method, "/api/v1/servers/server/envs/"+tc.id, strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		req.SetPathValue("uuid", "server")
+		req.SetPathValue("env_id", tc.id)
+		w := httptest.NewRecorder()
+		api.Handle(tc.handler)(w, req, access.Principal{TeamID: 1, UserID: 1, Admin: true})
+		if w.Code != 422 || w.Body.String() != `{"message":"`+tc.message+`"}` {
+			t.Errorf("%s %d %s", tc.method, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestBulkDeadlockDiscardsFailedWrites(t *testing.T) {
+	api := testAPI(t)
+	attempt := 0
+	err := api.InTx(t.Context(), func(u *apiwrite.Unit) error {
+		return bulkTransaction(u, func() error {
+			attempt++
+			if _, err := u.Tx.ExecContext(u.Ctx, "UPDATE environment_variables SET comment=COALESCE(comment,'') || 'saved' WHERE uuid='var'"); err != nil {
+				return err
+			}
+			if attempt < 3 {
+				return &pgconn.PgError{Code: "40P01"}
+			}
+			return nil
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var comment string
+	if err := api.DB.QueryRow("SELECT comment FROM environment_variables WHERE uuid='var'").Scan(&comment); err != nil || comment != "saved" {
+		t.Fatalf("after retry: %q, %v", comment, err)
+	}
+}
+
+func TestBulkValidationBeforeModelWrites(t *testing.T) {
+	api := testAPI(t)
+	for _, query := range []sqltext.SQL{
+		`INSERT INTO applications (id,uuid,name,environment_id,destination_id,destination_type,build_pack,git_repository,git_branch) VALUES (1,'app','app',1,1,'App\Models\StandaloneDocker','nixpacks','https://example.org/app.git','main')`,
+		`INSERT INTO application_settings (application_id) VALUES (1)`,
+		`INSERT INTO standalone_postgresqls (id,uuid,name,environment_id,destination_id,destination_type,postgres_password) VALUES (1,'db','db',1,1,'App\Models\StandaloneDocker','')`,
+		`INSERT INTO environment_variables (uuid,key,value,is_required,is_preview,resourceable_type,resourceable_id) SELECT 'preview',key,value,true,true,'App\Models\Application',1 FROM environment_variables WHERE uuid='var'`,
+		`INSERT INTO environment_variables (uuid,key,value,is_required,resourceable_type,resourceable_id) SELECT 'database',key,value,true,'App\Models\StandalonePostgresql',1 FROM environment_variables WHERE uuid='var'`,
+	} {
+		if _, err := api.DB.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for kind, uuid := range map[string]string{"application": "app", "service": "svc", "database": "db"} {
+		req := httptest.NewRequest("PATCH", "/api/v1/"+kind+"s/"+uuid+"/envs/bulk", strings.NewReader(`{"data":[{"key":"BAD","value":"a\u0000b"},{"key":"TOKEN","value":null,"is_preview":true}]}`))
+		req.SetPathValue("uuid", uuid)
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		api.Handle(Bulk(kind))(w, req, access.Principal{TeamID: 1, UserID: 1, Admin: true})
+		if w.Code != 422 || w.Body.String() != `{"message":"Validation failed.","errors":{"value":["Required environment variables cannot be empty."]}}` {
+			t.Errorf("%s %d %s", kind, w.Code, w.Body.String())
+		}
 	}
 }

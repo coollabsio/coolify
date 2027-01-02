@@ -251,14 +251,28 @@ func (i *importer) cloudToken(payload *apiwrite.Map) *apiwrite.Record {
 }
 
 func (i *importer) integrationToken(payload *apiwrite.Map) *apiwrite.Record {
-	return i.credential("integration_token", payload, func() *apiwrite.Map {
+	created := false
+	token := i.credential("integration_token", payload, func() *apiwrite.Map {
+		created = true
 		capabilities := payload.Get("capabilities")
 		if !phpvalue.IsArray(capabilities) {
 			capabilities = append([]any{}, phpvalue.ArrayItems(capabilities)...)
 		}
 		return apiwrite.M("provider", apiwrite.String(payload.Get("provider")), "name", or(payload.Get("name"), "Imported integration token"), "token", apiwrite.String(payload.Get("token")),
+			"restrict_to_environments", flag(payload, "restrict_to_environments", false),
 			"capabilities", capabilities, "metadata", payload.Get("metadata"))
 	})
+	if apiwrite.Bool(token.Raw("restrict_to_environments")) {
+		if i.grants == nil {
+			i.grants = map[string][]tokenGrant{}
+		}
+		for _, value := range phpvalue.ArrayItems(payload.Get("environment_uuids")) {
+			if uuid, ok := value.(string); ok && uuid != "" {
+				i.grants[uuid] = append(i.grants[uuid], tokenGrant{token.ID(), created})
+			}
+		}
+	}
+	return token
 }
 
 // tokenID is the ID of an imported integration token. It warns when the bundle names a token that it does not contain.

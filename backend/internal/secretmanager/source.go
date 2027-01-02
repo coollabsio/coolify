@@ -15,12 +15,38 @@ import (
 	"app/models"
 )
 
-// Source is a secret_manager_links row of a resource with its token.
+// AllowedInEnvironment is for integration_tokens queries scoped to the resource team
+// at $1. The resource environment is $2. No grants on a restricted token means no access.
+const AllowedInEnvironment = `(integration_tokens.restrict_to_environments=false OR EXISTS (
+ SELECT 1 FROM environment_integration_token g
+ WHERE g.integration_token_id=integration_tokens.id AND g.environment_id=$2))`
+
+// LinkableTokens limits the token picker and explicit UUID lookup to the same set.
+const LinkableTokens = AllowedInEnvironment + ` AND provider IN ('doppler','infisical','vault') AND capabilities::jsonb @> '["secrets"]'::jsonb`
+
+func FindToken(u *apiwrite.Unit, resource *apiwrite.Record, team int64, uuid any) (*models.IntegrationToken, error) {
+	text, ok := uuid.(string)
+	if !ok {
+		return nil, nil
+	}
+	return models.FirstOwned[models.IntegrationToken](u.Ctx, team, "id", LinkableTokens+" AND uuid=$3", resource.Raw("environment_id"), text)
+}
+
+const Unavailable = "This secret manager is unavailable in this environment."
+const Revoked = "The secret manager source is no longer available."
+
+// AllowsToken checks the original token even if the source now uses a different one.
+func AllowsToken(u *apiwrite.Unit, resource *apiwrite.Record, team, tokenID int64) (bool, error) {
+	return models.ExistsOwned[models.IntegrationToken](u.Ctx, team, AllowedInEnvironment+" AND id=$3", resource.Raw("environment_id"), tokenID)
+}
+
+// Source keeps the link for replacement and removal. Token is nil for another team.
 type Source struct {
-	Link  *models.SecretManagerLink
-	Token *models.IntegrationToken
-	unit  *apiwrite.Unit
-	team  int64
+	Link     *models.SecretManagerLink
+	Token    *models.IntegrationToken
+	unit     *apiwrite.Unit
+	team     int64
+	resource *apiwrite.Record
 }
 
 // Find gives the named source of a resource, or nil. team is the team of the resource.
@@ -29,11 +55,19 @@ func Find(u *apiwrite.Unit, resource *apiwrite.Record, team int64, name string) 
 	if err != nil || len(links) == 0 {
 		return nil, err
 	}
-	tokens, err := models.List[models.IntegrationToken](u.Ctx, "id", "id=$1", links[0].IntegrationTokenID)
-	if err != nil || len(tokens) == 0 {
+	token, err := models.FirstOwned[models.IntegrationToken](u.Ctx, team, "id", "id=$2", links[0].IntegrationTokenID)
+	if err != nil {
 		return nil, err
 	}
-	return &Source{Link: links[0], Token: tokens[0], unit: u, team: team}, nil
+	return &Source{Link: links[0], Token: token, unit: u, team: team, resource: resource}, nil
+}
+
+// Available checks current grants before showing source details or reusing key names.
+func (s *Source) Available() (bool, error) {
+	if s == nil || s.Token == nil {
+		return false, nil
+	}
+	return AllowsToken(s.unit, s.resource, s.team, s.Token.ID)
 }
 
 // Name is the source name in references.
@@ -43,8 +77,13 @@ func (s *Source) Name() string { return s.Link.Name }
 // can take long. settingsURL is the page that the message about a refused
 // internal address names.
 func (s *Source) Fetch(settingsURL string) (map[string]string, error) {
-	if s.Token.TeamID != s.team {
+	if s.Token == nil || s.Token.TeamID != s.team {
 		return nil, errors.New("The secret manager token does not belong to the team of this resource.")
+	}
+	if ok, err := s.Available(); err != nil {
+		return nil, err
+	} else if !ok {
+		return nil, &Error{Unavailable}
 	}
 	provider := s.Token.Provider
 	switch provider {

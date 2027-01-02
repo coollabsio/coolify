@@ -107,7 +107,9 @@ func Export(u *apiwrite.Unit, server *models.Server, version string) (bundle *ap
 				"name", token.Name, "description", token.Description)
 		}),
 		"integration_tokens", each(integrations, func(token *models.IntegrationToken) *apiwrite.Map {
+			restricted, environments := e.environmentAccess(token.ID)
 			return apiwrite.M("uuid", token.UUID, "provider", token.Provider, "name", token.Name, "token", e.open(&token.Token, "token", "integration token "+token.UUID),
+				"restrict_to_environments", restricted, "environment_uuids", environments,
 				"capabilities", token.Capabilities.Decode(), "metadata", token.Metadata.Decode())
 		}),
 		"dns_zones", each(dns.zones(), e.dnsZone),

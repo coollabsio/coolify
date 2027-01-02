@@ -161,6 +161,7 @@ final class ServerTransferFixture
 
         $cloudflareToken = IntegrationToken::factory()->create([...$teamId, 'provider' => 'cloudflare', 'capabilities' => ['dns', 'tunnel'], 'metadata' => ['automatic_dns' => true]]);
         $secretsToken = IntegrationToken::factory()->create([...$teamId, 'provider' => 'infisical', 'capabilities' => ['secrets'], 'metadata' => ['client_id' => 'coverage']]);
+        $secretsToken->syncEnvironmentAccess([$environment->uuid]);
         $zone = DnsProviderZone::factory()->create(['integration_token_id' => $cloudflareToken->id]);
         ManagedDnsRecord::factory()->owned()->create(['dns_provider_zone_id' => $zone->id])->addReference($application);
         $application->secretManagerLink()->create(['integration_token_id' => $secretsToken->id, 'settings' => ['project_id' => 'coverage', 'environment' => 'prod']]);
@@ -183,6 +184,7 @@ final class ServerTransferFixture
             EnvironmentVariable::class => ['key', 'value', 'is_preview'],
             SharedEnvironmentVariable::class => ['key', 'type'],
             Environment::class => ['canvas_positions'],
+            IntegrationToken::class => ['restrict_to_environments'],
         ];
         $values = [
             Server::class => ['proxy' => ['type' => 'TRAEFIK', 'status' => 'running', 'redirect_enabled' => false, 'redirect_url' => 'https://fuzz.example.test', 'unknown_host_status' => 404]],

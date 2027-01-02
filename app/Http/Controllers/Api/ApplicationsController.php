@@ -7,6 +7,13 @@ use App\Actions\Application\GetRollbackImages;
 use App\Actions\Application\LoadComposeFile;
 use App\Actions\Application\LookupGitAppRepository;
 use App\Actions\Application\StopApplication;
+use App\Actions\Domains\DomainUrls;
+use App\Actions\EnvironmentVariable\DeleteEnvironmentVariable;
+use App\Actions\EnvironmentVariable\UpdateEnvironmentVariable;
+use App\Actions\ResourceStorage\DeletePersistentVolume;
+use App\Actions\ResourceStorage\FileStorageMount;
+use App\Actions\ResourceStorage\UpdatePersistentVolume;
+use App\Actions\Shared\ResourceServerOperations;
 use App\Enums\BuildPackTypes;
 use App\Enums\HttpBasicAuthHashAlgorithm;
 use App\Enums\LoadBalancerStrategy;
@@ -35,11 +42,13 @@ use App\Rules\ValidGitRepositoryUrl;
 use App\Services\Access\BuildServerAccess;
 use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Services\Dns\ResourceDnsRecords;
+use App\Services\Dns\ServerDnsAddresses;
 use App\Services\DockerImageParser;
 use App\Support\DomainPortOverrides;
 use App\Support\ValidationPatterns;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
@@ -49,6 +58,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use OpenApi\Attributes as OA;
 use Spatie\Url\Url;
 
@@ -3873,7 +3883,7 @@ class ApplicationsController extends Controller
 
     #[OA\Patch(
         summary: 'Update',
-        description: 'Update application by UUID.',
+        description: 'Update application by UUID. A new `docker_compose_location` or `base_directory` of a Git-based Docker Compose application loads the file on the server, so it needs a token with the `deploy` permission. When the file cannot be loaded, nothing is saved.',
         path: '/applications/{uuid}',
         operationId: 'update-application-by-uuid',
         security: [
@@ -4298,7 +4308,25 @@ class ApplicationsController extends Controller
             }
         }
 
+        $requestedBuildPack = $request->input('build_pack', $application->build_pack);
+        $isCompose = $requestedBuildPack === 'dockercompose';
         $applicationSettings = $this->applicationSettingsFromRequest($request);
+        // Coolify always generates the labels of a Compose application. Labels in the same request can contain the new domains.
+        // A request that turns off the label management can still set the domains, and keeps the custom labels.
+        $labelsWritable = ! $application->settings->is_container_label_readonly_enabled
+            && ! ($applicationSettings['is_container_label_readonly_enabled'] ?? false)
+            && ! $isCompose
+            && ! $request->has('custom_labels');
+        $writableLabelsMessage = 'Domains cannot be edited while container labels are writable. Set domains in the Labels section on General.';
+        // A client can send the stored domains again.
+        $changesDomains = $request->has('domains') && (! is_string($request->domains ?? '')
+            || ValidationPatterns::normalizeApplicationDomains($request->domains) !== ValidationPatterns::normalizeApplicationDomains($application->fqdn));
+        if ($labelsWritable && $changesDomains) {
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors' => ['domains' => [$writableLabelsMessage]],
+            ], 422);
+        }
         if ($prefixValidation = $this->containerNamePrefixValidationResponse($applicationSettings, $application->destination->server, $application)) {
             return $prefixValidation;
         }
@@ -4309,8 +4337,8 @@ class ApplicationsController extends Controller
         if ($internalNameValidation = $this->customInternalNameValidationResponse($applicationSettings, $application->destination->server, $application)) {
             return $internalNameValidation;
         }
-        $requestedBuildPack = $request->input('build_pack', $application->build_pack);
-        if (($applicationSettings['is_raw_compose_deployment_enabled'] ?? false) && $requestedBuildPack !== 'dockercompose') {
+        $buildPackChanged = $request->has('build_pack') && $requestedBuildPack !== $application->build_pack;
+        if (($applicationSettings['is_raw_compose_deployment_enabled'] ?? false) && ! $isCompose) {
             return response()->json([
                 'message' => 'Validation failed.',
                 'errors' => [
@@ -4359,7 +4387,7 @@ class ApplicationsController extends Controller
 
         // For dockercompose applications, domains (fqdn) field should not be used
         // Only docker_compose_domains should be used to set domains for individual services
-        if ($application->build_pack === 'dockercompose' && $request->has('domains')) {
+        if ($isCompose && $request->has('domains')) {
             return response()->json([
                 'message' => 'Validation failed.',
                 'errors' => [
@@ -4370,7 +4398,7 @@ class ApplicationsController extends Controller
 
         $domains = $request->domains;
         $requestHasDomains = $request->has('domains');
-        if ($requestHasDomains && $server->isProxyShouldRun()) {
+        if ($requestHasDomains) {
             $uuid = $request->route('uuid');
             $errors = ValidationPatterns::validateApplicationDomains($request->domains);
 
@@ -4399,6 +4427,74 @@ class ApplicationsController extends Controller
                     'conflicts' => $result['conflicts'],
                     'warning' => 'Using the same domain for multiple resources can cause routing conflicts and unpredictable behavior.',
                 ], 409);
+            }
+        }
+
+        $redirectPairedFqdn = null;
+        $redirect = $request->input('redirect', $application->redirect);
+        $redirectChanged = $redirect !== $application->redirect;
+        if (in_array($redirect, ['www', 'non-www'], true) && ($redirectChanged || ($changesDomains && ! $isCompose))) {
+            if ($isCompose) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['redirect' => ['Set the redirect direction per compose service.']],
+                ], 422);
+            }
+
+            $baseDomainString = $requestHasDomains ? $domains : $application->fqdn;
+            $baseDomains = DomainUrls::split(is_string($baseDomainString) ? $baseDomainString : null);
+            $pairedDomains = DomainUrls::withWwwNonWwwCounterparts($baseDomains);
+            $pairedDomainString = ValidationPatterns::normalizeApplicationDomains(implode(',', $pairedDomains));
+            $addedDomains = array_values(array_diff($pairedDomains, $baseDomains));
+            if ($addedDomains !== []) {
+                if ($labelsWritable) {
+                    return response()->json([
+                        'message' => 'Validation failed.',
+                        'errors' => ['redirect' => [$writableLabelsMessage]],
+                    ], 422);
+                }
+                $errors = ValidationPatterns::validateApplicationDomains($pairedDomainString ?? '');
+                if ($errors !== []) {
+                    return response()->json([
+                        'message' => 'Validation failed.',
+                        'errors' => ['domains' => $errors],
+                    ], 422);
+                }
+                $result = checkIfDomainIsAlreadyUsedViaAPI(collect($addedDomains), $teamId, $request->route('uuid'));
+                if (isset($result['error'])) {
+                    return response()->json([
+                        'message' => 'Validation failed.',
+                        'errors' => ['domains' => [$result['error']]],
+                    ], 422);
+                }
+                if ($result['hasConflicts'] && ! $request->boolean('force_domain_override')) {
+                    return response()->json([
+                        'message' => 'Domain conflicts detected. Use force_domain_override=true to proceed.',
+                        'conflicts' => $result['conflicts'],
+                        'warning' => 'Using the same domain for multiple resources can cause routing conflicts and unpredictable behavior.',
+                    ], 409);
+                }
+                if ($requestHasDomains) {
+                    $domains = $pairedDomainString;
+                    $request->offsetSet('domains', $domains);
+                } else {
+                    $redirectPairedFqdn = $pairedDomainString;
+                }
+            }
+
+            $finalDomainString = $requestHasDomains ? $domains : ($redirectPairedFqdn ?? $application->fqdn);
+            $addresses = ServerDnsAddresses::forServer($server);
+            $message = DomainUrls::missingRedirectDomainMessage(
+                $redirect,
+                collect(DomainUrls::split(is_string($finalDomainString) ? $finalDomainString : null)),
+                $addresses->address,
+                $addresses->configured,
+            );
+            if ($redirectChanged && $message !== null) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['redirect' => [$message]],
+                ], 422);
             }
         }
 
@@ -4491,6 +4587,9 @@ class ApplicationsController extends Controller
         }
         $instantDeploy = $request->instant_deploy;
         $isStatic = $request->is_static;
+        if ($buildPackChanged && ! in_array($requestedBuildPack, ['nixpacks', 'railpack'], true) && ! $request->has('is_static')) {
+            $isStatic = false;
+        }
         $isSpa = $request->is_spa;
         $isAutoDeployEnabled = $request->is_auto_deploy_enabled;
         $isForceHttpsEnabled = $request->is_force_https_enabled;
@@ -4501,8 +4600,11 @@ class ApplicationsController extends Controller
         $isContainerLabelEscapeEnabled = $request->boolean('is_container_label_escape_enabled');
         $isPreserveRepositoryEnabled = $request->boolean('is_preserve_repository_enabled');
         $includeSourceCommitInBuild = $request->boolean('include_source_commit_in_build');
+        $oldComposeLocation = $application->docker_compose_location;
+        $oldBaseDirectory = $application->base_directory;
         // A failed save keeps none of the changes. The audit event and the deployment follow the commit.
-        DB::transaction(function () use ($application, $request, $useBuildServer, $useBuildSecrets, $isStatic, $isSpa, $isAutoDeployEnabled, $isForceHttpsEnabled, $isPreviewDeploymentsEnabled, $connectToDockerNetwork, $isContainerLabelEscapeEnabled, $isPreserveRepositoryEnabled, $includeSourceCommitInBuild, $applicationSettings, $allowedFields, $requestHasDomains, $server, $domains, $dockerComposeDomainsJson, $newSource, $sourceRepository, $requestHasHttpBasicAuth): void {
+        $saveChanges = fn () => DB::transaction(function () use ($oldComposeLocation, $oldBaseDirectory, $application, $request, $useBuildServer, $useBuildSecrets, $isStatic, $isSpa, $isAutoDeployEnabled, $isForceHttpsEnabled, $isPreviewDeploymentsEnabled, $connectToDockerNetwork, $isContainerLabelEscapeEnabled, $isPreserveRepositoryEnabled, $includeSourceCommitInBuild, $applicationSettings, $allowedFields, $requestHasDomains, $server, $domains, $redirectPairedFqdn, $dockerComposeDomainsJson, $newSource, $sourceRepository, $requestHasHttpBasicAuth, $buildPackChanged): array {
+            $previousPorts = $application->main_port();
             if (isset($useBuildServer)) {
                 $application->settings->is_build_server_enabled = $useBuildServer;
                 $application->settings->save();
@@ -4517,7 +4619,9 @@ class ApplicationsController extends Controller
                 $application->settings->save();
             }
 
+            $isSpaChanged = false;
             if (isset($isSpa)) {
+                $isSpaChanged = (bool) $application->settings->is_spa !== (bool) $isSpa;
                 $application->settings->is_spa = $isSpa;
                 $application->settings->save();
             }
@@ -4560,8 +4664,16 @@ class ApplicationsController extends Controller
             removeUnnecessaryFieldsFromRequest($request);
 
             $data = $request->only($allowedFields);
-            if ($requestHasDomains && $server->isProxyShouldRun()) {
+            if ($requestHasDomains) {
                 data_set($data, 'fqdn', $domains);
+            } elseif ($redirectPairedFqdn !== null) {
+                data_set($data, 'fqdn', $redirectPairedFqdn);
+            }
+            if ($buildPackChanged && $request->input('build_pack') === 'static' && ! $request->has('ports_exposes')) {
+                data_set($data, 'ports_exposes', '80');
+            }
+            if ($buildPackChanged && $request->input('build_pack') === 'dockercompose' && ! $request->has('docker_compose_location') && blank($application->docker_compose_location)) {
+                data_set($data, 'docker_compose_location', '/docker-compose.yaml');
             }
 
             if ($dockerComposeDomainsJson->count() > 0) {
@@ -4575,6 +4687,12 @@ class ApplicationsController extends Controller
             $requestHasNoindexDomains = $request->has('noindex_domains');
             data_forget($data, 'noindex_domains');
             $application->fill($data);
+            if ($buildPackChanged && $application->build_pack === 'static' && ! $request->has('custom_nginx_configuration')) {
+                $application->custom_nginx_configuration = defaultNginxConfiguration();
+            }
+            if ($isSpaChanged && ! $request->has('custom_nginx_configuration')) {
+                $application->custom_nginx_configuration = defaultNginxConfiguration($application->settings->is_spa ? 'spa' : 'static');
+            }
             if ($request->exists('git_https_password')) {
                 $application->git_https_password = $request->filled('git_https_password') ? $request->input('git_https_password') : null;
                 if (blank($application->git_https_password)) {
@@ -4594,21 +4712,56 @@ class ApplicationsController extends Controller
                 // Must run after fqdn is filled: flags are kept only for domains the app still has.
                 $application->setNoindexDomains($request->input('noindex_domains') ?? []);
             }
-            if ($application->settings->is_container_label_readonly_enabled && ($requestHasDomains || $requestHasNoindexDomains || $requestHasHttpBasicAuth || $forceHttpsChanged || $application->isDirty(['ports_exposes', 'redirect', 'replicas', 'load_balancer_strategy', 'is_sticky_session_enabled', 'sticky_session_cookie_name', 'sticky_session_max_age'])) && $server->isProxyShouldRun()) {
+            if ($application->isDirty('fqdn') && $application->build_pack !== 'dockercompose') {
+                // The model does the same on save, but the labels below need the port of each domain now.
+                $normalizedDomains = DomainPortOverrides::normalize($application->fqdn, $application->domain_port_overrides);
+                $application->fqdn = $normalizedDomains['fqdn'];
+                $application->domain_port_overrides = $normalizedDomains['overrides'];
+            }
+            if ($application->settings->is_container_label_readonly_enabled && ($requestHasDomains || $requestHasNoindexDomains || $requestHasHttpBasicAuth || $forceHttpsChanged || $previousPorts !== $application->main_port() || $application->isDirty(['fqdn', 'redirect', 'replicas', 'load_balancer_strategy', 'is_sticky_session_enabled', 'sticky_session_cookie_name', 'sticky_session_max_age', 'ip_allowlist'])) && $server->isProxyShouldRun()) {
                 $application->custom_labels = str(implode('|coolify|', generateLabelsApplication($application)))->replace('|coolify|', "\n");
             }
             $application->withoutAuditLogging(fn () => $application->save());
+            // Loading the Compose file saves again, which replaces the list of changed fields.
+            $savedFields = auditSavedFields($application);
             if ($application->wasChanged('dockerfile')) {
                 $application->parseHealthcheckFromDockerfile($application->dockerfile);
             }
+            $composePathChanged = ($application->docker_compose_location ?: '/docker-compose.yaml') !== ($oldComposeLocation ?: '/docker-compose.yaml')
+                || rtrim((string) $application->base_directory, '/') !== rtrim((string) $oldBaseDirectory, '/');
+            if ($composePathChanged && $application->build_pack === 'dockercompose' && $application->git_based()) {
+                if ($forbidden = $this->deployAbilityForbiddenResponse($request, 'Changing the Compose path loads the file from the repository on the server, so it needs a token with the deploy permission.')) {
+                    // The exception rolls back the changes above.
+                    throw new HttpResponseException($forbidden);
+                }
+                try {
+                    $oldCompose = $application->docker_compose_raw;
+                    $application->withoutAuditLogging(fn () => $application->loadComposeFile(restoreBaseDirectory: $oldBaseDirectory, restoreDockerComposeLocation: $oldComposeLocation));
+                    if ($application->docker_compose_raw !== $oldCompose) {
+                        $savedFields[] = 'docker_compose_raw';
+                    }
+                } catch (\Throwable $e) {
+                    throw ValidationException::withMessages(['docker_compose_location' => [htmlToPlainText($e->getMessage())]]);
+                }
+            }
+
+            return $savedFields;
         });
+        try {
+            $savedFields = $saveChanges();
+        } catch (ValidationException $e) {
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors' => $e->errors(),
+            ], 422);
+        }
         $dnsCleanup->queueReleaseOfRemovedHostnames($application, $previousDnsHostnames, (int) $teamId);
         app(ResourceDnsRecords::class)->queueAutomaticRecords($application, $previousDnsHostnames);
 
         $changedSettings = collect($application->settings->getAttributes())
             ->reject(fn (mixed $value, string $field): bool => $field === 'updated_at' || ($settingsBefore[$field] ?? null) == $value)
             ->keys();
-        $changedFields = [...auditSavedFields($application), ...$changedSettings];
+        $changedFields = array_values(array_unique([...$savedFields, ...$changedSettings]));
         if ($changedFields !== []) {
             auditLog('api.application.updated', [
                 'team_id' => $teamId,
@@ -4862,6 +5015,13 @@ class ApplicationsController extends Controller
             ], 404);
         }
 
+        if ($request->has('value') && ($error = UpdateEnvironmentVariable::requiredValueError($env, $request->value))) {
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors' => ['value' => [$error]],
+            ], 422);
+        }
+
         if ($request->has('value')) {
             $env->value = $request->value;
         }
@@ -5003,7 +5163,6 @@ class ApplicationsController extends Controller
 
             return $item;
         });
-        $returnedEnvs = collect();
         foreach ($bulk_data as $item) {
             $validator = customApiValidator($item, [
                 'key' => ValidationPatterns::environmentVariableKeyRules(),
@@ -5024,52 +5183,73 @@ class ApplicationsController extends Controller
                     'errors' => $validator->errors(),
                 ], 422);
             }
-            $is_preview = $item->get('is_preview') ?? false;
-            $is_literal = $item->get('is_literal') ?? false;
-            $is_multi_line = $item->get('is_multiline') ?? false;
-            $is_shown_once = $item->get('is_shown_once') ?? false;
+            $is_preview = (bool) ($item->get('is_preview') ?? false);
             $key = str($item->get('key'))->trim()->replace(' ', '_')->value;
-            $findVariable = fn () => ($is_preview ? $application->environment_variables_preview() : $application->environment_variables())
-                ->where('key', $key)
-                ->first();
-            $env = $findVariable();
-            if (! $env) {
-                $env = $application->environment_variables()->make([
-                    'key' => $item->get('key'),
-                    'value' => $item->get('value'),
-                    'is_preview' => $is_preview,
-                    'is_literal' => $is_literal,
-                    'is_multiline' => $is_multi_line,
-                    'is_shown_once' => $is_shown_once,
-                    'is_runtime' => $item->get('is_runtime', true),
-                    'is_buildtime' => $item->get('is_buildtime', true),
-                    'comment' => $item->get('comment'),
-                    'compose_services' => $item->get('compose_services'),
-                    'resourceable_type' => get_class($application),
-                    'resourceable_id' => $application->id,
-                ]);
-                if (! $is_preview) {
-                    $env->copyValueToPreview = is_null($item->get('copy_value_to_preview'))
-                        ? null
-                        : (bool) $item->get('copy_value_to_preview');
-                }
-                try {
-                    $env->save();
-                    $returnedEnvs->push($this->removeSensitiveData($env));
-
-                    continue;
-                } catch (UniqueConstraintViolationException) {
-                    // Another request added the key after the check above, so update its variable.
-                    $env = $findVariable();
-                }
-            }
             if ($item->has('value')) {
-                $env->value = $item->get('value');
+                $existing = ($is_preview ? $application->environment_variables_preview() : $application->environment_variables())
+                    ->where('key', $key)
+                    ->first();
+                if ($existing && ($error = UpdateEnvironmentVariable::requiredValueError($existing, $item->get('value')))) {
+                    return response()->json([
+                        'message' => 'Validation failed.',
+                        'errors' => ['value' => [$error]],
+                    ], 422);
+                }
             }
-            $env->fill($item->only(['is_literal', 'is_multiline', 'is_shown_once', 'is_runtime', 'is_buildtime', 'comment', 'compose_services'])->all());
-            $env->save();
-            $returnedEnvs->push($this->removeSensitiveData($env));
         }
+        $returnedEnvs = DB::transaction(function () use ($application, $bulk_data): Collection {
+            $returnedEnvs = collect();
+            foreach ($bulk_data as $item) {
+                $is_preview = $item->get('is_preview') ?? false;
+                $is_literal = $item->get('is_literal') ?? false;
+                $is_multi_line = $item->get('is_multiline') ?? false;
+                $is_shown_once = $item->get('is_shown_once') ?? false;
+                $key = str($item->get('key'))->trim()->replace(' ', '_')->value;
+                $findVariable = fn () => ($is_preview ? $application->environment_variables_preview() : $application->environment_variables())
+                    ->where('key', $key)
+                    ->first();
+                $env = $findVariable();
+                if (! $env) {
+                    $env = $application->environment_variables()->make([
+                        'key' => $item->get('key'),
+                        'value' => $item->get('value'),
+                        'is_preview' => $is_preview,
+                        'is_literal' => $is_literal,
+                        'is_multiline' => $is_multi_line,
+                        'is_shown_once' => $is_shown_once,
+                        'is_runtime' => $item->get('is_runtime', true),
+                        'is_buildtime' => $item->get('is_buildtime', true),
+                        'comment' => $item->get('comment'),
+                        'compose_services' => $item->get('compose_services'),
+                        'resourceable_type' => get_class($application),
+                        'resourceable_id' => $application->id,
+                    ]);
+                    if (! $is_preview) {
+                        $env->copyValueToPreview = is_null($item->get('copy_value_to_preview'))
+                            ? null
+                            : (bool) $item->get('copy_value_to_preview');
+                    }
+                    try {
+                        // In the transaction, a savepoint keeps a failed insert from stopping the rest of a PostgreSQL transaction.
+                        EnvironmentVariable::query()->withSavepointIfNeeded(fn () => $env->save());
+                        $returnedEnvs->push($this->removeSensitiveData($env));
+
+                        continue;
+                    } catch (UniqueConstraintViolationException) {
+                        // Another request added the key after the check above, so update its variable.
+                        $env = $findVariable();
+                    }
+                }
+                if ($item->has('value')) {
+                    $env->value = $item->get('value');
+                }
+                $env->fill($item->only(['is_literal', 'is_multiline', 'is_shown_once', 'is_runtime', 'is_buildtime', 'comment', 'compose_services'])->all());
+                $env->save();
+                $returnedEnvs->push($this->removeSensitiveData($env));
+            }
+
+            return $returnedEnvs;
+        }, attempts: 3);
 
         auditLog('api.application.env_bulk_upserted', [
             'team_id' => $teamId,
@@ -5339,7 +5519,10 @@ class ApplicationsController extends Controller
         }
         $envKey = $found_env->key;
         $envUuid = $found_env->uuid;
-        $found_env->forceDelete();
+        [$type, $message] = DeleteEnvironmentVariable::run($found_env, $application->type());
+        if ($type === 'error') {
+            return response()->json(['message' => $message], 422);
+        }
 
         auditLog('api.application.env_deleted', [
             'team_id' => $teamId,
@@ -6196,6 +6379,8 @@ class ApplicationsController extends Controller
             ], 404);
         }
 
+        $storage->setRelation('resource', $application);
+
         if ($storage instanceof LocalFileVolume && $storage->is_detached_from_compose) {
             return response()->json([
                 'message' => 'This file storage is not in the Docker Compose file anymore and cannot be updated. You can delete it: its files on the server stay.',
@@ -6228,8 +6413,41 @@ class ApplicationsController extends Controller
             }
         }
 
+        $fileMountPath = null;
+        if (! $isReadOnly && $request->type === 'persistent' && $request->has('name') && $request->name !== $storage->name) {
+            if ($reason = UpdatePersistentVolume::renameBlockedReason($storage)) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['name' => [$reason]],
+                ], 422);
+            }
+        }
+
+        if (! $isReadOnly && $request->type === 'file' && $request->has('mount_path') && $request->mount_path !== $storage->mount_path) {
+            try {
+                $fileMountPath = validateFileMountPath((string) $request->mount_path, $storage->is_host_file ? 'host file destination path' : 'file storage path');
+            } catch (\Throwable $e) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['mount_path' => [$e->getMessage()]],
+                ], 422);
+            }
+        }
+
         if (! $isReadOnly && ($forbidden = $this->contentChangeForbiddenResponse($request, $storage))) {
             return $forbidden;
+        }
+
+        if (! $isReadOnly && $request->type === 'file' && $request->has('content') && $request->input('content') !== $storage->content) {
+            $contentError = $storage->is_directory
+                ? 'Directory mounts do not have file content.'
+                : FileStorageMount::editBlockedReason($storage);
+            if ($contentError) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['content' => [$contentError]],
+                ], 422);
+            }
         }
 
         // Always allowed
@@ -6254,14 +6472,7 @@ class ApplicationsController extends Controller
                 }
             } else {
                 if ($request->has('mount_path')) {
-                    try {
-                        $storage->mount_path = validateFileMountPath($request->mount_path, 'file storage path');
-                    } catch (\Exception $e) {
-                        return response()->json([
-                            'message' => 'Validation failed.',
-                            'errors' => ['mount_path' => [$e->getMessage()]],
-                        ], 422);
-                    }
+                    $storage->mount_path = $fileMountPath ?? $request->mount_path;
                 }
                 if ($request->has('content')) {
                     $storage->content = $request->content;
@@ -6399,6 +6610,10 @@ class ApplicationsController extends Controller
                     'errors' => collect($typeSpecificInvalidFields)
                         ->mapWithKeys(fn ($field) => [$field => "Field '{$field}' is not valid for type 'persistent'."]),
                 ], 422);
+            }
+
+            if ($application->build_pack === 'dockercompose') {
+                return response()->json(['message' => LocalPersistentVolume::COMPOSE_VOLUME_MESSAGE], 422);
             }
 
             if ($reason = $application->persistentStorageUnavailableReason()) {
@@ -6596,6 +6811,13 @@ class ApplicationsController extends Controller
                 required: true,
                 schema: new OA\Schema(type: 'string')
             ),
+            new OA\Parameter(
+                name: 'delete_files',
+                in: 'query',
+                description: 'Also delete the files of a file storage from the server. Set it to false to keep them. Files outside the resource directory, host files, and files that are not in the Compose file anymore always stay.',
+                required: false,
+                schema: new OA\Schema(type: 'boolean', default: true)
+            ),
         ],
         responses: [
             new OA\Response(response: 200, description: 'Storage deleted.', content: new OA\JsonContent(
@@ -6632,7 +6854,11 @@ class ApplicationsController extends Controller
             return response()->json(['message' => 'Storage not found.'], 404);
         }
 
-        if ($storage->shouldBeReadOnlyInUI()) {
+        if ($storage instanceof LocalPersistentVolume) {
+            if ($reason = DeletePersistentVolume::blockedReason($application, $storage)) {
+                return response()->json(['message' => $reason], 422);
+            }
+        } elseif ($storage->shouldBeReadOnlyInUI()) {
             return response()->json([
                 'message' => 'This storage is read-only (managed by docker-compose or service definition) and cannot be deleted.',
             ], 422);
@@ -6640,8 +6866,8 @@ class ApplicationsController extends Controller
 
         $storage->abortIfScheduledBackupsExist();
 
-        // A file storage that is not in the Compose file anymore loses only its row. Its files on the server stay.
-        if ($storage instanceof LocalFileVolume && ! $storage->is_detached_from_compose) {
+        $deleteFiles = $storage instanceof LocalFileVolume && FileStorageMount::canDeleteFromServer($storage) && $request->boolean('delete_files', true);
+        if ($deleteFiles) {
             $storage->deleteStorageOnServer();
         }
 
@@ -6655,6 +6881,7 @@ class ApplicationsController extends Controller
             'storage_uuid' => $storageUuid,
             'storage_type' => $storageType,
             'mount_path' => $storageMountPath,
+            'deleted_from_server' => $deleteFiles,
         ]);
 
         return response()->json(['message' => 'Storage deleted.']);
@@ -7338,7 +7565,7 @@ class ApplicationsController extends Controller
 
     #[OA\Delete(
         summary: 'Remove Destination',
-        description: 'Detach an additional destination from an application.',
+        description: 'Stop the application on the server of an additional destination and detach the destination. Needs a token with the `delete` and `deploy` permissions. When the server does not respond, the destination is detached and `warnings` tells that the containers may still run.',
         path: '/applications/{uuid}/destinations/{destination_uuid}',
         operationId: 'remove-application-destination',
         security: [['bearerAuth' => []]],
@@ -7350,6 +7577,7 @@ class ApplicationsController extends Controller
         responses: [
             new OA\Response(response: 200, description: 'Destination detached.'),
             new OA\Response(response: 401, ref: '#/components/responses/401'),
+            new OA\Response(response: 403, description: 'The token needs the deploy permission.'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
             new OA\Response(response: 422, ref: '#/components/responses/422'),
         ]
@@ -7368,6 +7596,10 @@ class ApplicationsController extends Controller
 
         $this->authorize('update', $application);
 
+        if ($forbidden = $this->deployAbilityForbiddenResponse($request, 'Removing the destination stops the containers of the application on that server, so it needs a token with the deploy permission.')) {
+            return $forbidden;
+        }
+
         $destinationUuid = $request->route('destination_uuid');
         $destination = StandaloneDocker::ownedByCurrentTeamAPI($teamId)->where('uuid', $destinationUuid)->first();
         if (! $destination) {
@@ -7383,9 +7615,11 @@ class ApplicationsController extends Controller
             return response()->json(['message' => 'Destination not found.'], 404);
         }
 
-        $application->additional_networks()
-            ->wherePivot('server_id', $attached->pivot->server_id)
-            ->detach($destination->id);
+        try {
+            $notice = ResourceServerOperations::for($application)->remove($destination->id, (int) $attached->pivot->server_id);
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
 
         auditLog('api.application.destination_removed', [
             'team_id' => $teamId,
@@ -7393,7 +7627,10 @@ class ApplicationsController extends Controller
             'destination_uuid' => $destination->uuid,
         ]);
 
-        return response()->json(['message' => 'Destination detached.']);
+        return response()->json([
+            'message' => 'Destination detached.',
+            'warnings' => $notice === null ? [] : [$notice[1]],
+        ]);
     }
 
     #[OA\Post(

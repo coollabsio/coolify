@@ -12,7 +12,6 @@ These are known problems, copied code and missing proof in `backend/` and in the
 | ID | Finding | Location | Fix | State |
 | --- | --- | --- | --- | --- |
 | M2 | The comparisons have never run on GitHub. The workflow runs them each night on `next` or by hand, and GitHub knows both only when the file is on the default branch. A pull request checks only Go. | `.github/workflows/laravel-go.yaml` | Move the workflow to `main`, or run the scripts on a developer computer before a Go release. | Confirmed |
-| M3 | Go and PHP give different answers until `next` is merged and Go has its API checks. This branch no longer has its own PHP version of these checks: a bulk update of variables that saves all or nothing, required variables and variables of the Compose file, required fields of notification channels, and `backup_now` on a stopped database. | [#13113](https://github.com/coollabsio/coolify/pull/13113), `api/variables/`, `api/notifications/`, `api/databases/backups.go` | Merge `next`. In conflicts, use the code of `next`, but keep the team check of `s3_storage_uuid`, the removal of the unused ntfy login, and the model as the third argument of `isPublicPortAlreadyUsed()`. Then give Go the same status codes and messages. | Confirmed |
 
 ## Security
 
@@ -33,7 +32,7 @@ First decide which rule is correct. Then move it into one package that both use,
 | O3 | `PUT` of a volume backup schedule | The API sets each omitted field to its default. It says "create or replace", so this is documented, but a client can lose settings. | `api/storages/backups.go:181` | Confirmed |
 | A6.1 | Storages and files | Only the API checks for a used name in a rename. Only the page checks for a second file with the same mount path. The API always deletes the files on the server, and the page asks. The protection of SQLite volumes differs. | `api/storages/storages.go`, `web/volumes/actions.go` | Reported |
 | A6.2 | Application settings | The page also turns on the cancel of queued deployments with the cancel of building ones, and the API does not (confirmed). The API changes an invalid container prefix, and the page refuses it. The page does not use `application.RulesFor`. | `web/resources/advanced.go:331`, `api/applications/update.go`, `checks.go` | Reported |
-| A6.3 | Server settings | The highest disk usage threshold is 100 in the API and 99 on the page. The API cannot delete the machine at Hostinger. | `api/servers/update.go:35`, `web/servers/settings_actions.go`, `danger.go` | Reported |
+| A6.3 | Server settings | The highest disk usage threshold is 100 in the API and 99 on the page. | `api/servers/update.go:35`, `web/servers/settings_actions.go` | Reported |
 | A6.4 | Domains | Two functions look for conflicts and can give different results. | `internal/domains/conflicts.go:36`, `resource.go:14` | Reported |
 | A7.1 | Scheduled tasks | The shortest timeout is 1 second in the API and 60 seconds on the page and in `coolify.json`. | `api/tasks/write.go:78`, `web/tasks/tasks.go:179` | Confirmed |
 | A7.5 | Database settings | The page refuses to publish a stopped database. The API accepts it. The public port starts at 1024 in the API and at 1 on the page (confirmed). | `api/databases/update.go`, `create.go:83`, `web/resources/database_form.go:177` | Reported |

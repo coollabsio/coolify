@@ -37,6 +37,7 @@ type Server struct {
 	Enabling bool
 
 	transferredAway bool
+	addressProbe    bool
 }
 
 // Settings mirrors the connection columns of server_settings.

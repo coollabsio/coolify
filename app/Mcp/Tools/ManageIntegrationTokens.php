@@ -35,6 +35,6 @@ class ManageIntegrationTokens extends RestActionTool
 
     protected function dataDescription(): string
     {
-        return 'Request body for create and update, same fields as the REST API: provider, name, token, capabilities, automatic_dns, proxied_dns, metadata.';
+        return 'Request body for create and update, same fields as the REST API: provider, name, token, capabilities, automatic_dns, proxied_dns, metadata, environment_uuids (secret managers only, null for all team environments, [] for none, omit to preserve on update).';
     }
 }

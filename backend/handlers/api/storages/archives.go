@@ -12,13 +12,17 @@ import (
 	"app/models"
 )
 
-// deleteBackup deletes the archives on the server and on S3, and then the schedule. The archives that were deleted before a
+// deleteBackup deletes the requested archives on the server and on S3, and then the schedule. The archives that were deleted before a
 // failure stay recorded. The reason of a failure is a 409.
-func (t *target) deleteBackup(schedule *models.ScheduledVolumeBackup) error {
+func (t *target) deleteBackup(schedule *models.ScheduledVolumeBackup, local, copies bool) error {
 	c := t.call
-	server, err := t.server()
-	if err != nil && !errors.Is(err, errNoServer) && !errors.Is(err, remote.ErrServerNotFound) {
-		return err
+	var server *remote.Server
+	if local {
+		var err error
+		server, err = t.server()
+		if err != nil && !errors.Is(err, errNoServer) && !errors.Is(err, remote.ErrServerNotFound) {
+			return err
+		}
 	}
 	cache, err := c.Cache()
 	if err != nil {
@@ -30,7 +34,7 @@ func (t *target) deleteBackup(schedule *models.ScheduledVolumeBackup) error {
 		return err
 	}
 	files := &backupschedules.Files{Deps: live.ForCall(c), Server: server, Cache: cache}
-	err = files.DeleteVolumeSchedule(c.Ctx, &backupschedules.Volume{ScheduledVolumeBackup: schedule}, true, true)
+	err = files.DeleteVolumeSchedule(c.Ctx, &backupschedules.Volume{ScheduledVolumeBackup: schedule}, local, copies)
 	if refused, ok := errors.AsType[backupschedules.Refusal](err); ok {
 		return apiwrite.FailMessage(409, string(refused))
 	}

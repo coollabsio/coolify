@@ -239,7 +239,7 @@ func saveTask(p *resources.Page, task *models.ScheduledTask, values *apiwrite.Ma
 
 func Update(p *resources.Page, task *models.ScheduledTask) (*webauth.Response, error) {
 	in, err := resourcepage.Validate(p.Context, apiwrite.F("isEnabled", "boolean"), apiwrite.F("name", "string|required"), apiwrite.F("command", "string|required"), apiwrite.F("frequency", "string|required"),
-		apiwrite.F("container", "string|nullable"), apiwrite.F("timeout", "integer|required|min:60|max:36000"), apiwrite.F("useShell", "boolean"))
+		apiwrite.F("container", "string|nullable"), apiwrite.F("timeout", "integer|required|min:"+strconv.FormatInt(min(task.Timeout, 60), 10)+"|max:36000"), apiwrite.F("useShell", "boolean"))
 	if err != nil {
 		return nil, err
 	}

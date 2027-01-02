@@ -4,7 +4,8 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	_ "app/internal/application"  // the model events of an application
+	_ "app/internal/application" // the model events of an application
+	"app/internal/cloneresource"
 	_ "app/internal/composestore" // the model events of a service
 	"app/internal/envvars"
 )
@@ -75,6 +76,11 @@ func Move(kind string) apiwrite.Handler {
 		}
 		if err := owner.AuthorizeMove(apiwrite.Int(target.Raw("project_id")), target.UUID(), target.Project); err != nil {
 			return nil, err
+		}
+		if blocker, err := cloneresource.MoveBlocker(c.Unit, res.Record, c.P.TeamID, target.ID()); err != nil {
+			return nil, err
+		} else if blocker != "" {
+			return nil, apiwrite.InvalidField("environment_uuid", blocker)
 		}
 		if err := res.Set("environment_id", target.ID()); err != nil {
 			return nil, err

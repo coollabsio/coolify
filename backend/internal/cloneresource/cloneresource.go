@@ -168,7 +168,7 @@ type Request struct {
 	Name        string // Empty means a name after the source.
 	CopyData    bool
 	Destination *Destination
-	Unmanaged   bool // The clone of a database keeps the links to secrets. The API does not do that.
+	Unmanaged   bool // Drop config_meta from database variables.
 
 	Environment    int64 // The environment of the clone. 0 means the one of the source.
 	VolumesChecked bool  // EnsureVolumes accepted the volumes of an application.
@@ -307,7 +307,7 @@ func (c *copier) tasks(owner sqltext.SQL) error {
 // secretLinks is cloneSecretManagerLinkTo().
 func (c *copier) secretLinks() error {
 	list, err := models.List[models.SecretManagerLink](c.Ctx, "id", `resourceable_type=$1 AND resourceable_id=$2
- AND integration_token_id IN (SELECT id FROM integration_tokens WHERE team_id=$3)`, c.Source.Model.Class, c.Source.ID(), c.Team)
+ AND integration_token_id IN (`+allowedTokens+")", c.Source.Model.Class, c.Source.ID(), c.Team, c.clone.Raw("environment_id"))
 	if err != nil {
 		return err
 	}
