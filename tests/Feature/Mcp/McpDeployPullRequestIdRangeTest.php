@@ -75,3 +75,12 @@ test('deploy tool rejects a pull request id above the database integer range', f
     'above int4' => 3000000000,
     'negative' => -1,
 ]);
+
+test('deploy tool refuses a pull request without a preview and queues nothing', function () {
+    $response = mcpDeployPullRequestCall(['uuid' => $this->application->uuid, 'pull_request_id' => 41]);
+
+    $response->assertOk();
+    expect($response->json('result.isError'))->toBeTrue()
+        ->and($response->json('result.content.0.text'))->toContain('Pull request 41 not found for this resource.')
+        ->and(ApplicationDeploymentQueue::query()->count())->toBe(0);
+});

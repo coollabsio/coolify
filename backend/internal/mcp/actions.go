@@ -231,6 +231,15 @@ func deployTool(c *call) (*response, error) {
 	if pullRequest < 0 || pullRequest > 2147483647 {
 		return c.fail("pull_request_id must be between 0 and 2147483647.", "resource_uuid", name)
 	}
+	if pullRequest > 0 {
+		preview, err := c.one("SELECT id FROM application_previews WHERE application_id=$1 AND pull_request_id=$2 AND deleted_at IS NULL", app.id, pullRequest)
+		if err != nil {
+			return nil, err
+		}
+		if preview == nil {
+			return c.fail(fmt.Sprintf("Pull request %d not found for this resource.", pullRequest), "resource_uuid", name)
+		}
+	}
 	deployment, err := apiwrite.NewPublicID()
 	if err != nil {
 		return nil, err

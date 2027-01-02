@@ -73,6 +73,9 @@ class Deploy extends Tool
         if ($pullRequestId < 0 || $pullRequestId > 2147483647) {
             return $this->mcpError($request, 'pull_request_id must be between 0 and 2147483647.', ['resource_uuid' => $uuid]);
         }
+        if ($pullRequestId > 0 && ! $application->previews()->where('pull_request_id', $pullRequestId)->exists()) {
+            return $this->mcpError($request, "Pull request {$pullRequestId} not found for this resource.", ['resource_uuid' => $uuid]);
+        }
         $deploymentUuid = new_public_id();
 
         try {

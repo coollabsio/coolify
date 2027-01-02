@@ -119,6 +119,26 @@ func testCall(t *testing.T, tool string, rows ...sqltext.SQL) *call {
 	return c
 }
 
+func TestDeployRefusesAPullRequestWithoutPreview(t *testing.T) {
+	c := testCall(t, "deploy",
+		"INSERT INTO projects (id,uuid,name,team_id) VALUES (1,'project','shop',1)",
+		"INSERT INTO environments (id,uuid,name,project_id) VALUES (1,'environment','production',1)",
+		"INSERT INTO applications (id,uuid,name,environment_id,git_repository,git_branch,build_pack,ports_exposes,destination_type,destination_id) VALUES (1,'app','shop',1,'a/b','main','dockerfile','80','App\\Models\\StandaloneDocker',0)",
+		"INSERT INTO application_previews (uuid,application_id,pull_request_id,pull_request_html_url,deleted_at) VALUES ('old',1,41,'','2026-01-01 00:00:00')",
+	)
+	c.args = m("uuid", "app", "pull_request_id", 41)
+	result, err := deployTool(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.failed || result.text != "Pull request 41 not found for this resource." {
+		t.Errorf("got %q", result.text)
+	}
+	if queued, err := c.count("SELECT id FROM application_deployment_queues"); err != nil || queued != 0 {
+		t.Errorf("%d deployments, %v", queued, err)
+	}
+}
+
 func TestResourceOfAnUnknownApplicationIsNoInternalError(t *testing.T) {
 	c := testCall(t, "")
 	c.args = m()
