@@ -12,6 +12,8 @@ import (
 
 	"app/internal/access"
 	"app/internal/apiwrite"
+	"app/internal/application"
+	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/webauth"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -41,7 +43,8 @@ func TestAdvancedComposeProxyAccess(t *testing.T) {
  INSERT INTO projects VALUES(1,'project','Project',1);
  INSERT INTO environments VALUES(1,'env','Environment',1);
  CREATE TEMP TABLE applications(id bigint,uuid text,build_pack text,environment_id bigint,
-     is_http_basic_auth_enabled boolean,ip_allowlist text,deleted_at timestamp);
+     is_http_basic_auth_enabled boolean,ip_allowlist text,deleted_at timestamp,
+     git_repository text DEFAULT 'https://example.org/app.git',git_branch text DEFAULT 'main',redirect text DEFAULT 'both');
  CREATE TEMP TABLE application_settings(id bigint,application_id bigint,is_raw_compose_deployment_enabled boolean,
      updated_at timestamp);
  INSERT INTO users VALUES(1,'Owner','owner@example.org');
@@ -142,6 +145,39 @@ func TestAdvancedComposeProxyAccess(t *testing.T) {
 				}
 				return nil
 			}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	done := errors.New("roll back")
+	for _, tc := range []struct {
+		proxy, username string
+		enabled         bool
+		refused         bool
+	}{
+		{"CADDY", "a{$HOME}", true, true}, {"CADDY", "a`\"b", true, true}, {"CADDY", "demo{user}", true, false},
+		{"CADDY", "a{$HOME}", false, false}, {"TRAEFIK", "a{$HOME}", true, false},
+	} {
+		t.Run(fmt.Sprintf("username %s on %s, enabled %v", tc.username, tc.proxy, tc.enabled), func(t *testing.T) {
+			if err := c.Write(func(u *apiwrite.Unit) error {
+				p, err := OpenUUID(c, u, "application", "app")
+				if err != nil {
+					return err
+				}
+				e := &applicationEditor{Page: p, serviceDomains: php.NewArray(), server: &application.Server{Server: &compose.Server{ProxyType: tc.proxy}},
+					values: apiwrite.Input{Map: apiwrite.M("isHttpBasicAuthEnabled", tc.enabled, "httpBasicAuthUsername", tc.username, "httpBasicAuthPassword", "test",
+						"name", "app", "buildPack", "dockerfile", "staticImage", "nginx:alpine", "baseDirectory", "/", "httpBasicAuthHashAlgorithm", "bcrypt",
+						"httpBasicAuthBcryptCost", int64(10), "httpBasicAuthArgon2idMemoryCost", int64(8192), "httpBasicAuthArgon2idTimeCost", int64(1))}}
+				if err := e.validate(); err != nil {
+					t.Fatalf("the form is not valid: %+v", err.(*webauth.Invalid).Errors)
+				}
+				// The tables here are too small for a complete save, so an accepted username ends in another error.
+				var refusal webauth.Refusal
+				if refused := errors.As(e.fill(), &refusal) && strings.Contains(string(refusal), "Caddy proxy cannot read this username"); refused != tc.refused {
+					t.Errorf("refused %v, want %v", refused, tc.refused)
+				}
+				return done
+			}); !errors.Is(err, done) {
 				t.Fatal(err)
 			}
 		})

@@ -2,6 +2,7 @@ package application
 
 import (
 	"errors"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -61,12 +62,17 @@ func (s *Server) caddy(minor int) bool {
 // SupportsArgon2id is Server::caddySupportsArgon2idBasicAuth().
 func (s *Server) SupportsArgon2id() bool { return s.CaddyArgon2id }
 
-// CheckBasicAuthUsername is caddyBasicAuthUsernameError(). Caddy reads "{$" as an environment variable, also in quotes.
+// caddyUnreadable finds the usernames that Caddy cannot read. Caddy reads "{$" as an environment variable, also in quotes.
+// The other parts are combinations of backticks, quotes, backslashes, "#" and "}" that caddy-docker-proxy or Caddy splits
+// or changes. Some of them make Caddy refuse its whole configuration.
+var caddyUnreadable = regexp.MustCompile("(?s)\\{\\$|^[`#]|^}$|[\\\\][\"`#}]|`.*(\"|\\\\$)|\".*`")
+
+// CheckBasicAuthUsername is caddyBasicAuthUsernameError().
 func (s *Server) CheckBasicAuthUsername(name string) error {
-	if s.ProxyType != "CADDY" || !strings.Contains(name, "{$") {
+	if s.ProxyType != "CADDY" || !caddyUnreadable.MatchString(name) {
 		return nil
 	}
-	return apiwrite.InvalidField("http_basic_auth_username", "The Caddy proxy does not support a username for HTTP basic authentication that contains {$.")
+	return apiwrite.InvalidField("http_basic_auth_username", "The Caddy proxy cannot read this username for HTTP basic authentication. Use letters, numbers, and characters such as @ . _ and -.")
 }
 
 // Application is an application with its settings and its place. The settings
