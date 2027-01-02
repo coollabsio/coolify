@@ -160,7 +160,15 @@ it('writes a changed username to the proxy labels when the dashboard saves it', 
         ->not->toContain('.demo="');
 });
 
-dataset('usernames Caddy cannot use', ['environment variable' => 'a{$HOME}']);
+dataset('usernames Caddy cannot use', [
+    'environment variable' => 'a{$HOME}',
+    'backtick and quote' => 'a`"b',
+    'quote and backtick' => 'a"b`c',
+    'backtick and a backslash at the end' => 'a`b\\',
+    'backtick at the start' => '`a',
+    'number sign at the start' => '#a',
+    'backslash before a brace' => 'a\}b',
+]);
 
 it('refuses a username that Caddy cannot use in the dashboard', function (string $username) {
     $this->server->forceFill(['proxy' => ['type' => ProxyTypes::CADDY->value, 'status' => 'running']])->save();
@@ -171,7 +179,7 @@ it('refuses a username that Caddy cannot use in the dashboard', function (string
         ->test(General::class, ['application' => $application])
         ->set('httpBasicAuthUsername', $username)
         ->call('submit')
-        ->assertDispatched('error', fn (string $event, array $parameters) => str_contains(json_encode($parameters), 'Caddy proxy does not support a username'));
+        ->assertDispatched('error', fn (string $event, array $parameters) => str_contains(json_encode($parameters), 'Caddy proxy cannot read this username'));
 
     expect($application->fresh()->http_basic_auth_username)->toBe('demo');
 })->with('usernames Caddy cannot use');
@@ -212,7 +220,7 @@ it('keeps such a username working on a server with Traefik', function (string $u
     expect(implode("\n", generateLabelsApplication($application->fresh())))->toContain(".basicauth.users={$username}:\$2y$");
 })->with('usernames Caddy cannot use');
 
-it('accepts braces and a backslash at the end in a username on a server with Caddy', function (string $username) {
+it('accepts other special characters in a username on a server with Caddy', function (string $username) {
     $this->server->forceFill(['proxy' => ['type' => ProxyTypes::CADDY->value, 'status' => 'running']])->save();
     Server::flushIdentityMap();
     $application = basicAuthCredentialsApplication();
@@ -222,4 +230,4 @@ it('accepts braces and a backslash at the end in a username on a server with Cad
         ->assertOk();
 
     expect($application->fresh()->http_basic_auth_username)->toBe($username);
-})->with(['braces' => 'demo{user}', 'backslash at the end' => 'demo\\']);
+})->with(['braces' => 'demo{user}', 'backslash at the end' => 'demo\\', 'backtick' => 'a`b', 'quote' => 'a"b', 'number sign' => 'a#b']);

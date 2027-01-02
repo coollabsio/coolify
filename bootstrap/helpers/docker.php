@@ -941,15 +941,18 @@ function caddySiteAddress(string $scheme, string $host, bool $isForceHttpsEnable
 }
 
 /**
- * Caddy reads "{$" as an environment variable, also in quotes.
+ * Caddy reads "{$" as an environment variable, also in quotes. The other parts of the pattern are combinations of
+ * backticks, quotes, backslashes, "#" and "}" that caddy-docker-proxy or Caddy splits or changes. Some of them make
+ * Caddy refuse its whole configuration.
  */
 function caddyBasicAuthUsernameError(?string $username, Server $server): ?string
 {
-    if ($username === null || $server->proxyType() !== ProxyTypes::CADDY->value || ! str_contains($username, '{$')) {
+    if ($username === null || $server->proxyType() !== ProxyTypes::CADDY->value
+        || preg_match('/\{\$|^[`#]|^}$|[\\\\]["`#}]|`.*("|\\\\$)|".*`/sD', $username) !== 1) {
         return null;
     }
 
-    return 'The Caddy proxy does not support a username for HTTP basic authentication that contains {$.';
+    return 'The Caddy proxy cannot read this username for HTTP basic authentication. Use letters, numbers, and characters such as @ . _ and -.';
 }
 
 /**
