@@ -6,6 +6,36 @@ This file provides guidance to agentic coding tools when working with code in th
 
 Coolify is an open-source, self-hostable PaaS (alternative to Heroku/Netlify/Vercel). It manages servers, applications, databases, and services via SSH. Built with Laravel 12 (using Laravel 10 file structure), Livewire 3, and Tailwind CSS v4.
 
+## PHP to Go migration (IMPORTANT)
+
+PHP is the production runtime and the reference for existing behavior. Keep PHP ready for production. Go can replace PHP only after we verify full behavioral parity and release readiness. Never switch production to Go without explicit approval.
+
+### Rules for every change
+
+Before you edit, identify the affected behavior in PHP and Go. For backend tasks, use the [implementation map and test guide](docs/runtime-parity.md) and follow the Go port instructions below.
+
+- Implement new backend features in both runtimes.
+- Check every bug and security fix in both runtimes. Check equivalent authorization and validation paths. Fix every affected implementation.
+- Keep database changes compatible with both runtimes. For the same request to a shared API endpoint, both must accept or reject the same inputs and return the same status, headers and body.
+- Prefer Svelte for new UI work. Shared Svelte pages must work with both runtimes. Check [documented runtime exceptions](docs/runtime-parity.md#implementation-map) before you change a runtime-specific page. Classic Livewire UI changes can stay in PHP.
+- A Go parity fix can stay in Go. Infrastructure changes specific to one runtime can stay in that runtime.
+- Avoid unnecessary PHP-only abstractions and refactors. Do not introduce new differences, copy a known PHP bug into Go, or change PHP behavior solely to match Go.
+- Report missing implementations and any work outside your permitted files. Never silently skip an affected runtime.
+
+Prefer shared behavioral tests that can run against either runtime. Preserve golden tests and API contracts. Add regression coverage for each affected runtime and run scoped tests for each changed implementation. Always ask before running the [Laravel Go compatibility checks](#laravel-go-compatibility-checks).
+
+### Required parity report
+
+Include a **Runtime parity** section in the final report for every backend task, including changes to only one runtime. Include it for changes to shared Svelte behavior too.
+
+| Area | What to report |
+|---|---|
+| PHP | Impact and changes, or why no change was needed. |
+| Go | Impact and changes, or why no change was needed. Include the Go file and result from the Go port check when applicable. |
+| Database | Schema and data compatibility, or no database change. |
+| Shared behavior | What matches, any remaining gaps or missing implementations, and what you could not verify. |
+| Tests | Separate PHP and Go results. Identify shared tests, skipped checks and reasons. |
+
 ## Design Reference
 
 For UI/UX design specifications, principles, and visual standards, consult the local [`DESIGN.md`](DESIGN.md). It is the source of truth for frontend design work in this repository.
@@ -422,6 +452,8 @@ The persistent-storage implementation is the reference pattern: `Project\Service
 ## Go port (`laravel-go` branch)
 
 The `laravel-go` branch has a Go port of the PHP backend in `backend/`. PHP is the reference: Go must give the same answers, rows, jobs, and remote commands. Merges of `main` and `next` bring PHP changes to that branch, but nobody ports them to Go automatically. So check Go in the same task for each bug or security fix in PHP, and for each other change of backend behavior.
+
+If the current checkout contains both implementations, inspect the local files, including uncommitted changes. Use local `backend/README.md` and start at step 2. In step 4, fix both affected implementations in this checkout. Keep the regression test and documentation requirements. Only use the separate checkout and merge instructions when the current branch lacks the Go backend.
 
 1. Run `git fetch origin laravel-go`, then search the Go code without a checkout: `git grep -n '<text>' origin/laravel-go -- backend`. Search for the PHP function or class name (Go comments often name the PHP source), the remote command, the error text, the column, or the route. `git show origin/laravel-go:backend/README.md` tells where the code is ("Find the code").
 2. Read the Go code and decide if it has the same defect. A search without a result is no proof. Look also at the other callers: the API, the pages, the jobs, and MCP can have separate Go code.
