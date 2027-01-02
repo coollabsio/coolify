@@ -1,5 +1,6 @@
 ---
 type: security
-prerelease: true
 ---
-Hid the credentials in repository addresses from read-only members on the Svelte pages of applications and Git apps
+Hid the credentials in repository addresses from the MCP server and from the configuration changes of an application
+
+- A search through the MCP server no longer finds an application by the credentials in its address

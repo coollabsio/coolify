@@ -80,7 +80,7 @@ it('asks to update caddy-docker-proxy older than 2.10 for post-quantum TLS', fun
 it('shows the key exchange, certificates, and TLS of the proxy and of Cloudflare in front of it', function () {
     Process::fake(function (PendingProcess $process) {
         [$target, $domain, $extra] = [$process->command[3], $process->command[5], array_slice($process->command, 6)];
-        $cloudflare = $target === 'cf.example.com:443';
+        $cloudflare = $domain === 'cf.example.com' && $target === '93.184.216.34:443';
         if ($extra !== []) {
             return Process::result(output: $cloudflare ? "New, TLSv1.0, Cipher is AES128-SHA\nProtocol: TLSv1\n" : '');
         }

@@ -2,8 +2,12 @@
 
 namespace App\Console\Commands;
 
+use App\Jobs\DatabaseBackupJob;
+use App\Jobs\MigrateServerToInstanceJob;
+use App\Services\ServerTransfer\ServerTransferMigrator;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Str;
 
 class CleanupRedis extends Command
 {
@@ -51,7 +55,7 @@ class CleanupRedis extends Command
 
         // Clean up stale cache locks (WithoutOverlapping middleware)
         if ($this->option('clear-locks')) {
-            $locksCleaned = $this->cleanupCacheLocks($dryRun);
+            $locksCleaned = $this->cleanupCacheLocks($dryRun, $this->option('restart'));
             $deletedCount += $locksCleaned;
         }
 
@@ -61,11 +65,35 @@ class CleanupRedis extends Command
             $jobsCleaned = $this->cleanupStuckJobs($redis, $prefix, $dryRun, $isRestart);
             $deletedCount += $jobsCleaned;
         }
+        if ($isRestart && ! $dryRun) {
+            $this->releaseStoppedJobs();
+        }
 
         if ($dryRun) {
             $this->info("Redis cleanup: would delete {$deletedCount} items");
         } else {
             $this->info("Redis cleanup: deleted {$deletedCount} items");
+        }
+    }
+
+    /**
+     * The queue keeps a job of a stopped worker for a day. These jobs have one attempt, so the next worker calls their
+     * failed(), and that cannot wait. A server transfer asks the target for the result, because the target can manage the
+     * server already, and this instance would manage it too. Before the import timeout, the target can still be importing.
+     * A database backup deletes its partial file.
+     */
+    private function releaseStoppedJobs(): void
+    {
+        $delays = [
+            MigrateServerToInstanceJob::class => ServerTransferMigrator::IMPORT_TIMEOUT_SECONDS,
+            DatabaseBackupJob::class => 0,
+        ];
+        $queue = Redis::connection(config('queue.connections.redis.connection'));
+        foreach ($queue->zrange('queues:high:reserved', 0, -1) ?: [] as $job) {
+            $delay = $delays[data_get(json_decode($job, true), 'displayName')] ?? null;
+            if ($delay !== null) {
+                $queue->zadd('queues:high:reserved', now()->addSeconds($delay)->getTimestamp(), $job);
+            }
         }
     }
 
@@ -262,12 +290,13 @@ class CleanupRedis extends Command
         return $cleanedCount;
     }
 
-    private function cleanupCacheLocks(bool $dryRun): int
+    private function cleanupCacheLocks(bool $dryRun, bool $isRestart): int
     {
         $cleanedCount = 0;
 
         // Use the default Redis connection (database 0) where cache locks are stored
         $redis = Redis::connection('default');
+        $prefix = (string) config('database.redis.options.prefix');
 
         // Get all keys matching WithoutOverlapping lock pattern
         $allKeys = $redis->keys('*');
@@ -276,7 +305,8 @@ class CleanupRedis extends Command
         foreach ($allKeys as $key) {
             // Match cache lock keys: they contain 'laravel-queue-overlap'
             if (preg_match('/overlap/i', $key)) {
-                $lockKeys[] = $key;
+                // KEYS returns the full names, and the connection adds the prefix again to each other command.
+                $lockKeys[] = Str::chopStart($key, $prefix);
             }
         }
         if (empty($lockKeys)) {
@@ -289,10 +319,11 @@ class CleanupRedis extends Command
 
             // TTL = -1 means no expiration (stale lock!)
             // TTL = -2 means key doesn't exist
-            // TTL > 0 means lock is valid and will expire
-            if ($ttl === -1) {
+            // TTL > 0 means lock is valid and will expire. At a restart no worker runs, so a stopped job left it, and
+            // its schedule would skip all runs until then.
+            if ($ttl === -1 || ($isRestart && $ttl > 0)) {
                 if ($dryRun) {
-                    $this->warn("  Would delete STALE lock (no expiration): {$lockKey}");
+                    $this->warn("  Would delete STALE lock: {$lockKey}");
                 } else {
                     $redis->del($lockKey);
                 }
@@ -317,21 +348,20 @@ class CleanupRedis extends Command
         $cleanedCount = 0;
         $now = time();
 
-        // Get all keys with the horizon prefix
-        $cursor = 0;
+        // PhpRedis starts a scan with null. A cursor of 0 means that the scan is finished.
+        $cursor = null;
         $keys = [];
         do {
             $result = $redis->scan($cursor, ['match' => '*', 'count' => 100]);
 
-            // Guard against scan() returning false
+            // Laravel returns false when the last page is empty or Redis refuses the scan
             if ($result === false) {
-                $this->error('Redis scan failed, stopping key retrieval');
                 break;
             }
 
-            $cursor = $result[0];
-            $keys = array_merge($keys, $result[1]);
-        } while ($cursor !== 0);
+            [$cursor, $page] = $result;
+            $keys = array_merge($keys, $page);
+        } while ($cursor);
 
         foreach ($keys as $key) {
             $keyWithoutPrefix = str_replace($prefix, '', $key);

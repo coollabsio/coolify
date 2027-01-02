@@ -92,7 +92,7 @@
     import { page } from '@inertiajs/svelte';
     import { tick } from 'svelte';
     import { portal } from '@/lib/portal';
-    import { trapFocus } from '@/lib/focusTrap';
+    import { trap } from '@/lib/focusTrap';
     import { easeIn, easeOut, opacity, popover } from '@/lib/transitions';
     import { toast } from '@/lib/toast';
     import Button from './Button.svelte';
@@ -241,10 +241,6 @@
             submitting = false;
             open = true;
         }
-    }
-
-    function trap(node: HTMLElement): { destroy(): void } {
-        return { destroy: trapFocus(node) };
     }
 
     function focusOnMount(node: HTMLElement): void {

@@ -40,10 +40,18 @@
     import AppLink from '@/components/ui/AppLink.svelte';
     import ClientPagination from '@/components/ui/ClientPagination.svelte';
     import Empty from '@/components/ui/Empty.svelte';
+    import ListSearch from '@/components/ui/ListSearch.svelte';
+    import ListSort from '@/components/ui/ListSort.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
+    import CheckMark from '@/components/ui/table/CheckMark.svelte';
     import TableDropdown from '@/components/ui/table/Dropdown.svelte';
     import SortHeader from '@/components/ui/table/SortHeader.svelte';
+    import { TONE_DOT, statusLabel as canvasStatusLabel, statusTone } from '../../../environment-canvas.js';
+    import { listPages, sortRows } from '@/lib/clientList.svelte';
     import { getEcho } from '@/lib/echo';
+    import { requestJson } from '@/lib/http';
+    import { saveListView } from '@/lib/listView';
+    import { onPropReload } from '@/lib/propReload';
 
     type ViewMode = 'table' | 'grid';
     type FilterKey = 'typeFilters' | 'tagFilters' | 'serverFilters' | 'statusFilters';
@@ -75,14 +83,7 @@
     // The rows of the page, replaced by the rows of a status refresh.
     // svelte-ignore state_referenced_locally
     let resources = $state<EnvironmentResource[]>(props.resources);
-    // svelte-ignore state_referenced_locally
-    let lastResources = props.resources;
-    $effect.pre(() => {
-        if (props.resources !== lastResources) {
-            lastResources = props.resources;
-            resources = props.resources;
-        }
-    });
+    onPropReload('resources', () => (resources = props.resources));
     const isEmpty = $derived(resources.length === 0);
 
     let search = $state('');
@@ -90,41 +91,14 @@
     let sortBy = $state('name-asc');
     // svelte-ignore state_referenced_locally (the remembered view when the page opened)
     let viewMode = $state<ViewMode>(props.viewMode);
-    let page_ = $state(1);
-    let pageSize = $state(10);
-
-    // Blade: x-model.debounce.150ms="search" x-on:input="page = 1".
-    let searchInput = $state('');
-    let searchTimer: ReturnType<typeof setTimeout> | undefined;
-    function onSearchInput(event: Event & { currentTarget: HTMLInputElement }): void {
-        const value = event.currentTarget.value;
-        searchInput = value;
-        page_ = 1;
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => (search = value), 150);
-    }
-    function clearSearch(): void {
-        clearTimeout(searchTimer);
-        searchInput = '';
-        search = '';
-        page_ = 1;
-    }
-    $effect(() => () => clearTimeout(searchTimer));
 
     const serverName = (item: EnvironmentResource): string => item.destination?.server?.name || 'Unknown';
 
-    function statusState(item: EnvironmentResource): string {
-        if (item.restartLimitReached) {
-            return 'restart-limit';
-        }
-        return String(item.status || 'unknown').split(':')[0].toLowerCase();
-    }
     function statusLabel(item: EnvironmentResource): string {
         if (item.restartLimitReached) {
             return 'Restart limit reached';
         }
-        const state = statusState(item);
-        return state.charAt(0).toUpperCase() + state.slice(1);
+        return canvasStatusLabel(item.status);
     }
     function statusTitle(item: EnvironmentResource): string {
         if (item.restartLimitReached) {
@@ -134,19 +108,9 @@
     }
     function statusDotClass(item: EnvironmentResource): string {
         if (item.restartLimitReached) {
-            return 'bg-warning';
+            return TONE_DOT.warn;
         }
-        const state = statusState(item);
-        if (state === 'running') {
-            return 'bg-emerald-500';
-        }
-        if (['starting', 'restarting', 'degraded'].includes(state)) {
-            return 'bg-warning';
-        }
-        if (['exited', 'stopped', 'failed'].includes(state)) {
-            return 'bg-red-500';
-        }
-        return 'bg-neutral-400 dark:bg-neutral-500';
+        return TONE_DOT[statusTone(item.status)];
     }
     const firstDomain = (fqdn: string): string => String(fqdn).split(',')[0].trim();
     const displayDomain = (fqdn: string | null): string => (fqdn ? firstDomain(fqdn).replace(/^https?:\/\//, '') : '');
@@ -160,7 +124,7 @@
         { key: 'typeFilters', label: 'Resource types', options: uniqueOptions(resources.map((item) => ({ value: item.type, label: item.typeLabel }))) },
         { key: 'tagFilters', label: 'Tags', options: uniqueOptions(resources.flatMap((item) => (item.tags || []).map((tag) => ({ value: tag.name, label: tag.name })))) },
         { key: 'serverFilters', label: 'Servers', options: uniqueOptions(resources.map((item) => ({ value: serverName(item), label: serverName(item) }))) },
-        { key: 'statusFilters', label: 'Statuses', options: uniqueOptions(resources.map((item) => ({ value: statusState(item), label: statusLabel(item) }))) },
+        { key: 'statusFilters', label: 'Statuses', options: uniqueOptions(resources.map((item) => ({ value: statusLabel(item), label: statusLabel(item) }))) },
     ]);
     const activeFilterCount = $derived(filters.typeFilters.length + filters.tagFilters.length + filters.serverFilters.length + filters.statusFilters.length);
     const filterButtonText = $derived.by(() => {
@@ -178,11 +142,11 @@
 
     function toggleFilter(group: FilterKey, value: string): void {
         filters[group] = filters[group].includes(value) ? filters[group].filter((selected) => selected !== value) : [...filters[group], value];
-        page_ = 1;
+        pages.toFirst();
     }
     function clearFilters(): void {
         filters = { typeFilters: [], tagFilters: [], serverFilters: [], statusFilters: [] };
-        page_ = 1;
+        pages.toFirst();
     }
 
     const sortOptions: Option[] = [
@@ -205,7 +169,7 @@
             const matchesType = filters.typeFilters.length === 0 || filters.typeFilters.includes(item.type);
             const matchesTags = filters.tagFilters.length === 0 || (item.tags || []).some((tag) => filters.tagFilters.includes(tag.name));
             const matchesServer = filters.serverFilters.length === 0 || filters.serverFilters.includes(serverName(item));
-            const matchesStatus = filters.statusFilters.length === 0 || filters.statusFilters.includes(statusState(item));
+            const matchesStatus = filters.statusFilters.length === 0 || filters.statusFilters.includes(statusLabel(item));
             const searchable = [
                 item.name,
                 item.fqdn,
@@ -219,50 +183,21 @@
             return matchesType && matchesTags && matchesServer && matchesStatus && (!query || searchable.includes(query));
         });
 
-        const [column, direction] = sortBy.split('-');
-        const sortValue = sortValues[column] || sortValues.name;
-        const order = direction === 'desc' ? -1 : 1;
-
-        return items.sort((first, second) => order * (sortValue(first).localeCompare(sortValue(second)) || first.name.localeCompare(second.name)));
+        return sortRows(items, sortBy, sortValues, true);
     });
-    const totalPages = $derived(Math.max(1, Math.ceil(filteredResources.length / pageSize)));
-    $effect(() => {
-        if (page_ > totalPages) {
-            page_ = totalPages;
-        }
-    });
-    const currentPage = $derived(Math.min(page_, totalPages));
-    const paginatedResources = $derived(filteredResources.slice((currentPage - 1) * pageSize, currentPage * pageSize));
-    const rangeStart = $derived(filteredResources.length === 0 ? 0 : (currentPage - 1) * pageSize + 1);
-    const rangeEnd = $derived(Math.min(currentPage * pageSize, filteredResources.length));
-    const summary = $derived(filteredResources.length === 0 ? '0 resources' : `${rangeStart}-${rangeEnd} of ${filteredResources.length}`);
+    const pages = listPages(() => filteredResources, 10);
 
     // Blade: $wire.saveListView('environment', mode) remembers the view in a cookie.
     function setViewMode(mode: ViewMode): void {
         viewMode = mode;
-        page_ = 1;
-        const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
-        fetch(props.listViewUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': token, 'X-Requested-With': 'XMLHttpRequest' },
-            body: JSON.stringify({ view: mode }),
-            keepalive: true,
-        }).catch(() => {});
-    }
-
-    function setPageSize(size: number): void {
-        pageSize = size;
-        page_ = 1;
+        pages.toFirst();
+        saveListView(props.listViewUrl, mode);
     }
 
     // Realtime statuses: a status event of the team (applications, services) or of the user (databases) loads the
     // rows again. The rows URL has no project UUID, so the request never switches the session team.
     async function refreshResources(): Promise<void> {
-        const response = await fetch(props.resourcesUrl, { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' }).catch(() => null);
-        if (!response?.ok) {
-            return;
-        }
-        const body = (await response.json().catch(() => null)) as { resources?: EnvironmentResource[] } | null;
+        const body = await requestJson<{ resources?: EnvironmentResource[] }>(props.resourcesUrl, { quiet: true });
         if (body?.resources) {
             resources = body.resources;
         }
@@ -416,18 +351,7 @@
             </Empty>
         {:else}
             <div class="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div class="relative w-full sm:max-w-sm">
-                    <Reicon name="search"
-                        class="pointer-events-none absolute top-1/2 left-2.5 z-10 size-3.5 -translate-y-1/2 text-neutral-400 dark:text-fg-faint" />
-                    <input value={searchInput} oninput={onSearchInput} type="search"
-                        placeholder="Search resources"
-                        class="h-8! w-full rounded-lg! border-neutral-200! bg-white! py-0! pr-8! pl-8! text-[12px]! shadow-none! placeholder:text-neutral-400 focus:border-accent! focus:ring-0! dark:border-white/[0.08]! dark:bg-white/[0.035]! dark:text-fg! dark:placeholder:text-fg-faint">
-                    <button style={hidden(search)} onclick={clearSearch} type="button"
-                        class="absolute top-1/2 right-2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.07] dark:hover:text-fg"
-                        aria-label="Clear search">
-                        <span class="text-sm leading-none">×</span>
-                    </button>
-                </div>
+                <ListSearch placeholder="Search resources" bind:search onchange={pages.toFirst} />
 
                 <div class="flex flex-wrap items-center gap-2">
                     <TableDropdown panelClass="w-64! overflow-hidden! p-0!" multiselectable>
@@ -454,16 +378,7 @@
                                             <button type="button" class="listbox-option"
                                                 onclick={() => toggleFilter(group.key, option.value)}>
                                                 <span class="min-w-0 flex-1 truncate">{option.label}</span>
-                                                <span
-                                                    class={['flex size-4 shrink-0 items-center justify-center rounded-[5px] border', selected
-                                                        ? 'border-coollabs bg-coollabs text-white dark:border-brand dark:bg-brand dark:text-white'
-                                                        : 'border-neutral-300 bg-white dark:border-white/[0.14] dark:bg-white/[0.045]']}>
-                                                    <svg style={hidden(selected)} class="size-3"
-                                                        viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                                                        <path d="m2.25 6.15 2.35 2.3 5.15-5" stroke="currentColor"
-                                                            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-                                                    </svg>
-                                                </span>
+                                                <CheckMark {selected} />
                                             </button>
                                         {/each}
                                     </div>
@@ -479,32 +394,7 @@
                     </TableDropdown>
 
                     <div class={viewMode === 'grid' ? '' : 'min-[769px]:hidden'}>
-                        <TableDropdown panelClass="w-48!">
-                            {#snippet trigger(open)}
-                                <button type="button" class="button" aria-haspopup="listbox" aria-expanded={open}>
-                                    <svg class="size-3.5 opacity-65" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                        <path d="M8 5v14m0 0-3-3m3 3 3-3M16 19V5m0 0-3 3m3-3 3 3"
-                                            stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
-                                            stroke-linejoin="round" />
-                                    </svg>
-                                    Sort
-                                </button>
-                            {/snippet}
-                            {#snippet children(close)}
-                                {#each sortOptions as option (option.value)}
-                                    <button type="button"
-                                        class="listbox-option"
-                                        onclick={() => { sortBy = option.value; close(); page_ = 1; }}>
-                                        <span class="flex-1">{option.label}</span>
-                                        <svg style={hidden(sortBy === option.value)} class="size-3.5 text-black dark:text-fg"
-                                            viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                                            <path d="m2.5 6.25 2.1 2.1 4.9-5" stroke="currentColor"
-                                                stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
-                                        </svg>
-                                    </button>
-                                {/each}
-                            {/snippet}
-                        </TableDropdown>
+                        <ListSort options={sortOptions} bind:sortBy panelClass="w-48!" onchange={pages.toFirst} />
                     </div>
 
                     <CanvasViewToggle {viewMode} canvasUrl={environment.canvasUrl} onchange={setViewMode} />
@@ -515,15 +405,15 @@
                 class="overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.05]">
                 <div
                     class="environment-resource-grid border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[11px] font-medium text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint">
-                    <SortHeader label="Resource" asc="name-asc" desc="name-desc" bind:sortBy then={() => (page_ = 1)} />
-                    <SortHeader label="Type" asc="type-asc" desc="type-desc" bind:sortBy then={() => (page_ = 1)} class="resource-type" />
-                    <SortHeader label="Status" asc="status-asc" desc="status-desc" bind:sortBy then={() => (page_ = 1)} />
-                    <SortHeader label="Domain" asc="domain-asc" desc="domain-desc" bind:sortBy then={() => (page_ = 1)} class="resource-domain" />
-                    <SortHeader label="Server" asc="server-asc" desc="server-desc" bind:sortBy then={() => (page_ = 1)} class="resource-server" />
+                    <SortHeader label="Resource" asc="name-asc" desc="name-desc" bind:sortBy then={pages.toFirst} />
+                    <SortHeader label="Type" asc="type-asc" desc="type-desc" bind:sortBy then={pages.toFirst} class="resource-type" />
+                    <SortHeader label="Status" asc="status-asc" desc="status-desc" bind:sortBy then={pages.toFirst} />
+                    <SortHeader label="Domain" asc="domain-asc" desc="domain-desc" bind:sortBy then={pages.toFirst} class="resource-domain" />
+                    <SortHeader label="Server" asc="server-asc" desc="server-desc" bind:sortBy then={pages.toFirst} class="resource-server" />
                     <div class="resource-tags">Tags</div>
                 </div>
 
-                {#each paginatedResources as item (item.uuid)}
+                {#each pages.shown as item (item.uuid)}
                     <div
                         class="environment-resource-grid group relative min-h-14 items-center border-b border-neutral-200 px-4 py-2.5 transition-colors last:border-b-0 hover:bg-neutral-50 dark:border-white/[0.07] dark:hover:bg-white/[0.025]">
                         <AppLink href={item.hrefLink} class="absolute inset-0" aria-label="Open {item.name}"></AppLink>
@@ -563,7 +453,7 @@
                         <div class="min-w-0">
                             <!-- components/status-badge.blade.php (dynamic, as="button") -->
                             <button type="button" class="{badgeClasses} {badgeInteractive} table-filter-value table-filter-badge"
-                                onclick={() => toggleFilter('statusFilters', statusState(item))}
+                                onclick={() => toggleFilter('statusFilters', statusLabel(item))}
                                 title="{statusTitle(item)} · Filter by {statusLabel(item)}">
                                 <span class="size-1.5 shrink-0 rounded-full {statusDotClass(item)}"></span>
                                 <span class="truncate">{statusLabel(item)}</span>
@@ -600,13 +490,13 @@
 
                 {@render noMatches(false)}
                 <ClientPagination total={filteredResources.length} show={filteredResources.length > 0}
-                    {summary} bind:page={page_} {totalPages} onpagesize={setPageSize}
+                    summary={pages.summary} bind:page={pages.page} totalPages={pages.totalPages} onpagesize={pages.resize}
                     storageKey="coolify.page-size.environment-resources" />
             </div>
 
             <div style={hidden(viewMode === 'grid')}>
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    {#each paginatedResources as item (item.uuid)}
+                    {#each pages.shown as item (item.uuid)}
                         <article
                             class="group relative flex min-h-28 flex-col rounded-xl border border-neutral-200 bg-white p-3 shadow-sm transition-all hover:-translate-y-px hover:border-neutral-300 hover:shadow-md dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]">
                             <AppLink href={item.hrefLink} class="absolute inset-0 rounded-xl" aria-label="Open {item.name}"></AppLink>
@@ -650,7 +540,7 @@
                 {@render noMatches(true)}
                 <ClientPagination total={filteredResources.length} show={filteredResources.length > 0}
                     class="mt-3 rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.05]"
-                    {summary} bind:page={page_} {totalPages} onpagesize={setPageSize}
+                    summary={pages.summary} bind:page={pages.page} totalPages={pages.totalPages} onpagesize={pages.resize}
                     storageKey="coolify.page-size.environment-resources" />
             </div>
         {/if}

@@ -290,3 +290,22 @@ describe('volume backups', function () {
             ->assertJsonValidationErrors(['s3_storage_uuid']);
     });
 });
+
+it('returns the same validation error for missing and other-team primary backup storage', function (string $method) {
+    $url = "/api/v1/databases/{$this->database->uuid}/backups";
+    if ($method === 'PATCH') {
+        $backup = $this->withHeaders($this->headers)->postJson($url, ['frequency' => 'daily'])->assertCreated();
+        $url .= '/'.$backup->json('uuid');
+    }
+
+    foreach (['missing', $this->otherTeamS3->uuid] as $uuid) {
+        $this->withHeaders($this->headers)->json($method, $url, [
+            'frequency' => 'daily',
+            'save_s3' => true,
+            's3_storage_uuid' => $uuid,
+        ])->assertUnprocessable()->assertExactJson([
+            'message' => 'Validation failed.',
+            'errors' => ['s3_storage_uuid' => ['The selected s3 storage uuid is invalid.']],
+        ]);
+    }
+})->with(['POST', 'PATCH']);

@@ -143,6 +143,26 @@ test('a server is not released when the owner marker is its own claim or missing
     'marker without claim id' => '{"instance_url":"https://coolify-b.test"}',
 ]);
 
+test('a server that this instance sent without a known result is released by a newer claim of the target', function (string $claimedAt, bool $releases) {
+    $this->server->forceFill(['server_metadata' => ['migration' => [
+        'status' => 'unknown', 'export_id' => 'export-1', 'started_at' => now()->toIso8601String(),
+    ]]])->save();
+
+    $released = app(ServerTransferClaimer::class)->releaseIfClaimedElsewhere($this->server->fresh(), json_encode([
+        'claim_id' => 'claim-of-the-target',
+        'instance_url' => 'https://8.8.8.8',
+        'claimed_at' => $claimedAt,
+    ]));
+
+    $server = $this->server->fresh();
+    expect($released)->toBe($releases)
+        ->and($server->isTransferredAway())->toBe($releases)
+        ->and(data_get($server->server_metadata, 'migration.status'))->toBe($releases ? 'succeeded' : 'unknown');
+})->with([
+    'claimed after the transfer started' => [now()->addMinute()->toIso8601String(), true],
+    'left over from before the transfer' => [now()->subDay()->toIso8601String(), false],
+]);
+
 test('a server that this instance never claimed ignores the owner marker', function () {
     $released = app(ServerTransferClaimer::class)->releaseIfClaimedElsewhere($this->server, json_encode([
         'claim_id' => 'left-over-claim-of-a-deleted-instance',

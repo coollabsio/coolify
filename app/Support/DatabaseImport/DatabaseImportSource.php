@@ -16,6 +16,8 @@ readonly class DatabaseImportSource
         public bool $keepOwners = false,
         public ?string $sqliteDatabase = null,
         public bool $restoreMysqlUsers = false,
+        public ?string $postgresDatabase = null,
+        public bool $createDatabase = false,
     ) {
         // 's3-upload' is a browser upload to the instance's import storage (only the import form uses it).
         if (! in_array($type, ['upload', 's3', 'server', 's3-upload'], true)) {

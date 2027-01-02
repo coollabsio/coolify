@@ -30,7 +30,7 @@ class ServerTransferController extends Controller
 
     #[OA\Post(
         summary: 'Migrate server to another Coolify instance',
-        description: 'Start a transfer in the background: export this server, import and claim it on the target instance (with the given token), then disable automations here. All secrets of the server, also locked environment variables, are sent to the target. Follow the progress with GET /servers/{uuid}/transfer. The target URL must use https. Requires read:sensitive and write, and the owner role of the server team.',
+        description: 'Start a transfer in the background: export this server, import and claim it on the target instance (with the given token), then disable automations here. All secrets of the server, also locked environment variables, are sent to the target. Follow the progress with GET /servers/{uuid}/transfer. The target URL must use https. Requires read:sensitive, write, and deploy, and the owner role of the server team.',
         path: '/servers/{uuid}/migrate',
         operationId: 'migrate-server-between-instances',
         security: [['bearerAuth' => []]],
@@ -44,13 +44,13 @@ class ServerTransferController extends Controller
                 required: ['target_url', 'target_token'],
                 properties: [
                     new OA\Property(property: 'target_url', type: 'string', example: 'https://coolify-b.example.com'),
-                    new OA\Property(property: 'target_token', type: 'string', description: 'API token on the target instance (root or write)'),
+                    new OA\Property(property: 'target_token', type: 'string', description: 'API token on the target instance (root, or write and deploy)'),
                 ]
             )
         ),
         responses: [
             new OA\Response(response: 202, description: 'Transfer started'),
-            new OA\Response(response: 403, description: 'Missing sensitive permission or not an owner of the server team'),
+            new OA\Response(response: 403, description: 'Missing the read:sensitive or deploy permission, or not an owner of the server team'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
             new OA\Response(response: 422, description: 'Validation or remote import failed'),
         ]
@@ -107,7 +107,7 @@ class ServerTransferController extends Controller
         } catch (ThrottleRequestsException $e) {
             throw $e;
         } catch (Throwable $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
+            return response()->json(['message' => userErrorMessage($e)], 422);
         }
 
         $server->refresh();
@@ -348,7 +348,7 @@ class ServerTransferController extends Controller
         } catch (ThrottleRequestsException $e) {
             throw $e;
         } catch (Throwable $e) {
-            $payload = ['message' => $e->getMessage()];
+            $payload = ['message' => userErrorMessage($e)];
             if ($e instanceof ValidationException) {
                 $payload['errors'] = $e->errors();
             }
@@ -433,7 +433,7 @@ class ServerTransferController extends Controller
                 targetInstanceUrl: filled($targetInstanceUrl) ? $targetInstanceUrl : null,
             );
         } catch (Throwable $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
+            return response()->json(['message' => userErrorMessage($e)], 422);
         }
 
         auditLog('api.server.transfer_complete', [

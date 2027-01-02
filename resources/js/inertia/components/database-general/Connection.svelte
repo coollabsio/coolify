@@ -24,6 +24,7 @@
     import Listbox from '@/components/ui/Listbox.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import { sectionRequest } from '@/components/resource/section';
+    import { onPropReload } from '@/lib/propReload';
 
     let { connection, hidden, canUpdate, urls }: {
         connection: ConnectionData;
@@ -37,9 +38,11 @@
     const ssl = $derived(connection.ssl);
 
     // The Livewire properties enableSsl / sslMode; a reload of the props replaces them.
-    let enableSsl = $state<string>('false');
-    let sslMode = $state<string | null>(null);
-    $effect(() => {
+    // svelte-ignore state_referenced_locally
+    let enableSsl = $state<string>(connection.ssl?.enabled ? 'true' : 'false');
+    // svelte-ignore state_referenced_locally
+    let sslMode = $state<string | null>(connection.ssl?.mode ?? null);
+    onPropReload('sectionProps', () => {
         enableSsl = ssl?.enabled ? 'true' : 'false';
         sslMode = ssl?.mode ?? null;
     });

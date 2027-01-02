@@ -10,7 +10,7 @@ use App\Actions\Server\Patching\StartServerReboot;
 
 /**
  * Package updates and the reboot of a server, from the saved result of the last patch check.
- * The component must have a public `$server` and authorize `update` before it calls these methods.
+ * The component must have a public `$server` and a `loadResult()` method, and authorize `update` before it calls these methods.
  */
 trait ManagesServerPackageUpdates
 {
@@ -18,7 +18,11 @@ trait ManagesServerPackageUpdates
     {
         try {
             $this->authorize('update', $this->server);
-            StartServerReboot::run($this->server);
+            try {
+                StartServerReboot::run($this->server);
+            } finally {
+                $this->loadResult();
+            }
             $this->dispatch('success', StartServerReboot::STARTED_MESSAGE);
         } catch (\Throwable $e) {
             return handleError($e, $this);

@@ -1,0 +1,19 @@
+# Added after docker-compose.dev-go.yml by scripts/dev start:go:sqlite and run:go:sqlite: the data is in files, as in
+# docker-compose.sqlite.yml, so no PostgreSQL and no Redis runs. Their volumes stay for the next start with PostgreSQL.
+services:
+  coolify:
+    environment:
+      DB_CONNECTION: sqlite
+      DB_DATABASE: /var/www/html/storage/app/sqlite/coolify.sqlite
+      # Only for "php artisan", which seeds the database: it cannot use the files that replace Redis for Go.
+      CACHE_DRIVER: array
+      QUEUE_CONNECTION: "null"
+      APP_MAINTENANCE_STORE: array
+    volumes:
+      - sqlite_data:/var/www/html/storage/app/sqlite
+    depends_on: !reset null
+  postgres: !reset null
+  redis: !reset null
+
+volumes:
+  sqlite_data:

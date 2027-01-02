@@ -4,8 +4,7 @@
     // deployment page: its links select a deployment (onselect) instead of opening it. The search, the filters, the
     // sort, and the page are client state; each change and the live refresh of the first page (DeploymentQueueChanged
     // of the team, or every 5 s without Reverb) read DeploymentController::history().
-    import { onDestroy, onMount, untrack } from 'svelte';
-    import { page } from '@inertiajs/svelte';
+    import { onDestroy, onMount } from 'svelte';
     import { listenTeamEvent } from '@/components/server/api';
     import { livePoll } from '@/lib/livePoll';
     import AppLink from '@/components/ui/AppLink.svelte';
@@ -16,12 +15,16 @@
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import TablePagination from '@/components/ui/TablePagination.svelte';
     import TableFilter from '@/components/ui/table/Filter.svelte';
+    import FilterOption from '@/components/ui/table/FilterOption.svelte';
     import TableLoading from '@/components/ui/table/Loading.svelte';
     import TableSearch from '@/components/ui/table/Search.svelte';
     import TableSort from '@/components/ui/table/Sort.svelte';
     import SortHeader from '@/components/ui/table/SortHeader.svelte';
     import TableToolbar from '@/components/ui/table/Toolbar.svelte';
-    import type { DeploymentUrls, FilterOption, HistoryPage, HistoryProps } from './types';
+    import type { DeploymentUrls, FilterOption as Option, HistoryPage, HistoryProps } from './types';
+    import { onPropReload } from '@/lib/propReload';
+    import { currentTeamId } from '@/lib/realtime';
+    import { requestJson } from '@/lib/http';
 
     let {
         history,
@@ -75,23 +78,14 @@
             query.set('pull_request_id', pullRequestId);
         }
         filters.forEach((filter) => query.append('filters[]', filter));
-        try {
-            const response = await fetch(`${urls.history}?${query}`, { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' });
-            if (id !== requestId) {
-                return;
-            }
-            if (response.ok) {
-                const body = (await response.json()) as HistoryPage;
-                if (id === requestId) {
-                    current = body;
-                }
-            }
-        } catch {
-            // A failed poll keeps the rows, like a failed Livewire poll.
-        } finally {
-            if (id === requestId) {
-                pending = null;
-            }
+        // A failed poll keeps the rows, like a failed Livewire poll.
+        const body = await requestJson<HistoryPage>(`${urls.history}?${query}`, { quiet: action === 'poll' });
+        if (id !== requestId) {
+            return;
+        }
+        pending = null;
+        if (body) {
+            current = body;
         }
     }
 
@@ -181,11 +175,11 @@
     }
 
     // The live refresh of the first page (wire:poll.5000ms only while skip is 0): DeploymentQueueChanged of the team
-    // (it names no deployment, so members without access to an application learn nothing about it) and the
-    // ServiceChecked team event, or every 5 s without Reverb.
+    // (it names no deployment, so members without access to an application learn nothing about it), or every 5 s
+    // without Reverb.
     let stopPolling: () => void = () => {};
     onMount(() => {
-        const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
+        const teamId = currentTeamId();
         stopPolling = livePoll({
             refresh: () => {
                 if (skip === 0) {
@@ -195,10 +189,7 @@
             interval: 5000,
             // The duration of a running deployment comes from the server, so it needs the 5 s poll also with Reverb.
             keepPolling: () => current.rows.some((deployment) => deployment.status === 'in_progress'),
-            listen: (refresh) => [
-                listenTeamEvent(teamId, 'DeploymentQueueChanged', refresh),
-                listenTeamEvent(teamId, 'ServiceChecked', () => void load('poll')),
-            ],
+            listen: (refresh) => [listenTeamEvent(teamId, 'DeploymentQueueChanged', refresh)],
         });
     });
     onDestroy(() => {
@@ -207,12 +198,7 @@
     });
 
     // Livewire Index::mount(): an invalid ?pull_request_id= was cleared on the server (the toast is a flash).
-    $effect(() => {
-        void history;
-        untrack(() => {
-            current = history;
-        });
-    });
+    onPropReload('history', () => (current = history));
 
     // The embedded history fits as many rows as the column has room for on 2xl screens, else 3 (fit() of the Blade).
     let root = $state<HTMLDivElement>();
@@ -267,18 +253,10 @@
     const navigate = $derived(!embedded);
 </script>
 
-{#snippet checkboxOption(option: FilterOption, truncate: boolean)}
-    {@const selected = filters.includes(option.value)}
-    <button type="button" class="listbox-option" role="option" aria-selected={selected ? 'true' : 'false'} onclick={() => toggleFilter(option.value)}>
+{#snippet checkboxOption(option: Option, truncate: boolean)}
+    <FilterOption selected={filters.includes(option.value)} onclick={() => toggleFilter(option.value)}>
         <span class={truncate ? 'truncate' : undefined}>{option.label}</span>
-        <span class={['flex size-4 shrink-0 items-center justify-center rounded-[5px] border', selected ? 'border-coollabs bg-coollabs text-white dark:border-brand dark:bg-brand dark:text-white' : 'border-neutral-300 bg-white dark:border-white/[0.14] dark:bg-white/[0.045]']}>
-            {#if selected}
-                <svg class="size-3" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                    <path d="m2.25 6.15 2.35 2.3 5.15-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-                </svg>
-            {/if}
-        </span>
-    </button>
+    </FilterOption>
 {/snippet}
 
 {#snippet groupLabel(label: string)}

@@ -46,7 +46,8 @@ test('the deploy canvas page lists the service template logos for the service st
 
     preg_match('/<script type="application\/json" data-deploy-canvas-service-logos>(.*?)<\/script>/s', $html, $matches);
     $logos = json_decode($matches[1] ?? '', true);
-    expect($logos[$key][0])->toBe(service_logo_urls(data_get($template, 'logo'))['logo']);
+    expect($logos[$key][0])->toBe(service_logo_urls(data_get($template, 'logo'))['logo'])
+        ->and($logos['ghost'][2])->toBe(service_logo_urls('svgs/ghost.svg')['logo_dark']);
 });
 
 test('guests cannot call the canvas api', function () {

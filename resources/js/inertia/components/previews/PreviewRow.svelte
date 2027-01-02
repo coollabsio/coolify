@@ -50,7 +50,7 @@
     <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div class="flex min-w-0 items-center gap-3">
             <div
-                class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 font-mono text-xs font-semibold text-neutral-600 ring-1 ring-neutral-200 dark:bg-white/[0.05] dark:text-fg-dim dark:ring-white/[0.07]">
+                class="flex h-9 min-w-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 px-1 font-mono text-xs font-semibold text-neutral-600 ring-1 ring-neutral-200 dark:bg-white/[0.05] dark:text-fg-dim dark:ring-white/[0.07]">
                 #{preview.pullRequestId}
             </div>
             <div class="min-w-0">

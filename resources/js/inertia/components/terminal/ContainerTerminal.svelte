@@ -15,7 +15,7 @@
     // livewire/project/shared/execute-container-command.blade.php without the heading and the sidebar: the container
     // picker (or the server) in the toolbar, the mode and theme selectors, and the terminal.
     import { onMount } from 'svelte';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import Empty from '@/components/ui/Empty.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import { clickOutside } from '@/lib/shell.svelte';

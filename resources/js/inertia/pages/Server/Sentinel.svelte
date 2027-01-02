@@ -30,9 +30,10 @@
     // The actions answer JSON (Web\Server\ServerSentinelController); the status refreshes every 10 s and on the
     // SentinelRestarted / SentinelSynchronized team events.
     import { router } from '@inertiajs/svelte';
-    import { tick, untrack } from 'svelte';
+    import { tick } from 'svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
-    import { listenTeamEvent, requestJson, showToasts, type ServerToast } from '@/components/server/api';
+    import { listenTeamEvent } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import type { ServerLayoutData } from '@/components/server/types';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
@@ -45,7 +46,9 @@
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
-    import { toast } from '@/lib/toast';
+    import { showToasts, toast, type ServerToast } from '@/lib/toast';
+    import { formState } from '@/lib/formState.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     let { serverLayout, functional, teamId, sentinel }: {
         serverLayout: ServerLayoutData;
@@ -69,28 +72,24 @@
         logArchiveRetentionDays: '',
         isSentinelPullEnabled: false,
     };
-    let form = $state<SentinelForm>({ ...emptyForm });
-    // The values the server last saw (the Livewire snapshot that wire:dirty compares with).
-    let snapshot = $state<SentinelForm>({ ...emptyForm });
-    let status = $state('out_of_sync');
-    let pushProblem = $state<string | null>(null);
+    const { form, snapshot, isDirty, isFormDirty, load, markSaved } = formState(() => sentinel?.form ?? emptyForm);
+    // svelte-ignore state_referenced_locally
+    let status = $state(sentinel?.state.status ?? 'out_of_sync');
+    // svelte-ignore state_referenced_locally
+    let pushProblem = $state<string | null>(sentinel?.state.pushProblem ?? null);
     let restartRequestedAt: number | null = null;
     let saving = $state(false);
     let running = $state<string | null>(null);
     let customImage = $state('');
 
-    $effect.pre(() => {
-        const next = sentinel;
-        untrack(() => {
-            if (!next) {
-                return;
-            }
-            form = { ...next.form };
-            snapshot = { ...next.form };
-            status = next.state.status;
-            pushProblem = next.state.pushProblem;
-            restartRequestedAt = null;
-        });
+    onPropReload('sentinel', () => {
+        if (!sentinel) {
+            return;
+        }
+        load();
+        status = sentinel.state.status;
+        pushProblem = sentinel.state.pushProblem;
+        restartRequestedAt = null;
     });
 
     $effect(() => {
@@ -98,10 +97,8 @@
     });
 
     /** The x-unsaved-bar targets. */
-    type TextField = 'sentinelCustomUrl' | 'sentinelToken' | 'logArchiveMaxFileMb' | 'logArchiveMaxTotalMb' | 'logArchiveRetentionDays';
-    const textFields: TextField[] = ['sentinelCustomUrl', 'sentinelToken', 'logArchiveMaxFileMb', 'logArchiveMaxTotalMb', 'logArchiveRetentionDays'];
-    const isDirty = (field: TextField): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
-    const formDirty = $derived(textFields.some((field) => isDirty(field)));
+    const textFields: (keyof SentinelForm)[] = ['sentinelCustomUrl', 'sentinelToken', 'logArchiveMaxFileMb', 'logArchiveMaxTotalMb', 'logArchiveRetentionDays'];
+    const formDirty = $derived(isFormDirty(textFields));
 
     const statusLabel = $derived(({ restarting: 'Restarting', waiting: 'Waiting for first report', in_sync: 'In sync' } as Record<string, string>)[status] ?? 'Out of sync');
     const statusType = $derived<StatusBadgeType>(status === 'in_sync' ? 'success' : status === 'out_of_sync' ? 'warning' : 'neutral');
@@ -138,8 +135,7 @@
             setRestarting();
         }
         if (answer.form && syncForm) {
-            form = { ...answer.form };
-            snapshot = { ...answer.form };
+            load(answer.form);
         }
         showToasts(answer.toasts);
     }
@@ -149,7 +145,7 @@
             return;
         }
         const sent = { ...form };
-        snapshot = { ...sent };
+        markSaved();
         saving = true;
         try {
             apply(await requestJson<ActionAnswer>(sentinel.urls.save, { method: 'POST', data: sent }));
@@ -203,7 +199,7 @@
         if (status === 'restarting' && restartRequestedAt !== null && restartRequestedAt > Date.now() - sentinel.restartTimeoutSeconds * 1000) {
             return;
         }
-        const next = await requestJson<SentinelState>(sentinel.urls.status);
+        const next = await requestJson<SentinelState>(sentinel.urls.status, { quiet: true });
         if (next) {
             status = next.status;
             pushProblem = next.pushProblem;

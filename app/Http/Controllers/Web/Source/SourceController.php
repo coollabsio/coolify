@@ -107,6 +107,7 @@ class SourceController extends Controller
         $parameters = [$config['parameter'] => $source->uuid];
         if ($provider === 'github') {
             $parameters['previews'] = (int) (bool) $values['use_for_pull_request_previews'];
+            $parameters['deployments'] = (int) (bool) $values['use_for_github_deployments'];
             $parameters['runners'] = (int) (bool) $values['use_for_github_runners'];
         }
 
@@ -137,6 +138,7 @@ class SourceController extends Controller
                 'html_url' => 'https://github.com',
                 'api_url' => 'https://api.github.com',
                 'use_for_pull_request_previews' => true,
+                'use_for_github_deployments' => true,
                 'use_for_github_runners' => false,
             ], ! isCloud() && $user->can('makeSystemWide', GithubApp::class)),
             'gitlab' => $form('gitlab', [

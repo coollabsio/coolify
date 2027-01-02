@@ -6,6 +6,7 @@ use App\Actions\Application\GetRollbackImages;
 use App\Actions\Application\QueueApplicationRollback;
 use App\Actions\Application\UpdateApplicationImageRetention;
 use App\Models\Application;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
@@ -51,7 +52,11 @@ class Rollback extends Component
     {
         $this->authorize('deploy', $this->application);
 
-        $result = QueueApplicationRollback::run($this->application, (string) $commit);
+        try {
+            $result = QueueApplicationRollback::run($this->application, (string) $commit);
+        } catch (AuthorizationException $e) {
+            return handleError($e, $this);
+        }
         if ($result['status'] === 'rejected') {
             $this->dispatch('error', 'Rollback did not start.', 'The commit is not a rollback image or a successful deployment of this application.');
 

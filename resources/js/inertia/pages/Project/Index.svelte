@@ -7,9 +7,15 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import CanvasViewToggle from '@/components/projects/CanvasViewToggle.svelte';
     import ClientPagination from '@/components/ui/ClientPagination.svelte';
+    import ListSearch from '@/components/ui/ListSearch.svelte';
+    import ListSearchEmpty from '@/components/ui/ListSearchEmpty.svelte';
+    import ListSort from '@/components/ui/ListSort.svelte';
     import CreateProjectForm from '@/components/projects/CreateProjectForm.svelte';
     import SortHeader from '@/components/ui/table/SortHeader.svelte';
+    import CheckMark from '@/components/ui/table/CheckMark.svelte';
     import TableDropdown from '@/components/ui/table/Dropdown.svelte';
+    import { listPages, sortRows } from '@/lib/clientList.svelte';
+    import { saveListView } from '@/lib/listView';
 
     type ProjectItem = {
         uuid: string;
@@ -37,8 +43,6 @@
     let viewMode = $state<ViewMode>(initialViewMode);
     let search = $state('');
     let sortBy = $state('name-asc');
-    let page = $state(1);
-    let pageSize = $state(12);
 
     let serverFilters = $state<string[]>([]);
     const serverOptions = $derived([...new Set(projects.flatMap((project) => project.serverNames))]
@@ -50,7 +54,7 @@
         serverFilters = serverFilters.includes(server)
             ? serverFilters.filter((name) => name !== server)
             : [...serverFilters, server];
-        page = 1;
+        pages.toFirst();
     }
 
     const sortOptions = [
@@ -60,29 +64,7 @@
         { value: 'environments-desc', label: 'Most environments' },
     ];
 
-    // x-model.debounce.150ms="search" x-on:input="page = 1": the page resets at once, the search 150 ms after
-    // the last keystroke.
-    let searchInput = $state<HTMLInputElement>();
-    let searchTimer: ReturnType<typeof setTimeout> | undefined;
-    function onSearchInput(event: Event & { currentTarget: HTMLInputElement }): void {
-        const value = event.currentTarget.value;
-        page = 1;
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => (search = value), 150);
-    }
-    $effect(() => () => clearTimeout(searchTimer));
-
-    function clearSearch(): void {
-        clearTimeout(searchTimer);
-        search = '';
-        page = 1;
-        if (searchInput) {
-            searchInput.value = '';
-        }
-    }
-
-    type SortValue = (project: ProjectItem) => string | number;
-    const sortValues: Record<string, SortValue> = {
+    const sortValues: Record<string, (project: ProjectItem) => string | number> = {
         name: (project) => project.name,
         server: (project) => project.serverNames[0] || '',
         resources: (project) => Number(project.resourceCount),
@@ -99,43 +81,14 @@
             }
             return !query || [project.name, project.description, ...project.serverNames].filter(Boolean).join(' ').toLowerCase().includes(query);
         });
-        const [column, direction] = sortBy.split('-');
-        const sortValue = sortValues[column] || sortValues.name;
-        const order = direction === 'desc' ? -1 : 1;
-        const compare = (first: string | number, second: string | number): number =>
-            typeof first === 'number' ? first - (second as number) : first.localeCompare(second as string);
-
-        return matches.sort((first, second) => order * compare(sortValue(first), sortValue(second)) || first.name.localeCompare(second.name));
+        return sortRows(matches, sortBy, sortValues);
     });
-    const totalPages = $derived(Math.max(1, Math.ceil(filteredProjects.length / pageSize)));
-    // The paginatedProjects getter of the Blade page moves the page back when the list got shorter.
-    $effect(() => {
-        if (page > totalPages) {
-            page = totalPages;
-        }
-    });
-    const currentPage = $derived(Math.min(page, totalPages));
-    const paginatedProjects = $derived(filteredProjects.slice((currentPage - 1) * pageSize, (currentPage - 1) * pageSize + pageSize));
-    const rangeStart = $derived(filteredProjects.length === 0 ? 0 : (currentPage - 1) * pageSize + 1);
-    const rangeEnd = $derived(Math.min(currentPage * pageSize, filteredProjects.length));
-    const summary = $derived(`${rangeStart}-${rangeEnd} of ${filteredProjects.length}`);
+    const pages = listPages(() => filteredProjects);
 
-    function setPageSize(size: number): void {
-        pageSize = size;
-        page = 1;
-    }
-
-    /** RemembersCanvasView::saveListView() of the Livewire page: a cookie that the next visit reads. */
     function setViewMode(mode: ViewMode): void {
         viewMode = mode;
-        page = 1;
-        const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
-        fetch(urls.saveView, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': token, 'X-Requested-With': 'XMLHttpRequest' },
-            body: JSON.stringify({ view: mode }),
-            credentials: 'same-origin',
-        }).catch(() => {});
+        pages.toFirst();
+        saveListView(urls.saveView, mode);
     }
 
     const plural = (count: number, word: string): string => (Number(count) === 1 ? word : `${word}s`);
@@ -172,18 +125,7 @@
             </Empty>
         {:else}
             <div class="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div class="relative w-full sm:max-w-sm">
-                    <Reicon name="search"
-                        class="pointer-events-none absolute top-1/2 left-2.5 z-10 size-3.5 -translate-y-1/2 text-neutral-400 dark:text-fg-faint" />
-                    <input bind:this={searchInput} oninput={onSearchInput} type="search"
-                        placeholder="Search projects"
-                        class="h-8! w-full rounded-lg! border-neutral-200! bg-white! py-0! pr-8! pl-8! text-[12px]! shadow-none! placeholder:text-neutral-400 focus:border-accent! focus:ring-0! dark:border-white/[0.08]! dark:bg-white/[0.035]! dark:text-fg! dark:placeholder:text-fg-faint">
-                    <button style:display={search ? null : 'none'} onclick={clearSearch} type="button"
-                        class="absolute top-1/2 right-2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.07] dark:hover:text-fg"
-                        aria-label="Clear search">
-                        <span class="text-sm leading-none">×</span>
-                    </button>
-                </div>
+                <ListSearch placeholder="Search projects" bind:search onchange={pages.toFirst} />
 
                 <div class="flex flex-wrap items-center gap-2">
                     {#if serverOptions.length > 0}
@@ -206,22 +148,13 @@
                                         {@const selected = serverFilters.includes(server)}
                                         <button type="button" class="listbox-option" aria-pressed={selected} onclick={() => toggleServerFilter(server)}>
                                             <span class="min-w-0 flex-1 truncate">{server}</span>
-                                            <span class={['flex size-4 shrink-0 items-center justify-center rounded-[5px] border', selected
-                                                ? 'border-coollabs bg-coollabs text-white dark:border-brand dark:bg-brand dark:text-white'
-                                                : 'border-neutral-300 bg-white dark:border-white/[0.14] dark:bg-white/[0.045]']}>
-                                                {#if selected}
-                                                    <svg class="size-3" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                                                        <path d="m2.25 6.15 2.35 2.3 5.15-5" stroke="currentColor"
-                                                            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-                                                    </svg>
-                                                {/if}
-                                            </span>
+                                            <CheckMark {selected} />
                                         </button>
                                     {/each}
                                 </div>
                                 <div class="border-t border-neutral-200 bg-white p-1 dark:border-white/10 dark:bg-raised">
                                     <button type="button" class="listbox-option justify-center! text-center!"
-                                        onclick={() => { serverFilters = []; page = 1; }}>
+                                        onclick={() => { serverFilters = []; pages.toFirst(); }}>
                                         Clear filters
                                     </button>
                                 </div>
@@ -230,33 +163,7 @@
                     {/if}
 
                     <div class={viewMode === 'grid' ? '' : 'min-[641px]:hidden'}>
-                        <TableDropdown panelClass="w-52!">
-                            {#snippet trigger(open)}
-                                <button type="button" class="button" aria-haspopup="listbox" aria-expanded={open}>
-                                    <svg class="size-3.5 opacity-65" viewBox="0 0 24 24" fill="none"
-                                        aria-hidden="true">
-                                        <path d="M8 5v14m0 0-3-3m3 3 3-3M16 19V5m0 0-3 3m3-3 3 3"
-                                            stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
-                                            stroke-linejoin="round" />
-                                    </svg>
-                                    Sort
-                                </button>
-                            {/snippet}
-                            {#snippet children(close)}
-                                {#each sortOptions as option (option.value)}
-                                    <button type="button"
-                                        class="listbox-option"
-                                        onclick={() => { sortBy = option.value; close(); page = 1; }}>
-                                        <span class="flex-1">{option.label}</span>
-                                        <svg style:display={sortBy === option.value ? null : 'none'} class="size-3.5 text-black dark:text-fg"
-                                            viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                                            <path d="m2.5 6.25 2.1 2.1 4.9-5" stroke="currentColor"
-                                                stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
-                                        </svg>
-                                    </button>
-                                {/each}
-                            {/snippet}
-                        </TableDropdown>
+                        <ListSort options={sortOptions} bind:sortBy onchange={pages.toFirst} />
                     </div>
 
                     <CanvasViewToggle {viewMode} canvasUrl={urls.canvas} onchange={setViewMode} />
@@ -265,7 +172,7 @@
 
             <div style:display={viewMode === 'grid' ? null : 'none'}>
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    {#each paginatedProjects as project (project.uuid)}
+                    {#each pages.shown as project (project.uuid)}
                         <article
                             class="group relative flex min-h-28 flex-col rounded-xl border border-neutral-200 bg-white p-3 shadow-sm transition-all hover:-translate-y-px hover:border-neutral-300 hover:shadow-md dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]">
                             <AppLink href={project.href} class="absolute inset-0 rounded-xl"
@@ -319,7 +226,7 @@
                 </div>
                 <ClientPagination total={filteredProjects.length} show={filteredProjects.length > 0}
                     class="mt-3 rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.05]"
-                    {summary} bind:page {totalPages} onpagesize={setPageSize}
+                    summary={pages.summary} bind:page={pages.page} totalPages={pages.totalPages} onpagesize={pages.resize}
                     storageKey="coolify.page-size.projects" options={[12, 24, 48, 96]} />
             </div>
 
@@ -327,16 +234,16 @@
                 class="overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.05]">
                 <div
                     class="projects-table-grid border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[11px] font-medium text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint">
-                    <SortHeader label="Project" asc="name-asc" desc="name-desc" bind:sortBy then={() => (page = 1)} />
-                    <SortHeader label="Contents" asc="resources-asc" desc="resources-desc" first="desc" bind:sortBy then={() => (page = 1)} />
-                    <SortHeader label="Server" asc="server-asc" desc="server-desc" bind:sortBy then={() => (page = 1)} />
-                    <SortHeader label="Created" asc="created-asc" desc="created-desc" first="desc" bind:sortBy then={() => (page = 1)} />
-                    <SortHeader label="Description" asc="description-asc" desc="description-desc" bind:sortBy then={() => (page = 1)}
+                    <SortHeader label="Project" asc="name-asc" desc="name-desc" bind:sortBy then={pages.toFirst} />
+                    <SortHeader label="Contents" asc="resources-asc" desc="resources-desc" first="desc" bind:sortBy then={pages.toFirst} />
+                    <SortHeader label="Server" asc="server-asc" desc="server-desc" bind:sortBy then={pages.toFirst} />
+                    <SortHeader label="Created" asc="created-asc" desc="created-desc" first="desc" bind:sortBy then={pages.toFirst} />
+                    <SortHeader label="Description" asc="description-asc" desc="description-desc" bind:sortBy then={pages.toFirst}
                         class="project-description" />
                     <span class="text-right">Actions</span>
                 </div>
 
-                {#each paginatedProjects as project (project.uuid)}
+                {#each pages.shown as project (project.uuid)}
                     <div
                         class="projects-table-grid group min-h-14 items-center border-b border-neutral-200 px-4 py-2.5 transition-colors last:border-b-0 hover:bg-neutral-50 dark:border-white/[0.07] dark:hover:bg-white/[0.025]">
                         <div class="flex min-w-0 items-center gap-3">
@@ -394,18 +301,13 @@
                     </div>
                 {/each}
                 <ClientPagination total={filteredProjects.length} show={filteredProjects.length > 0}
-                    {summary} bind:page {totalPages} onpagesize={setPageSize}
+                    summary={pages.summary} bind:page={pages.page} totalPages={pages.totalPages} onpagesize={pages.resize}
                     storageKey="coolify.page-size.projects" options={[12, 24, 48, 96]} />
             </div>
 
-            <div style:display={filteredProjects.length === 0 ? null : 'none'}
-                class="flex min-h-52 flex-col items-center justify-center rounded-xl border border-neutral-200 bg-white px-6 text-center dark:border-white/[0.08] dark:bg-white/[0.05]">
-                <Reicon name="search" class="mb-3 size-6 text-neutral-300 dark:text-fg-faint" />
-                <p class="text-[13px] font-medium">No matching projects</p>
-                <p class="mt-1 text-[12px] text-neutral-500 dark:text-fg-dim">
-                    Try a different search.
-                </p>
-            </div>
+            {#if filteredProjects.length === 0}
+                <ListSearchEmpty title="No matching projects" />
+            {/if}
         {/if}
     </div>
 </div>

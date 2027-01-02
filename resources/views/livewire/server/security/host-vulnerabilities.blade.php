@@ -48,7 +48,7 @@
                     @endif
                     @if ($hostScanAvailable)
                         @can('update', $server)
-                            <x-forms.button type="button" wire:click="scanHostPackages" :disabled="$hostScanRunning">
+                            <x-forms.button type="button" wire:click="scanHostPackages" :disabled="$hostScanRunning || $rebooting">
                                 @if ($hostScanRunning)
                                     <x-loading compact />
                                     Scanning…
@@ -62,7 +62,7 @@
                 </x-slot:actions>
             @endif
 
-            @if (! $hostScanAvailable && ! $hostScan)
+            @if (! $hostScanAvailable && ! $hostScan && ! $rebooting)
                 <div class="p-4">
                     <x-empty size="sm" icon-name="shield-alert" :title="'Image scanning is off for '.$server->name.'.'"
                         description="Enable image scanning below to also scan the operating system packages of this server.">
@@ -72,7 +72,7 @@
                     </x-empty>
                 </div>
             @else
-                <div class="flex flex-col gap-3 p-4" @if ($hostScanRunning) wire:poll.10s="loadResult" @endif>
+                <div class="flex flex-col gap-3 p-4" @if ($hostScanRunning || $rebooting) wire:poll.10s="loadResult" @endif>
                     <div class="flex flex-wrap items-center gap-2 text-sm text-neutral-600 dark:text-fg-dim">
                         <span>
                             Last scan:
@@ -102,7 +102,11 @@
                         </p>
                     @endif
 
-                    @if ($rebootRequired)
+                    @if ($rebooting)
+                        <x-callout type="info" title="Server is rebooting">
+                            It is back in a few minutes. Coolify then checks it again and updates this page.
+                        </x-callout>
+                    @elseif ($rebootRequired)
                         <x-callout type="warning" title="Reboot required">
                             <div class="flex flex-wrap items-center justify-between gap-3">
                                 <span>

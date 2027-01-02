@@ -50,3 +50,13 @@ it('builds the verification link from the instance URL, not the request host', f
     $this->actingAs($user)->get($url)->assertRedirect();
     expect($user->refresh()->email_verified_at)->not->toBeNull();
 });
+
+it('answers 422 with the reason when the instance has no email settings', function () {
+    InstanceSettings::findOrFail(0)->update(['smtp_enabled' => false, 'resend_enabled' => false]);
+    Once::flush();
+    $user = User::factory()->create(['email_verified_at' => null]);
+
+    $this->actingAs($user)->postJson(route('verify.resend'))
+        ->assertUnprocessable()
+        ->assertJsonPath('toast', ['type' => 'error', 'title' => 'No email settings found.']);
+});

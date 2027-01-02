@@ -10,6 +10,7 @@ use App\Enums\ProxyTypes;
 use App\Exceptions\DeploymentException;
 use App\Rules\ValidIpAllowlist;
 use App\Services\Access\AccessResolver;
+use App\Services\Access\BuildServerAccess;
 use App\Services\ApplicationLoadBalancer;
 use App\Services\ComposeIncludeFlattener;
 use App\Services\ConfigurationGenerator;
@@ -30,6 +31,7 @@ use App\Traits\HasImageScans;
 use App\Traits\HasMaintenancePage;
 use App\Traits\HasMetrics;
 use App\Traits\HasNoindexDomains;
+use App\Traits\HasResourceLinks;
 use App\Traits\HasSafeStringAttribute;
 use App\Traits\HasSecretManager;
 use App\Traits\HasStars;
@@ -195,7 +197,7 @@ class Application extends BaseModel
     public const MAX_STICKY_SESSION_MAX_AGE = 365 * 24 * 60 * 60;
 
     /** @use HasFactory<ApplicationFactory> */
-    use Auditable, ClearsGlobalSearchCache, HasComposeVolumeWarnings, HasConfiguration, HasFactory, HasImageScans, HasMaintenancePage, HasMetrics, HasNoindexDomains, HasSafeStringAttribute, HasSecretManager, HasStars, ReleasesManagedDnsRecords, ScopedByAccessGrants, SoftDeletes;
+    use Auditable, ClearsGlobalSearchCache, HasComposeVolumeWarnings, HasConfiguration, HasFactory, HasImageScans, HasMaintenancePage, HasMetrics, HasNoindexDomains, HasResourceLinks, HasSafeStringAttribute, HasSecretManager, HasStars, ReleasesManagedDnsRecords, ScopedByAccessGrants, SoftDeletes;
 
     public const MAX_DOCKER_COMPOSE_SIZE_BYTES = 5 * 1024 * 1024;
 
@@ -453,6 +455,9 @@ class Application extends BaseModel
             ]);
         });
         static::saving(function ($application) {
+            if (! $application->exists || $application->isDirty(BuildServerAccess::APPLICATION_FIELDS)) {
+                BuildServerAccess::authorizeChange($application);
+            }
             if ($application->isDirty('docker_compose_raw')) {
                 EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($application, $application->getOriginal('docker_compose_raw'), $application->docker_compose_raw);
             }
@@ -558,6 +563,10 @@ class Application extends BaseModel
                 'application_id' => $application->id,
                 'use_build_secrets' => true,
             ]);
+            // A check before the save can have read the settings that did not exist yet. A clone keeps those of its source.
+            if ($application->relationLoaded('settings') && $application->getRelation('settings') === null) {
+                $application->unsetRelation('settings');
+            }
 
             // Add default NIXPACKS_NODE_VERSION environment variable for Nixpacks applications
             if ($application->build_pack === 'nixpacks') {
@@ -601,13 +610,15 @@ class Application extends BaseModel
                     return null;
                 }
 
-                // If it's already a JSON string, decode it
-                if (is_string($value) && $this->isJson($value)) {
-                    $value = json_decode($value, true);
+                if (is_string($value)) {
+                    // A plain alias such as "2024" can also be a valid JSON number.
+                    $decoded = json_decode($value, true);
+                    if (is_array($decoded) || is_string($decoded)) {
+                        $value = $decoded;
+                    }
                 }
 
-                // If it's a string but not JSON, treat it as a comma-separated list
-                if (is_string($value) && ! is_array($value)) {
+                if (is_string($value)) {
                     $value = explode(',', $value);
                 }
 
@@ -619,8 +630,8 @@ class Application extends BaseModel
 
                         return null;
                     })
-                    ->filter()
-                    ->unique() // Remove duplicate values
+                    ->filter(fn ($alias) => $alias !== null && $alias !== '')
+                    ->uniqueStrict()
                     ->values()
                     ->toArray();
 
@@ -1113,6 +1124,29 @@ class Application extends BaseModel
         return $this->source instanceof GithubApp;
     }
 
+    /** A raw Compose deployment and an old Compose parser version do not get the proxy labels of these settings. */
+    public function supportsProxyAccessSettings(?string $buildPack = null, ?bool $isRawComposeDeployment = null): bool
+    {
+        return ($buildPack ?? $this->build_pack) !== 'dockercompose'
+            || ((int) $this->compose_parsing_version >= 3 && ! ($isRawComposeDeployment ?? $this->settings?->is_raw_compose_deployment_enabled));
+    }
+
+    /**
+     * The field and the message of the first access setting that an application without proxy labels cannot use.
+     *
+     * @return array<string, string>
+     */
+    public static function unsupportedProxyAccessErrors(bool $isHttpBasicAuthEnabled, ?string $ipAllowlist): array
+    {
+        $reason = ' cannot be used for a raw Docker Compose deployment or an application with an old Compose parser version, because Coolify does not add its proxy labels there. Add the labels to the Compose file.';
+
+        return match (true) {
+            $isHttpBasicAuthEnabled => ['is_http_basic_auth_enabled' => 'HTTP basic authentication'.$reason],
+            filled($ipAllowlist) => ['ip_allowlist' => 'The IP allowlist'.$reason],
+            default => [],
+        };
+    }
+
     public function usesArgon2idBasicAuth(): bool
     {
         return $this->http_basic_auth_hash_algorithm === HttpBasicAuthHashAlgorithm::ARGON2ID
@@ -1597,16 +1631,25 @@ class Application extends BaseModel
     /**
      * The build servers that can build a deployment of this application on $server. It is empty when
      * the deployment builds on $server, or when $server is an additional server that pulls the image.
+     * Without $onlyUsable, it also has the build servers that are not reachable now.
      *
      * @return Collection<int, Server>
      */
-    public function buildServerCandidates(Server $server): Collection
+    public function buildServerCandidates(Server $server, bool $onlyUsable = true): Collection
     {
         $pullsImage = str($this->docker_registry_image_name)->isNotEmpty()
             && $this->additional_servers()->wherePivot('server_id', $server->id)->exists();
-        if ($pullsImage) {
-            return collect();
-        }
+
+        return $pullsImage ? collect() : $this->buildServersFor($server, $onlyUsable);
+    }
+
+    /**
+     * The build servers that can build this application when $server builds nothing itself, see buildServerCandidates().
+     *
+     * @return Collection<int, Server>
+     */
+    public function buildServersFor(Server $server, bool $onlyUsable = true): Collection
+    {
         if (! $this->mustBuildOnBuildServer($server) && ! $this->isBuildServerEnabled()) {
             return collect();
         }
@@ -1615,7 +1658,7 @@ class Application extends BaseModel
             return collect();
         }
 
-        return Server::buildServers($teamId)->whereKeyNot($server->id)->get();
+        return Server::buildServers($teamId, $onlyUsable)->whereKeyNot($server->id)->get();
     }
 
     /**
@@ -2292,6 +2335,115 @@ class Application extends BaseModel
     }
 
     /**
+     * Why the image of a commit on the server can differ from the last successful deployment, although no build setting
+     * changed since then. Null when the image can be used again.
+     */
+    public function outdatedImageReason(string $commit, int $serverId): ?string
+    {
+        $lastDeployment = $this->get_last_successful_deployment(['id', 'configuration_snapshot']);
+        // Compose images have a label with their build inputs.
+        if (! $lastDeployment || $this->build_pack === 'dockercompose') {
+            return null;
+        }
+
+        $deployments = $this->deployment_queue()
+            ->where('server_id', $serverId)
+            ->where('pull_request_id', 0)
+            ->where('commit', $commit);
+
+        // A build replaces the image of the commit before the new container starts.
+        $isReplaced = (clone $deployments)
+            ->where('id', '>', $lastDeployment->id)
+            ->whereIn('status', [ApplicationDeploymentStatus::FAILED->value, ApplicationDeploymentStatus::CANCELLED_BY_USER->value])
+            ->exists();
+        if ($isReplaced) {
+            return 'a later deployment of this commit did not finish';
+        }
+
+        // An older version deployed changes of these settings without a build. The next deployment stores the new impact.
+        $previousImpacts = ApplicationConfigurationSnapshot::impacts($lastDeployment->configuration_snapshot ?? []);
+        $newBuildSettings = collect(ApplicationConfigurationSnapshot::impacts($this->deploymentConfigurationSnapshot()))
+            ->filter(fn (string $impact, string $key): bool => $impact === 'build' && ($previousImpacts[$key] ?? null) === 'redeploy');
+        if ($newBuildSettings->isEmpty()) {
+            return null;
+        }
+
+        $change = (clone $deployments)
+            ->where('status', ApplicationDeploymentStatus::FINISHED->value)
+            ->whereNotNull('configuration_diff')
+            ->select(['id', 'configuration_diff'])
+            ->lazyById(50)
+            ->flatMap(fn (ApplicationDeploymentQueue $deployment): array => data_get($deployment->configuration_diff, 'changes', []))
+            ->first(fn (array $change): bool => $change['impact'] === 'redeploy' && $newBuildSettings->has($change['key']));
+
+        return $change ? "the image can have an outdated {$change['label']}" : null;
+    }
+
+    /**
+     * Whether the last successful deployment that used a build server had the build settings of now.
+     */
+    public function builtOnBuildServerWithCurrentSettings(): bool
+    {
+        $deployment = $this->deployment_queue()
+            ->where('status', ApplicationDeploymentStatus::FINISHED->value)
+            ->where('pull_request_id', 0)
+            ->whereNotNull('build_server_id')
+            ->where('rollback', false)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->first();
+
+        return $deployment?->configuration_snapshot !== null
+            && $this->hasBuildSettingsOf($deployment->configuration_snapshot)
+            && ! $this->previewBuildVariablesChangedSince($deployment);
+    }
+
+    /**
+     * Whether the application still has the build settings of a snapshot, for previews too: a production deployment also
+     * approves the settings of the next preview. An older snapshot without the preview variables approves nothing.
+     *
+     * @param  array<string, mixed>  $snapshot
+     */
+    public function hasBuildSettingsOf(array $snapshot): bool
+    {
+        $current = $this->deploymentConfigurationSnapshot();
+
+        return data_get($snapshot, 'preview_build_hash') === $current['preview_build_hash']
+            && ! app(ConfigurationDiffer::class)->diff(ApplicationConfigurationSnapshot::withoutPreviewVolumes($snapshot, $this), $current)->reachesBuilder();
+    }
+
+    /**
+     * The preview variables that can have an effect on the server that builds.
+     *
+     * @return Collection<int, EnvironmentVariable>
+     */
+    public function previewBuildVariables(): Collection
+    {
+        return $this->environment_variables_preview()->whereNotIn('key', EnvironmentVariable::DEPLOYMENT_VARIABLES)->get()
+            ->filter(fn (EnvironmentVariable $variable): bool => $variable->is_buildtime || str($variable->key)->startsWith(['NIXPACKS', 'RAILPACK']));
+    }
+
+    /**
+     * A push checks the preview variables too: its deployment would be the last one, and hide the change from the next
+     * preview. The hash in the snapshot also finds removed variables. The times find a change while the deployment waited
+     * in the queue.
+     */
+    private function previewBuildVariablesChangedSince(ApplicationDeploymentQueue $deployment): bool
+    {
+        $variables = $this->previewBuildVariables();
+        if ($variables->contains(fn (EnvironmentVariable $variable): bool => $variable->updated_at >= $deployment->created_at)) {
+            return true;
+        }
+
+        // A member with access to a project or an environment can change its shared variables.
+        return $variables->contains(fn (EnvironmentVariable $variable): bool => preg_match(SHARED_VARIABLE_REFERENCE_PATTERN, (string) $variable->value) === 1)
+            && SharedEnvironmentVariable::query()
+                ->where(fn (Builder $query) => $query->where('project_id', $this->environment->project_id)->orWhere('environment_id', $this->environment_id))
+                ->where('updated_at', '>=', $deployment->created_at)
+                ->exists();
+    }
+
+    /**
      * The commit (or Docker image tag) that a restart deploys: the one of the last successful deployment,
      * so a restart keeps a rollback and does not deploy newer commits of the branch. Null when the
      * source changed since that deployment, or when it is unknown, so the restart uses the settings.
@@ -2327,7 +2479,11 @@ class Application extends BaseModel
         return ApplicationConfigurationSnapshot::hashSnapshot($this->deploymentConfigurationSnapshot());
     }
 
-    public function markDeploymentConfigurationApplied(?ApplicationDeploymentQueue $deployment = null): void
+    /**
+     * @param  array<string, mixed>|null  $snapshotAtStart  stored instead of the configuration of now when a user changed the
+     *                                                      build settings during the deployment
+     */
+    public function markDeploymentConfigurationApplied(?ApplicationDeploymentQueue $deployment = null, ?array $snapshotAtStart = null): void
     {
         $this->refresh();
 
@@ -2338,6 +2494,12 @@ class Application extends BaseModel
         }
 
         $snapshot = $this->deploymentConfigurationSnapshot();
+        if ($snapshotAtStart !== null) {
+            if (app(ConfigurationDiffer::class)->diff($snapshotAtStart, $snapshot)->reachesBuilder()) {
+                $snapshot = $snapshotAtStart;
+            }
+            $snapshot['preview_build_hash'] = data_get($snapshotAtStart, 'preview_build_hash');
+        }
         $hash = ApplicationConfigurationSnapshot::hashSnapshot($snapshot);
 
         $previousDeployment = ApplicationDeploymentQueue::query()
@@ -2571,7 +2733,7 @@ class Application extends BaseModel
                     $fullRepoUrl = "{$this->source->html_url}/{$customRepository}";
                     $base_command = "{$base_command} {$escapedRepoUrl}";
                 } else {
-                    $github_access_token = generateGithubInstallationToken($this->source);
+                    $github_access_token = generateGithubCloneToken($this->source);
                     $encodedToken = rawurlencode($github_access_token);
 
                     if ($exec_in_docker) {
@@ -2973,7 +3135,7 @@ class Application extends BaseModel
                         $commands->push($this->gitCommand($git_clone_command));
                     }
                 } else {
-                    $github_access_token = generateGithubInstallationToken($this->source);
+                    $github_access_token = generateGithubCloneToken($this->source);
                     $encodedToken = rawurlencode($github_access_token);
 
                     $untrustedCloneUrl = "{$source_html_url_scheme}://{$source_html_url_host}/{$customRepository}.git";
@@ -3201,10 +3363,15 @@ class Application extends BaseModel
                 $gitConfigOption = filled($username) || filled($password) ? $this->gitRepositoryCredentialOptions($cloneUrl, $username, $password) : null;
             }
             $gitCommand = $gitConfigOption ? "git {$gitConfigOption}" : 'git';
-            $git_clone_command = str_replace('git clone', "{$gitCommand} clone", $git_clone_command);
+            $otherSshCommand = gitSshCommand($deployment_uuid, $customPort, '/root/.ssh/id_rsa', identitiesOnly: false);
+            // The clone checks the host key like the ls-remote before it. It also fetches the submodules, and a port here
+            // would replace their ports, so it is set only when customRepository() removed it from the address.
+            $clonePort = $customRepository === $this->git_repository ? null : $customPort;
+            $cloneSshCommand = gitSshCommand($deployment_uuid, $clonePort, '/root/.ssh/id_rsa', identitiesOnly: false);
+            $cloneCommand = $this->gitUsesSsh() ? "GIT_SSH_COMMAND=\"{$cloneSshCommand}\" {$gitCommand}" : $gitCommand;
+            $git_clone_command = str_replace('git clone', "{$cloneCommand} clone", $git_clone_command);
             $git_clone_command = "{$git_clone_command} {$escapedCustomRepository} {$escapedBaseDir}";
             $git_clone_command = $this->setGitImportSettings($deployment_uuid, $git_clone_command, public: true, commit: $commit, gitConfigOptions: $gitConfigOption, baseDir: $baseDir, onlyCheckout: $only_checkout, untrustedSshCommand: $untrustedSshCommand);
-            $otherSshCommand = gitSshCommand($deployment_uuid, $customPort, '/root/.ssh/id_rsa', identitiesOnly: false);
 
             if ($pull_request_id !== 0) {
                 if ($git_type === 'gitlab') {
@@ -3243,7 +3410,7 @@ class Application extends BaseModel
                 'commands' => $this->gitCommandsAsShellCommand($commands),
                 'branch' => $branch,
                 'fullRepoUrl' => $fullRepoUrl,
-                'git' => $gitCommand,
+                'git' => $cloneCommand,
             ];
         }
     }

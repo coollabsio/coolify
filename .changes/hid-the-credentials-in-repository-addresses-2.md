@@ -1,4 +1,6 @@
 ---
 type: security
 ---
-Hid the credentials in repository addresses from read-only members on the `Sources` pages of GitLab and Gitea apps
+Hid the credentials in repository addresses from the deployment logs and from the pages of GitLab and Gitea apps
+
+- This also applies to logs that are already stored

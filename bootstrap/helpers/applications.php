@@ -18,6 +18,7 @@ use App\Models\EnvironmentVariable;
 use App\Models\Server;
 use App\Models\StandaloneDocker;
 use App\Notifications\Application\DeploymentFailed;
+use App\Services\Access\BuildServerAccess;
 use App\Services\Dns\ResourceDnsRecords;
 use App\Services\ProjectConfig\ConfigPushRouter;
 use Illuminate\Support\Collection;
@@ -27,7 +28,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Spatie\Url\Url;
 
-function queue_application_deployment(Application $application, string $deployment_uuid, ?int $pull_request_id = 0, ?string $commit = null, bool $force_rebuild = false, bool $is_webhook = false, bool $is_api = false, bool $restart_only = false, ?string $git_type = null, bool $no_questions_asked = false, ?Server $server = null, ?StandaloneDocker $destination = null, bool $only_this_server = false, bool $rollback = false, ?string $docker_registry_image_tag = null, ?string $parent_deployment_uuid = null, ?int $scan_gate_bypassed_by = null, ?string $scan_gate_pinned_image = null, bool $is_mcp = false, ?CancelPreviousDeployments $cancel_previous = null, bool $reject_if_server_busy = false)
+function queue_application_deployment(Application $application, string $deployment_uuid, ?int $pull_request_id = 0, ?string $commit = null, bool $force_rebuild = false, bool $is_webhook = false, bool $is_api = false, bool $restart_only = false, ?string $git_type = null, bool $no_questions_asked = false, ?Server $server = null, ?StandaloneDocker $destination = null, bool $only_this_server = false, bool $rollback = false, ?string $docker_registry_image_tag = null, ?string $parent_deployment_uuid = null, ?int $scan_gate_bypassed_by = null, ?string $scan_gate_pinned_image = null, bool $is_mcp = false, ?CancelPreviousDeployments $cancel_previous = null, bool $reject_if_server_busy = false, ?array $approved_configuration = null)
 {
     if ($is_webhook && (int) $pull_request_id === 0 && ! $rollback && app(ConfigPushRouter::class)->hold($application)) {
         return ['status' => 'skipped', 'message' => 'The deployment waits until coolify.json of this push is applied.', 'deployment_uuid' => null];
@@ -51,12 +52,16 @@ function queue_application_deployment(Application $application, string $deployme
     if ($destination) {
         $destination_id = $destination->id;
     }
+    BuildServerAccess::authorizeDeployment($application, $server);
+    $unapproved = $is_webhook && BuildServerAccess::needsApproval($application, $server ?? $application->destination->server);
+    // A job has no user, so it passes the configuration that the user approved when the job was queued.
+    $configuration = $is_webhook ? null : (BuildServerAccess::queuedConfiguration($application, $server) ?? $approved_configuration);
 
     // MCP tools also call the REST API controllers through an internal request.
     $is_mcp = $is_mcp || request()->attributes->get('mcp_rest_bridge') === true;
     $is_api = $is_api && ! $is_mcp;
 
-    $admission = DB::transaction(function () use ($application, $application_id, $cancel_previous, $commit, $deployment_uuid, $deployment_url, $destination_id, $docker_registry_image_tag, $force_rebuild, $git_type, $is_api, $is_mcp, $is_webhook, $no_questions_asked, $only_this_server, $parent_deployment_uuid, $pull_request_id, $reject_if_server_busy, $restart_only, $rollback, $scan_gate_bypassed_by, $scan_gate_pinned_image, $server_id, $server_name) {
+    $admission = DB::transaction(function () use ($application, $application_id, $cancel_previous, $commit, $configuration, $deployment_uuid, $deployment_url, $destination_id, $docker_registry_image_tag, $force_rebuild, $git_type, $is_api, $is_mcp, $is_webhook, $no_questions_asked, $only_this_server, $parent_deployment_uuid, $pull_request_id, $reject_if_server_busy, $restart_only, $rollback, $scan_gate_bypassed_by, $scan_gate_pinned_image, $server_id, $server_name, $unapproved) {
         // Lock stable rows because an empty deployment queue has no row to lock.
         Application::query()->whereKey($application_id)->lockForUpdate()->firstOrFail();
         $serverForQueueCheck = Server::query()->whereKey($server_id)->lockForUpdate()->firstOrFail();
@@ -126,7 +131,13 @@ function queue_application_deployment(Application $application, string $deployme
             'scan_gate_bypassed_by' => $scan_gate_bypassed_by,
             // "Deploy anyway" of a Docker image starts the blocked image by its digest.
             'scan_gate_result' => $scan_gate_pinned_image !== null ? ['repo_digest' => $scan_gate_pinned_image] : null,
+            'configuration_snapshot' => $configuration,
+            ...($unapproved ? ['status' => ApplicationDeploymentStatus::IN_PROGRESS->value] : []),
         ]);
+
+        if ($unapproved) {
+            return ['deployment' => $deployment, 'started' => false, 'superseded' => []];
+        }
 
         $superseded = cancel_superseded_deployments($deployment, $application, $cancel_previous);
 
@@ -148,6 +159,13 @@ function queue_application_deployment(Application $application, string $deployme
     }
 
     $deployment = $admission['deployment'];
+
+    // The answer of a webhook reaches only the Git provider, so the deployment also keeps the reason.
+    if ($unapproved) {
+        fail_unattended_deployment($deployment, BuildServerAccess::UNAPPROVED_MESSAGE);
+
+        return ['status' => 'skipped', 'message' => BuildServerAccess::UNAPPROVED_MESSAGE, 'deployment_uuid' => $deployment_uuid];
+    }
 
     foreach ($admission['superseded'] as $kind => $cancelled) {
         foreach ($cancelled as $old) {
@@ -591,6 +609,11 @@ function clone_application(Application $source, $destination, array $overrides =
         throw new RuntimeException('The application, the target environment, and the destination must belong to the same team.');
     }
 
+    // The copy of the volume data stops the source and deploys it again in a job, which has no user to check.
+    if ($cloneVolumeData) {
+        BuildServerAccess::authorizeDeployment($source);
+    }
+
     foreach ($source->persistentStorages()->get() as $volume) {
         $volume->ensureCloneTargetIsAvailable($source->destination->server, $server);
     }
@@ -632,6 +655,12 @@ function clone_application(Application $source, $destination, array $overrides =
     // replicate() copies the loaded relations of the source. The clone must check and resolve its shared variable
     // references in its own environment and on its own server.
     $newApplication->unsetRelation('environment')->unsetRelation('destination');
+    // The variables are copied without model events below, so check their references here, before anything is saved.
+    foreach ([$source->environment_variables(), $source->environment_variables_preview()] as $variables) {
+        foreach ($variables->get() as $variable) {
+            EnvironmentVariable::authorizeAddedSharedVariableReferencesIn($newApplication, null, $variable->value, 'value');
+        }
+    }
     $newApplication->save();
 
     // Update custom labels if needed

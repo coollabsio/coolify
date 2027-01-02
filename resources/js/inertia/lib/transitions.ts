@@ -76,3 +76,13 @@ export function slideFromRight(_node: Element, { duration, easing }: { duration:
 export function popover(_node: Element, { duration, easing }: { duration: number; easing: (t: number) => number }): TransitionConfig {
     return { duration, easing, css: (t) => `opacity: ${t}; transform: scale(${0.95 + 0.05 * t})` };
 }
+
+/** The dialog cards, duration-100: opacity-0 -translate-y-2 sm:scale-95 <-> opacity-100 translate-y-0 sm:scale-100. */
+export function dialogCard(_node: Element, { easing }: { easing: (t: number) => number }): TransitionConfig {
+    const scales = window.matchMedia('(min-width: 40rem)').matches;
+    return {
+        duration: 100,
+        easing,
+        css: (t) => `opacity: ${t}; transform: translateY(${(1 - t) * -0.5}rem)${scales ? ` scale(${0.95 + 0.05 * t})` : ''}`,
+    };
+}

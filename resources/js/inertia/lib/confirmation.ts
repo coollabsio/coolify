@@ -1,5 +1,6 @@
 import { router } from '@inertiajs/svelte';
-import { toast, type ToastType } from '@/lib/toast';
+import { sendJson, showAnswer } from '@/lib/http';
+import { showAnswerToasts, type FlashToast } from '@/lib/toast';
 
 /**
  * What components/ui/ModalConfirmation.svelte passes to its `onsubmit`, like the arguments that
@@ -24,7 +25,7 @@ type SuccessBody = {
     /** Visit this URL after the action (for example the index page after a delete). */
     redirect?: string;
     /** Shown as a toast, like Inertia::flash('toast', ...) on a page render. */
-    toast?: { type: ToastType; title: string; description?: string };
+    toast?: FlashToast;
 };
 
 /**
@@ -42,35 +43,23 @@ export async function submitConfirmation(
         method?: 'POST' | 'DELETE' | 'PATCH' | 'PUT';
         only?: string[];
         data?: Record<string, unknown>;
-        reload?: (body: SuccessBody) => void;
+        reload?: (body: SuccessBody & Record<string, unknown>) => void;
     } = {},
 ): Promise<ConfirmationResult> {
-    const response = await fetch(url, {
+    const answer = await sendJson<SuccessBody & Record<string, unknown> & { errors?: Record<string, string[]> }>(url, {
         method,
-        credentials: 'same-origin',
-        headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-        },
-        body: JSON.stringify({ ...data, password: payload.password, selectedActions: payload.selectedActions }),
+        data: { ...data, password: payload.password, selectedActions: payload.selectedActions },
     });
-
-    const body = (await response.json().catch(() => ({}))) as SuccessBody & { message?: string; errors?: Record<string, string[]> };
-
-    if (response.status === 422 && body.errors?.password?.[0]) {
-        return body.errors.password[0];
+    if (answer.status === 422 && answer.body?.errors?.password?.[0]) {
+        return answer.body.errors.password[0];
     }
-    if (!response.ok) {
-        const firstError = body.errors ? Object.values(body.errors)[0]?.[0] : undefined;
-        toast('error', firstError ?? body.message ?? 'Something went wrong.');
-        throw new Error(`Confirmation request failed with status ${response.status}.`);
+    if (!answer.ok) {
+        showAnswer(answer);
+        throw new Error(`Confirmation request failed with status ${answer.status}.`);
     }
 
-    if (body.toast) {
-        toast(body.toast.type, body.toast.title, body.toast.description);
-    }
+    const body = answer.body ?? {};
+    showAnswerToasts(body);
     if (body.redirect) {
         router.visit(body.redirect);
     } else if (reload) {

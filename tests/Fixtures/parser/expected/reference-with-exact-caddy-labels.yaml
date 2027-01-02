@@ -4,7 +4,7 @@
       fqdn: 'http://api-referenceservice00000001.10.0.0.1.sslip.io/api'
       required_port: 3000
       exclude_from_status: false
-      ports: '3000:3000,3001:3001/tcp'
+      ports: '18081:81,18082:82,1053:53/udp,80'
       files:
         -
           fs_path: /data/coolify/services/referenceservice00000001/api-data
@@ -363,11 +363,16 @@
           SERVICE_NAME_EXTENDED: extended
           SERVICE_NAME_TARGET_VARIABLES: target-variables
         ports:
-          - '3000:3000'
+          - '18081:81'
           -
-            target: 3001
-            published: 3001
-            protocol: tcp
+            target: 82
+            published: '18082'
+          -
+            target: 53
+            published: 1053
+            protocol: udp
+          -
+            target: 80
         volumes:
           - 'nfs-data:/mnt/nfs'
           -
@@ -1306,7 +1311,7 @@
       fqdn: 'https://api.example.com/api'
       required_port: 3000
       exclude_from_status: false
-      ports: '3000:3000,3001:3001/tcp'
+      ports: '18081:81,18082:82,1053:53/udp,80'
       files:
         -
           fs_path: /data/coolify/services/referenceservice00000001/api-data
@@ -1665,11 +1670,16 @@
           SERVICE_NAME_EXTENDED: extended
           SERVICE_NAME_TARGET_VARIABLES: target-variables
         ports:
-          - '3000:3000'
+          - '18081:81'
           -
-            target: 3001
-            published: 3001
-            protocol: tcp
+            target: 82
+            published: '18082'
+          -
+            target: 53
+            published: 1053
+            protocol: udp
+          -
+            target: 80
         volumes:
           - 'nfs-data:/mnt/nfs'
           -
@@ -2608,7 +2618,7 @@
       fqdn: 'https://api.example.com/api'
       required_port: 3000
       exclude_from_status: false
-      ports: '3000:3000,3001:3001/tcp'
+      ports: '18081:81,18082:82,1053:53/udp,80'
       files:
         -
           fs_path: /data/coolify/services/referenceservice00000001/api-data
@@ -2974,11 +2984,16 @@
           SERVICE_NAME_EXTENDED: extended
           SERVICE_NAME_TARGET_VARIABLES: target-variables
         ports:
-          - '3000:3000'
+          - '18081:81'
           -
-            target: 3001
-            published: 3001
-            protocol: tcp
+            target: 82
+            published: '18082'
+          -
+            target: 53
+            published: 1053
+            protocol: udp
+          -
+            target: 80
         volumes:
           - 'nfs-data:/mnt/nfs'
           -

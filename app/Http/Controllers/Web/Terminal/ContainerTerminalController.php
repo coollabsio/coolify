@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Web\Terminal;
 
 use App\Actions\Terminal\IssueTerminalSession;
 use App\Actions\Terminal\ListTerminalContainers;
+use App\Exceptions\RemoteCommandException;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Resource\ConfigurationResource;
 use App\Http\Controllers\Web\Resource\ResourceConfigurationController;
@@ -85,7 +86,11 @@ class ContainerTerminalController extends Controller
     public function containers(Request $request, string $type, string $uuid): JsonResponse
     {
         $resource = $this->terminalResource($request, $type, $uuid);
-        $containers = ListTerminalContainers::run($resource, $this->servers($resource));
+        try {
+            $containers = ListTerminalContainers::run($resource, $this->servers($resource));
+        } catch (RemoteCommandException $e) {
+            return response()->json(['message' => $e->getMessage()], 502);
+        }
 
         return response()->json([
             'containers' => $containers->map(fn (array $container): array => [

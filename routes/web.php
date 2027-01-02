@@ -1282,6 +1282,7 @@ Route::middleware(['auth', 'access.team-wide'])->group(function () {
     });
     Route::ui('/source/gitlab/{gitlab_app_uuid}', GitLabChange::class, [GitOAuthSourceController::class, 'showGitlab'])->name('source.gitlab.show');
     Route::ui('/source/gitea/{gitea_app_uuid}', GiteaChange::class, [GitOAuthSourceController::class, 'showGitea'])->name('source.gitea.show');
+    Route::post('/source/gitlab/{gitlab_app_uuid}/reconnect', [GitOAuthSourceController::class, 'reconnect'])->name('source.gitlab.reconnect');
     // The actions of the Svelte GitLab and Gitea pages (Livewire\Source\Gitlab\Change, Livewire\Source\Gitea\Change).
     foreach (['gitlab', 'gitea'] as $gitOAuthSource) {
         Route::prefix("/source/{$gitOAuthSource}/{{$gitOAuthSource}_app_uuid}")->name("source.{$gitOAuthSource}.")->controller(GitOAuthSourceController::class)
@@ -1301,10 +1302,11 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/download/backup/{executionId}', function () {
         try {
             $exeuctionId = request()->route('executionId');
-            $execution = ScheduledDatabaseBackupExecution::where('id', $exeuctionId)->firstOrFail();
-            $execution_team_id = $execution->scheduledDatabaseBackup->database->team()?->id;
-            if (is_null($execution_team_id)) {
-                return response()->json(['message' => 'Team not found.'], 404);
+            $execution = ScheduledDatabaseBackupExecution::where('id', $exeuctionId)->first();
+            $execution_team_id = $execution?->scheduledDatabaseBackup?->database?->team()?->id;
+            // The same answer for a backup of another team, so that the numbers of the backups stay private.
+            if (is_null($execution_team_id) || ! auth()->user()->teams()->whereKey($execution_team_id)->exists()) {
+                return response()->json(['message' => 'Backup not found.'], 404);
             }
             if (RequireTeamTwoFactor::blocks(auth()->user(), [$execution_team_id])) {
                 return response()->json(['message' => RequireTeamTwoFactor::MESSAGE], 403);
@@ -1349,10 +1351,10 @@ Route::middleware(['auth'])->group(function () {
         try {
             $execution = ScheduledVolumeBackupExecution::query()
                 ->with('scheduledVolumeBackup.backupable.resource')
-                ->findOrFail(request()->route('executionId'));
-            $execution_team_id = $execution->scheduledVolumeBackup->team_id;
-            if (is_null($execution_team_id)) {
-                return response()->json(['message' => 'Team not found.'], 404);
+                ->find(request()->route('executionId'));
+            $execution_team_id = $execution?->scheduledVolumeBackup?->team_id;
+            if (is_null($execution_team_id) || ! auth()->user()->teams()->whereKey($execution_team_id)->exists()) {
+                return response()->json(['message' => 'Backup not found.'], 404);
             }
             if (RequireTeamTwoFactor::blocks(auth()->user(), [$execution_team_id])) {
                 return response()->json(['message' => RequireTeamTwoFactor::MESSAGE], 403);

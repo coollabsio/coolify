@@ -51,6 +51,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use OpenApi\Attributes as OA;
 
 class DatabasesController extends Controller
@@ -627,8 +628,8 @@ class DatabasesController extends Controller
                         'description' => ['type' => 'string', 'description' => 'Description of the database'],
                         'image' => ['type' => 'string', 'description' => 'Docker Image of the database'],
                         'is_public' => ['type' => 'boolean', 'description' => 'Is the database public? Changing it starts or stops the database proxy, so it needs a token with the deploy permission.'],
-                        'public_port' => ['type' => 'integer', 'description' => 'Public port of the database (1-65535)'],
-                        'public_port_timeout' => ['type' => 'integer', 'description' => 'Public port timeout in seconds (default: 3600)'],
+                        'public_port' => ['type' => 'integer', 'description' => 'Public port of the database (1-65535). Changing it on a public database restarts the proxy, so it needs a token with the deploy permission.'],
+                        'public_port_timeout' => ['type' => 'integer', 'description' => 'Public port timeout in seconds (default: 3600). Changing it on a public database restarts the proxy, so it needs a token with the deploy permission.'],
                         'limits_memory' => ['type' => 'string', 'description' => 'Memory limit of the database'],
                         'limits_memory_swap' => ['type' => 'string', 'description' => 'Memory swap limit of the database'],
                         'limits_memory_swappiness' => ['type' => 'integer', 'description' => 'Memory swappiness of the database'],
@@ -697,7 +698,7 @@ class DatabasesController extends Controller
             ),
             new OA\Response(
                 response: 403,
-                description: 'The token needs the deploy permission to change is_public or to use instant_deploy.',
+                description: 'The token needs the deploy permission to change is_public, to change public_port or public_port_timeout of a public database, or to use instant_deploy.',
             ),
             new OA\Response(
                 response: 404,
@@ -771,27 +772,30 @@ class DatabasesController extends Controller
             ], 422);
         }
 
-        if ($request->has('is_public') && (bool) $request->is_public !== (bool) $database->is_public) {
-            $forbidden = $this->deployAbilityForbiddenResponse($request, 'Making a database public or private starts or stops its proxy on the server, so it needs a token with the deploy permission.');
+        // Check the state that the update leaves behind, so a public database always keeps its port. Only a change of
+        // these fields is checked: older versions stored public databases without a port, and those must stay editable.
+        $normalizeNullableInt = static fn ($value): ?int => $value === null || $value === '' ? null : (int) $value;
+        $wasPublic = (bool) $database->is_public;
+        $isPublic = $request->has('is_public') ? (bool) $request->is_public : $wasPublic;
+        $publicPort = $request->has('public_port') ? $request->public_port : $database->public_port;
+        $publicPortTimeout = $request->has('public_port_timeout') ? $request->public_port_timeout : $database->public_port_timeout;
+        $publicStateChanged = $isPublic !== $wasPublic;
+        $publicProxySettingsChanged = $wasPublic && $isPublic
+            && ($normalizeNullableInt($publicPort) !== $normalizeNullableInt($database->public_port)
+                || $normalizeNullableInt($publicPortTimeout) !== $normalizeNullableInt($database->public_port_timeout));
+
+        if ($publicStateChanged || $publicProxySettingsChanged) {
+            $reason = $publicStateChanged
+                ? 'Making a database public or private starts or stops its proxy on the server, so it needs a token with the deploy permission.'
+                : 'Changing the public port or timeout of a public database restarts its proxy on the server, so it needs a token with the deploy permission.';
+            $forbidden = $this->deployAbilityForbiddenResponse($request, $reason);
             if ($forbidden) {
                 return $forbidden;
             }
         }
 
-        // Check the state that the update leaves behind, so a public database always keeps its port. Only a change of
-        // these fields is checked: older versions stored public databases without a port, and those must stay editable.
-        $wasPublic = (bool) $database->is_public;
-        $isPublic = $request->has('is_public') ? (bool) $request->is_public : $wasPublic;
         $becomesPublic = $isPublic && ! $wasPublic;
-        $publicPort = $request->has('public_port') ? $request->public_port : $database->public_port;
         $changesPublicAccess = $request->hasAny(['is_public', 'public_port']);
-        // The proxy publishes the port and has the timeout in its configuration, so it must start again with new values.
-        $publicPortTimeout = $request->has('public_port_timeout') ? $request->public_port_timeout : $database->public_port_timeout;
-        $changesProxy = $wasPublic && $isPublic && $publicPort
-            && ((int) $publicPort !== (int) $database->public_port || (int) $publicPortTimeout !== (int) $database->public_port_timeout);
-        if ($changesProxy && ($forbidden = $this->deployAbilityForbiddenResponse($request, 'Changing the public port or its timeout restarts the proxy of the database on the server, so it needs a token with the deploy permission.'))) {
-            return $forbidden;
-        }
         if ($changesPublicAccess && $isPublic && ! $publicPort) {
             return response()->json([
                 'message' => 'Validation failed.',
@@ -804,7 +808,7 @@ class DatabasesController extends Controller
                 'errors' => ['is_public' => ['Database must be started to be publicly accessible.']],
             ], 422);
         }
-        if ($changesPublicAccess && $isPublic && $publicPort && isPublicPortAlreadyUsed($database->destination->server, (int) $publicPort, $database->id)) {
+        if ($changesPublicAccess && $isPublic && $publicPort && isPublicPortAlreadyUsed($database->destination->server, (int) $publicPort, $database)) {
             return response()->json(['message' => 'Public port already used by another database.'], 400);
         }
         switch ($database->type()) {
@@ -1066,7 +1070,7 @@ class DatabasesController extends Controller
             $whatToDoWithDatabaseProxy = 'stop';
         }
         // The start of a stopped database also starts its proxy.
-        if (($becomesPublic && $publicPort) || ($changesProxy && str($database->status)->startsWith('running'))) {
+        if (($becomesPublic && $publicPort) || ($publicProxySettingsChanged && $publicPort && str($database->status)->startsWith('running'))) {
             $whatToDoWithDatabaseProxy = 'start';
         }
 
@@ -1230,7 +1234,7 @@ class DatabasesController extends Controller
             'disable_local_backup' => 'boolean',
             'dump_all' => 'boolean',
             'backup_now' => 'boolean|nullable',
-            's3_storage_uuid' => 'string|exists:s3_storages,uuid|nullable',
+            's3_storage_uuid' => ['string', Rule::exists('s3_storages', 'uuid')->where('team_id', $teamId), 'nullable'],
             's3_storage_uuids' => 'array',
             's3_storage_uuids.*' => 'string|distinct',
             'databases_to_backup' => 'string|nullable',
@@ -1496,7 +1500,7 @@ class DatabasesController extends Controller
             'backup_now' => 'boolean|nullable',
             'enabled' => 'boolean',
             'dump_all' => 'boolean',
-            's3_storage_uuid' => 'string|exists:s3_storages,uuid|nullable',
+            's3_storage_uuid' => ['string', Rule::exists('s3_storages', 'uuid')->where('team_id', $teamId), 'nullable'],
             's3_storage_uuids' => 'array',
             's3_storage_uuids.*' => 'string|distinct',
             'databases_to_backup' => 'string|nullable',
@@ -2463,12 +2467,10 @@ class DatabasesController extends Controller
         if ($request->boolean('is_public') && $request->filled('public_port') && isPublicPortAlreadyUsed($server, (int) $request->public_port)) {
             return response()->json(['message' => 'Public port already used by another database.'], 400);
         }
-        $return = $this->validateTagsParameter($request);
-        if ($return instanceof JsonResponse) {
-            return $return;
+        $tags = $this->resolveTags($request->input('tags') ?? [], $teamId, 'tags');
+        if ($tags instanceof JsonResponse) {
+            return $tags;
         }
-
-        $tagNames = $request->input('tags') ?? [];
 
         if ($type === NewDatabaseTypes::POSTGRESQL) {
             $allowedFields = ['name', 'description', 'image', 'public_port', 'public_port_timeout', 'is_public', 'project_uuid', 'environment_name', 'environment_uuid', 'server_uuid', 'destination_uuid', 'instant_deploy', 'limits_memory', 'limits_memory_swap', 'limits_memory_swappiness', 'limits_memory_reservation', 'limits_cpus', 'limits_cpuset', 'limits_cpu_shares', 'postgres_user', 'postgres_password', 'postgres_db', 'postgres_initdb_args', 'postgres_host_auth_method', 'postgres_conf', 'tags'];
@@ -2519,8 +2521,8 @@ class DatabasesController extends Controller
             if ($instantDeploy) {
                 StartDatabase::dispatch($database);
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($database, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($database, $tags, $teamId);
             }
             $database->refresh();
             $payload = $this->createdDatabasePayload($request, $database);
@@ -2584,8 +2586,8 @@ class DatabasesController extends Controller
             if ($instantDeploy) {
                 StartDatabase::dispatch($database);
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($database, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($database, $tags, $teamId);
             }
 
             $database->refresh();
@@ -2650,8 +2652,8 @@ class DatabasesController extends Controller
             if ($instantDeploy) {
                 StartDatabase::dispatch($database);
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($database, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($database, $tags, $teamId);
             }
 
             $database->refresh();
@@ -2713,8 +2715,8 @@ class DatabasesController extends Controller
             if ($instantDeploy) {
                 StartDatabase::dispatch($database);
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($database, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($database, $tags, $teamId);
             }
 
             $database->refresh();
@@ -2757,8 +2759,8 @@ class DatabasesController extends Controller
             if ($instantDeploy) {
                 StartDatabase::dispatch($database);
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($database, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($database, $tags, $teamId);
             }
 
             return response()->json(serializeApiResponse([
@@ -2809,8 +2811,8 @@ class DatabasesController extends Controller
             if ($instantDeploy) {
                 StartDatabase::dispatch($database);
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($database, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($database, $tags, $teamId);
             }
 
             $database->refresh();
@@ -2852,8 +2854,8 @@ class DatabasesController extends Controller
             if ($instantDeploy) {
                 StartDatabase::dispatch($database);
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($database, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($database, $tags, $teamId);
             }
 
             $database->refresh();
@@ -2898,8 +2900,8 @@ class DatabasesController extends Controller
             if ($instantDeploy) {
                 StartDatabase::dispatch($database);
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($database, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($database, $tags, $teamId);
             }
 
             $database->refresh();
@@ -2963,8 +2965,8 @@ class DatabasesController extends Controller
             if ($instantDeploy) {
                 StartDatabase::dispatch($database);
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($database, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($database, $tags, $teamId);
             }
 
             $database->refresh();
@@ -3005,8 +3007,8 @@ class DatabasesController extends Controller
             if ($instantDeploy) {
                 StartDatabase::dispatch($database);
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($database, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($database, $tags, $teamId);
             }
 
             auditLog('api.database.created', [
@@ -5489,6 +5491,7 @@ class DatabasesController extends Controller
             new OA\Response(response: 400, ref: '#/components/responses/400'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
             new OA\Response(response: 422, ref: '#/components/responses/422'),
+            new OA\Response(response: 403, description: 'The caller cannot update this resource or create a tag for this team.'),
         ]
     )]
     public function create_tag(Request $request): JsonResponse

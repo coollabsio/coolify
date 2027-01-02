@@ -8,6 +8,7 @@ use App\Events\ApplicationStatusChanged;
 use App\Models\Application;
 use App\Models\Server;
 use App\Models\StandaloneDocker;
+use App\Services\Access\BuildServerAccess;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
@@ -168,6 +169,8 @@ class ResourceServerOperations
         if ($reason) {
             return ['error', 'Failed to add server.', $reason];
         }
+
+        BuildServerAccess::authorizeAdditionalServer($this->resource, $server);
 
         $this->resource->additional_networks()->syncWithoutDetaching([
             $network->id => ['server_id' => $server->id],

@@ -20,7 +20,9 @@
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
     import { submitConfirmation } from '@/lib/confirmation';
-    import { toast, type ToastType } from '@/lib/toast';
+    import { toast, type FlashToast } from '@/lib/toast';
+    import { onPropReload } from '@/lib/propReload';
+    import { sendJson, showAnswer } from '@/lib/http';
 
     type SourceType = 'public' | 'github_app' | 'gitlab_app' | 'gitea_app' | 'deploy_key';
     type Destination = { uuid: string; server_uuid: string; name: string };
@@ -73,36 +75,15 @@
     const revisionUrl = (template: string, uuid: string): string => template.replace('__revision__', encodeURIComponent(uuid));
     const reload = (): void => router.reload();
 
-    type Answer = { toast?: { type: ToastType; title: string; description?: string }; message?: string; errors?: Record<string, string[]> } & Record<string, unknown>;
+    type Answer = { toast?: FlashToast } & Record<string, unknown>;
 
     /** Sends a JSON request to an endpoint of the page, shows its toast (or its error), and returns the body. */
     async function send(url: string, data: Record<string, unknown> = {}): Promise<{ ok: boolean; body: Answer }> {
-        let response: Response;
-        try {
-            response = await fetch(url, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: {
-                    Accept: 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-                },
-                body: JSON.stringify(data),
-            });
-        } catch {
-            toast('error', 'Something went wrong.');
-            return { ok: false, body: {} };
-        }
-        const body = (await response.json().catch(() => ({}))) as Answer;
-        if (body.toast) {
-            toast(body.toast.type, body.toast.title, body.toast.description);
-        } else if (!response.ok) {
-            const firstError = body.errors ? Object.values(body.errors)[0]?.[0] : undefined;
-            toast('error', 'Error', firstError ?? body.message ?? 'Something went wrong.');
-        }
+        const answer = await sendJson<Answer>(url, { method: 'POST', data });
+        showAnswer(answer);
+        const body = answer.body ?? {};
 
-        return { ok: response.ok && body.toast?.type !== 'error', body };
+        return { ok: answer.ok && body.toast?.type !== 'error', body };
     }
 
     // After a server change of a Git link, the newest revision before the change (awaitingPlanAfter). The page
@@ -118,7 +99,7 @@
         }
         const timer = setInterval(() => {
             if (document.visibilityState === 'visible') {
-                router.reload();
+                router.reload({ only: ['link', 'status', 'polls', 'latest', 'waiting', 'revisions', 'webhook', 'connectSources'] });
             }
         }, 3000);
 
@@ -137,10 +118,9 @@
     }
 
     // Apply safe changes automatically (instantSave="saveAutoApply").
-    let autoApply = $state(false);
-    $effect.pre(() => {
-        autoApply = props.link?.autoApply ?? true;
-    });
+    // svelte-ignore state_referenced_locally
+    let autoApply = $state(props.link?.autoApply ?? true);
+    onPropReload('link', () => (autoApply = props.link?.autoApply ?? true));
     async function saveAutoApply(checked: boolean): Promise<void> {
         await send(props.urls.autoApply, { auto_apply: checked });
         router.reload({ only: ['link'] });

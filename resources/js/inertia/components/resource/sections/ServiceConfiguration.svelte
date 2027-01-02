@@ -5,7 +5,7 @@
     import { router } from '@inertiajs/svelte';
     import CanvasViewToggle from '@/components/projects/CanvasViewToggle.svelte';
     import ComposeEditor, { type ServiceCompose } from '@/components/service-configuration/ComposeEditor.svelte';
-    import ResourceDetails, { type ResourceDetailsData } from '@/components/service-configuration/ResourceDetails.svelte';
+    import ResourceDetails, { type ResourceDetailsData } from '@/components/database-general/ResourceDetails.svelte';
     import StackResourceCard from '@/components/service-configuration/StackResourceCard.svelte';
     import type { StackResource } from '@/components/service-configuration/types';
     import Empty from '@/components/ui/Empty.svelte';
@@ -22,6 +22,7 @@
     import type { ConfigLink } from '@/components/resource/types';
     import { onTeamEvent } from '@/lib/realtime';
     import { sectionRequest, type SectionResource } from '../section';
+    import { onPropReload } from '@/lib/propReload';
 
     type Field = {
         key: string;
@@ -53,9 +54,9 @@
         };
     } = $props();
 
-    // Livewire Configuration listens to these to refresh the list; ResourceCard to refresh its status.
+    // Livewire Configuration listens to these to refresh the list; ResourceCard to refresh its status. ResourceLayout
+    // reloads the section on ServiceChecked.
     onTeamEvent('ServiceStatusChanged', ['sectionProps']);
-    onTeamEvent('ServiceChecked', ['sectionProps']);
     onTeamEvent('ApplicationConfigurationChanged', ['sectionProps']);
     // ResourceCard listens to serviceResourceStatusesChanged of the heading's 10 s poll (ResourceLayout checkStatus).
     $effect(() => {
@@ -91,8 +92,8 @@
             description = next.description;
             fieldValues = { ...next.fields };
         }
-        network = sectionProps.form.connectToDockerNetwork;
     });
+    onPropReload('sectionProps', () => (network = sectionProps.form.connectToDockerNetwork));
 
     const dirty = $derived(name !== snapshot.name || description !== snapshot.description
         || Object.entries(fieldValues).some(([key, value]) => value !== (snapshot.fields[key] ?? '')));

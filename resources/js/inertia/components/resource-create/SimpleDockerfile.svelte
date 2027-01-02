@@ -2,7 +2,8 @@
     // livewire/project/new/simple-dockerfile.blade.php (Livewire\Project\New\SimpleDockerfile).
     import Button from '@/components/ui/Button.svelte';
     import Textarea from '@/components/ui/Textarea.svelte';
-    import { firstErrors, openPage, pageDestination, post } from './api';
+    import { openPage, pageDestination, post } from './api';
+    import { firstErrors } from '@/lib/http';
 
     let { flow, urls }: { flow: { dockerfile: string }; urls: Record<string, string> } = $props();
 

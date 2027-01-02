@@ -1,7 +1,7 @@
 @php
         [$statusType, $statusLabel] = match (true) {
-            str($resource->status)->contains('running') && ! str($resource->status)->contains('starting') => ['success', formatContainerStatus($resource->status)],
-            str($resource->status)->contains(['starting', 'restarting', 'degraded']) => ['warning', formatContainerStatus($resource->status)],
+            str($resource->status)->contains('running') && ! str($resource->status)->contains(['starting', 'unhealthy']) => ['success', formatContainerStatus($resource->status)],
+            str($resource->status)->contains(['running', 'starting', 'restarting', 'degraded']) => ['warning', formatContainerStatus($resource->status)],
             default => ['error', formatContainerStatus($resource->status)],
         };
         $resourceName = $resource->human_name

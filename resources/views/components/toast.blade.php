@@ -65,7 +65,7 @@
                 this.scheduleToast(toast);
             },
             async copyToast(toast) {
-                await navigator.clipboard.writeText(toast.description);
+                await window.copyText(toast.description);
                 toast.copied = true;
                 clearTimeout(toast.copiedTimeout);
                 toast.copiedTimeout = setTimeout(() => {

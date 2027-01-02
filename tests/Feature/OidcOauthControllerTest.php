@@ -1,18 +1,29 @@
 <?php
 
+use App\Auth\Oidc\OidcDiscoveryDocument;
+use App\Auth\Oidc\OidcDiscoveryService;
+use App\Auth\Oidc\OidcTokenValidator;
 use App\Auth\Oidc\OidcUser;
+use App\Auth\Oidc\Socialite\OidcProvider;
+use App\Jobs\SendVerificationEmailJob;
 use App\Models\InstanceSettings;
 use App\Models\OauthIdentity;
 use App\Models\OauthSetting;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Auth\OauthLoginService;
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Psr7\Response;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Once;
+use Illuminate\Testing\TestResponse;
 use Laravel\Socialite\Facades\Socialite;
 
 uses(RefreshDatabase::class);
@@ -40,13 +51,13 @@ beforeEach(function () {
 
 function fakeOidcProvider(array $claims = []): void
 {
-    $user = (new OidcUser)->setRaw(array_merge([
+    $user = (new OidcUser)->setIdTokenClaims($idToken = array_merge([
         'iss' => 'https://idp.example.com',
         'sub' => 'okta-user-1',
         'email' => 'user@example.com',
         'email_verified' => true,
         'name' => 'Okta User',
-    ], $claims))->map([
+    ], $claims))->setRaw($idToken)->map([
         'id' => $claims['sub'] ?? 'okta-user-1',
         'name' => $claims['name'] ?? 'Okta User',
         'email' => $claims['email'] ?? 'user@example.com',
@@ -95,13 +106,13 @@ it('continues oidc login when another request creates the identity first', funct
     });
 
     try {
-        $resolvedUser = app(OauthLoginService::class)->login('oidc', (new OidcUser)->setRaw([
+        $resolvedUser = app(OauthLoginService::class)->login('oidc', (new OidcUser)->setIdTokenClaims($idToken = [
             'iss' => 'https://idp.example.com',
             'sub' => 'oidc-race-id',
             'email' => 'race@example.com',
             'email_verified' => true,
             'name' => 'Race User',
-        ])->map([
+        ])->setRaw($idToken)->map([
             'id' => 'oidc-race-id',
             'name' => 'Race User',
             'email' => 'race@example.com',
@@ -244,6 +255,7 @@ it('stores empty raw claims when the provider returns no user payload', function
     $user = (new OidcUser)->setIdTokenClaims([
         'iss' => 'https://idp.example.com',
         'sub' => 'okta-no-payload',
+        'email' => 'nopayload@example.com',
         'email_verified' => true,
     ])->map([
         'id' => 'okta-no-payload',
@@ -328,7 +340,7 @@ it('rejects linking an existing account when Microsoft Entra ID sends a false xm
 });
 
 it('treats only a boolean true email_verified or xms_edov id token claim as verified', function (array $claims, bool $expected) {
-    $oidcUser = (new OidcUser)->setIdTokenClaims(['iss' => 'https://idp.example.com', 'sub' => 'user-1', ...$claims]);
+    $oidcUser = (new OidcUser)->setIdTokenClaims(['iss' => 'https://idp.example.com', 'sub' => 'user-1', 'email' => 'user@example.com', ...$claims]);
 
     expect($oidcUser->emailVerified)->toBe($expected);
 })->with([
@@ -338,3 +350,110 @@ it('treats only a boolean true email_verified or xms_edov id token claim as veri
     'xms_edov string' => [['xms_edov' => 'true'], false],
     'no claim' => [[], false],
 ]);
+
+/**
+ * Runs the real provider with these ID token claims and this answer of the userinfo endpoint.
+ */
+function signInWithIdTokenAndUserinfo(array $claims, array $userinfo): TestResponse
+{
+    $discovery = Mockery::mock(OidcDiscoveryService::class);
+    $discovery->shouldReceive('discover')->andReturn(new OidcDiscoveryDocument(
+        issuer: 'https://idp.example.com',
+        authorizationEndpoint: 'https://idp.example.com/authorize',
+        tokenEndpoint: 'https://idp.example.com/token',
+        userinfoEndpoint: 'https://idp.example.com/userinfo',
+        jwksUri: 'https://idp.example.com/jwks',
+    ));
+    $discovery->shouldReceive('jwks')->andReturn(['keys' => []]);
+    $validator = Mockery::mock(OidcTokenValidator::class);
+    $validator->shouldReceive('validate')->andReturn(['iss' => 'https://idp.example.com', ...$claims]);
+    app()->instance(OidcDiscoveryService::class, $discovery);
+    app()->instance(OidcTokenValidator::class, $validator);
+
+    $provider = new OidcProvider(request(), $discovery, $validator, 'client-id', 'client-secret', 'https://coolify.example.com/auth/oidc/callback');
+    $provider->setHttpClient(new Client(['handler' => HandlerStack::create(new MockHandler([
+        new Response(200, [], json_encode(['access_token' => 'access-token', 'id_token' => 'id-token'])),
+        new Response(200, [], json_encode($userinfo)),
+    ]))]));
+    Socialite::shouldReceive('driver')->with('oidc')->andReturnUsing(fn () => $provider->setRequest(request()));
+
+    return test()->from('/login')
+        ->withSession([
+            'state' => 'state-value',
+            'oidc' => [
+                'nonce' => ['state-value' => ['value' => 'nonce', 'expires_at' => now()->addMinute()->timestamp]],
+                'code_verifier' => ['state-value' => ['value' => 'verifier', 'expires_at' => now()->addMinute()->timestamp]],
+            ],
+        ])
+        ->get(route('auth.callback', ['provider' => 'oidc', 'code' => 'code', 'state' => 'state-value']));
+}
+
+it('links an existing account only when the source of the address also verified it', function (array $claims, array $userinfo, bool $linked) {
+    $user = User::factory()->create(['email' => 'member@example.com']);
+
+    signInWithIdTokenAndUserinfo($claims, $userinfo)->assertRedirect($linked ? '/' : '/login');
+
+    expect($user->oauthIdentities()->exists())->toBe($linked);
+    $linked ? $this->assertAuthenticatedAs($user) : $this->assertGuest();
+})->with([
+    'ID token' => [['sub' => '1', 'email' => 'member@example.com', 'email_verified' => true], ['sub' => '1'], true],
+    'Entra ID token' => [['sub' => '1', 'email' => 'member@example.com', 'xms_edov' => true], ['sub' => '1'], true],
+    'userinfo' => [['sub' => '1'], ['sub' => '1', 'email' => 'member@example.com', 'email_verified' => true], true],
+    'userinfo with the same address' => [['sub' => '1', 'email' => 'member@example.com'], ['sub' => '1', 'email' => 'Member@example.com', 'email_verified' => true], true],
+    'userinfo with another address' => [['sub' => '1', 'email' => 'member@example.com'], ['sub' => '1', 'email' => 'other@example.com', 'email_verified' => true], false],
+    'ID token without the address' => [['sub' => '1', 'email_verified' => true], ['sub' => '1', 'email' => 'member@example.com'], false],
+    'userinfo without a subject' => [['sub' => '1'], ['email' => 'member@example.com', 'email_verified' => true], false],
+    'nobody' => [['sub' => '1', 'email' => 'member@example.com'], ['sub' => '1'], false],
+]);
+
+it('sends the verification email to a new oidc user only on cloud', function (bool $selfHosted, bool $expectEmail) {
+    config()->set('constants.coolify.self_hosted', $selfHosted);
+    Queue::fake();
+    User::factory()->create(['email' => 'existing@example.com']);
+    OauthSetting::where('provider', 'oidc')->update(['allow_registration' => true]);
+
+    fakeOidcProvider(['email' => 'newuser@example.com']);
+
+    $this->get(route('auth.callback', 'oidc'))->assertRedirect('/');
+
+    $user = User::whereEmail('newuser@example.com')->firstOrFail();
+    expect($user->email_verified_at)->toBeNull();
+    $expectEmail
+        ? Queue::assertPushed(SendVerificationEmailJob::class, fn (SendVerificationEmailJob $job) => $job->user->is($user))
+        : Queue::assertNotPushed(SendVerificationEmailJob::class);
+})->with([
+    'cloud' => [false, true],
+    'self-hosted' => [true, false],
+]);
+
+it('does not send the verification email when an oidc user signs in again on cloud', function () {
+    config()->set('constants.coolify.self_hosted', false);
+    $user = User::factory()->create(['email' => 'existing@example.com', 'email_verified_at' => null]);
+    OauthIdentity::create([
+        'user_id' => $user->id,
+        'provider' => 'oidc',
+        'issuer' => 'https://idp.example.com',
+        'provider_user_id' => 'okta-user-1',
+        'email' => 'existing@example.com',
+    ]);
+    Queue::fake();
+
+    fakeOidcProvider(['email' => 'existing@example.com']);
+
+    $this->get(route('auth.callback', 'oidc'))->assertRedirect('/');
+
+    Queue::assertNotPushed(SendVerificationEmailJob::class);
+});
+
+it('does not send the verification email to the root user that oidc creates on cloud', function () {
+    config()->set('constants.coolify.self_hosted', false);
+    Queue::fake();
+    OauthSetting::where('provider', 'oidc')->update(['allow_registration' => true]);
+
+    fakeOidcProvider(['email' => 'root@example.com']);
+
+    $this->get(route('auth.callback', 'oidc'));
+
+    expect(User::whereEmail('root@example.com')->value('id'))->toBe(0);
+    Queue::assertNotPushed(SendVerificationEmailJob::class);
+});

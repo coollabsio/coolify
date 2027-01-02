@@ -26,7 +26,7 @@ class BuildDatabaseImportCommandPreview
     {
         try {
             return $resource && $this->commands->supports($resource)
-                ? $this->commands->buildRestoreCommand($resource, '<temp_backup_file>', $options->dumpAll, $options->replaceExisting, $options->keepOwners, $options->sqliteDatabase, $options->restoreMysqlUsers)
+                ? $this->commands->buildRestoreCommand($resource, '<temp_backup_file>', $options->dumpAll, $options->replaceExisting, $options->keepOwners, $options->sqliteDatabase, $options->restoreMysqlUsers, $options->postgresDatabase, $options->createDatabase)
                 : '';
         } catch (InvalidArgumentException) {
             return '';

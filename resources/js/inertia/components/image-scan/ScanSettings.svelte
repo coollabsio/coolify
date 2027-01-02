@@ -55,7 +55,7 @@
     // A page that renders <livewire:image-scan.scan-settings scope-type="application" :scope-uuid="..."/> renders
     // <ScanSettings scopeType="application" scopeUuid={uuid} /> here. Changes go to Web\ImageScan\ScanSettingsController,
     // which authorizes like the Livewire component.
-    import { requestJson, showToasts, type ServerToast } from '@/components/server/api';
+    import { requestJson, submitJson } from '@/lib/http';
     import Empty from '@/components/ui/Empty.svelte';
     import InheritedListbox from '@/components/ui/InheritedListbox.svelte';
     import Listbox, { type ListboxValue } from '@/components/ui/Listbox.svelte';
@@ -93,33 +93,16 @@
     });
 
     async function post(url: string, body: Record<string, unknown>): Promise<boolean> {
-        const response = await fetch(url, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: {
-                Accept: 'application/json',
-                'Content-Type': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-            },
-            body: JSON.stringify({ ...body, scope_uuid: scopeUuid }),
-        }).catch(() => null);
-        if (!response) {
-            return false;
-        }
-        const answer = (await response.json().catch(() => ({}))) as { toasts?: ServerToast[]; settings?: ScanSettingsState; errors?: Record<string, string[]> };
-        if (response.status === 422 && answer.errors) {
-            errors = Object.fromEntries(Object.entries(answer.errors).map(([key, messages]) => [key, messages[0]]));
-            return false;
-        }
-        if (!response.ok) {
-            showToasts([['error', null, 'Something went wrong.']]);
+        const result = await submitJson<{ settings?: ScanSettingsState }>(url, { ...body, scope_uuid: scopeUuid });
+        if (!result.ok) {
+            if (Object.keys(result.errors).length) {
+                errors = result.errors;
+            }
             return false;
         }
         errors = {};
-        showToasts(answer.toasts);
-        if (answer.settings) {
-            apply(answer.settings);
+        if (result.body?.settings) {
+            apply(result.body.settings);
         }
         return true;
     }

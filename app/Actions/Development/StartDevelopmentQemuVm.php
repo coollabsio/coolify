@@ -44,6 +44,7 @@ class StartDevelopmentQemuVm
 
         ConfigureDevelopmentQemuHost::run();
         $this->waitForSsh($profile['ip']);
+        $this->routeToMinio($profile);
     }
 
     /** @param array{domain: string, template: string, ip: string, user: string, mac: string, image: string, image_url: string, os_variant: string, provisioner: string} $profile */
@@ -397,6 +398,30 @@ do {
 exit(1);
 PHP;
         $this->runOrFail("docker exec {$container} php -r ".escapeshellarg($probe).' '.escapeshellarg($ip));
+    }
+
+    /**
+     * Docker networks in the VM can use the same subnet as the Docker network of the instance, so the VM needs its
+     * own route to the MinIO address that Coolify gives to backups. The route is lost when the VM restarts.
+     *
+     * @param  array{ip: string, user: string}  $profile
+     */
+    private function routeToMinio(array $profile): void
+    {
+        $container = escapeshellarg(config('development-qemu.coolify_container'));
+        $address = strtok(Process::run("docker exec {$container} getent hosts coolify-minio")->output(), " \t\n");
+
+        if (! filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+            return;
+        }
+
+        $sudo = $profile['user'] === 'root' ? '' : 'sudo -n ';
+        $this->runOrFail(sprintf(
+            'docker exec --user www-data %s ssh -F /dev/null -i /var/www/html/storage/app/ssh/keys/ssh_key@ssh -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR %s %s',
+            $container,
+            escapeshellarg("{$profile['user']}@{$profile['ip']}"),
+            escapeshellarg("{$sudo}ip route replace {$address}/32 via ".config('development-qemu.gateway')),
+        ));
     }
 
     private function runOrFail(string $command): void

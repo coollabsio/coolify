@@ -442,6 +442,27 @@ test('a write token creates mounts inside the resource directory', function (str
     expect($resource->fileStorages()->count())->toBe(4);
 })->with(['application', 'database', 'service']);
 
+test('file storage edits save absolute container paths and reject traversal with 422', function (string $resourceType) {
+    [$url, $payload] = storageHostPathApiTarget($resourceType);
+    $this->withToken(storageHostPathToken($this->admin, ['read', 'write']));
+
+    $created = $this->postJson($url, [...$payload, 'type' => 'file', 'mount_path' => 'etc/first.conf'])
+        ->assertCreated()
+        ->assertJsonPath('mount_path', '/etc/first.conf');
+    $storage = ['type' => 'file', 'uuid' => $created->json('uuid')];
+
+    $this->patchJson($url, [...$storage, 'mount_path' => 'etc/second.conf'])
+        ->assertOk()
+        ->assertJsonPath('mount_path', '/etc/second.conf');
+
+    $this->patchJson($url, [...$storage, 'mount_path' => '/etc/../invalid.conf'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('mount_path');
+
+    $this->getJson($url)->assertOk()
+        ->assertJsonPath('file_storages.0.mount_path', '/etc/second.conf');
+})->with(['application', 'database', 'service']);
+
 test('changing the content of a mount outside the resource directory needs deploy', function (string $resourceType) {
     [$url, , $resource] = storageHostPathApiTarget($resourceType);
     $storage = LocalFileVolume::create([

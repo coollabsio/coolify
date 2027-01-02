@@ -2,6 +2,7 @@
 
 namespace App\Rules;
 
+use App\Exceptions\RefusedUrlException;
 use App\Models\InstanceSettings;
 use App\Services\Dns\DnsResolver;
 use Closure;
@@ -200,7 +201,7 @@ class SafeWebhookUrl implements ValidationRule
         $options = ['allow_redirects' => false];
 
         if (! defined('CURLOPT_RESOLVE')) {
-            throw new \RuntimeException('Webhook URL DNS pinning is unavailable.');
+            throw new RefusedUrlException('Webhook URL DNS pinning is unavailable.');
         }
 
         $target = self::resolveUrlForRequest($url, $trustedInternalHosts, $resolver, $allowPrivateNetworks);
@@ -403,32 +404,32 @@ class SafeWebhookUrl implements ValidationRule
         // Laravel's HTTP client expands "{...}" as a URI template before it sends the request,
         // so the host and port that are sent could differ from the ones checked and pinned here.
         if (! filter_var($url, FILTER_VALIDATE_URL) || strpbrk($url, '{}') !== false) {
-            throw new \RuntimeException('Webhook URL is invalid.');
+            throw new RefusedUrlException('Webhook URL is invalid.');
         }
 
         $host = parse_url($url, PHP_URL_HOST);
         if (! is_string($host) || $host === '') {
-            throw new \RuntimeException('Webhook URL host could not be resolved.');
+            throw new RefusedUrlException('Webhook URL host could not be resolved.');
         }
 
         if (str_ends_with($host, '.')) {
-            throw new \RuntimeException('Webhook URL host must not end with a trailing dot.');
+            throw new RefusedUrlException('Webhook URL host must not end with a trailing dot.');
         }
 
         $scheme = strtolower(parse_url($url, PHP_URL_SCHEME) ?? '');
         if (! in_array($scheme, $schemes, true)) {
-            throw new \RuntimeException('Webhook URL scheme is unsafe.');
+            throw new RefusedUrlException('Webhook URL scheme is unsafe.');
         }
 
         $port = parse_url($url, PHP_URL_PORT) ?: self::DEFAULT_PORTS[$scheme];
         $hostForDns = rtrim($rule->normalizeHostForIpCheck(strtolower($host)), '.');
         if (! self::isValidHost($hostForDns)) {
-            throw new \RuntimeException('Webhook URL host is invalid.');
+            throw new RefusedUrlException('Webhook URL host is invalid.');
         }
 
         if (filter_var($hostForDns, FILTER_VALIDATE_IP)) {
             if (! $rule->isAllowedIp($hostForDns, $hostForDns)) {
-                throw new \RuntimeException('Webhook URL resolved to an unsafe IP address.');
+                throw new RefusedUrlException('Webhook URL resolved to an unsafe IP address.');
             }
 
             return ['host' => $hostForDns, 'port' => $port, 'ips' => []];
@@ -436,17 +437,17 @@ class SafeWebhookUrl implements ValidationRule
 
         $resolvedIps = $rule->resolveHost($hostForDns);
         if ($resolvedIps === []) {
-            throw new \RuntimeException('Webhook URL host could not be resolved.');
+            throw new RefusedUrlException('Webhook URL host could not be resolved.');
         }
 
         foreach ($resolvedIps as $resolvedIp) {
             if (! $rule->isAllowedIp($resolvedIp, $hostForDns)) {
-                throw new \RuntimeException('Webhook URL resolved to an unsafe IP address.');
+                throw new RefusedUrlException('Webhook URL resolved to an unsafe IP address.');
             }
         }
 
         if ($rule->isBlockedHostname($hostForDns) && ! $rule->isAllowedHostname($hostForDns)) {
-            throw new \RuntimeException('Webhook URL host is unsafe.');
+            throw new RefusedUrlException('Webhook URL host is unsafe.');
         }
 
         return ['host' => $hostForDns, 'port' => $port, 'ips' => $resolvedIps];

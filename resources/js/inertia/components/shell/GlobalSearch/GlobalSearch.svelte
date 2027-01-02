@@ -197,8 +197,9 @@
                 showLoadingSpinner = false;
                 setTimeout(() => searchInput?.focus(), 50);
             })
-            .catch(() => {
+            .catch((error: Error) => {
                 clearTimeout(spinnerTimer);
+                toast('error', 'Error', error.message);
                 modalOpen = false;
                 isLoadingInitialData = false;
                 showLoadingSpinner = false;
@@ -577,8 +578,11 @@
         };
     });
 
-    function logoSrc(item: CreatableItem): string {
-        const logo = item.logo ?? '';
+    // A dark logo that fails to load: the light one shows in both themes.
+    let failedDarkLogos = $state<Record<string, boolean>>({});
+    const darkLogo = (item: CreatableItem): string | null => (item.logo_dark && !failedDarkLogos[item.type] ? item.logo_dark : null);
+
+    function logoSrc(logo: string): string {
         return logo.startsWith('http') ? logo : '/' + logo;
     }
 
@@ -856,7 +860,10 @@
                                             class="search-result-item command-palette-item">
                                             {#if item.logo}
                                                 <div class="command-palette-item-icon">
-                                                    <img src={logoSrc(item)} alt={item.name} onerror={(event) => logoFallback(event, item)}>
+                                                    <img src={logoSrc(item.logo)} alt={item.name} class={[darkLogo(item) && 'dark:hidden']} onerror={(event) => logoFallback(event, item)}>
+                                                    {#if darkLogo(item)}
+                                                        <img src={logoSrc(darkLogo(item) ?? '')} alt={item.name} class="hidden dark:block" onerror={() => (failedDarkLogos[item.type] = true)}>
+                                                    {/if}
                                                 </div>
                                             {:else}
                                                 <div class="command-palette-item-icon is-create">

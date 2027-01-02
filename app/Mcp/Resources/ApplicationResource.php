@@ -5,6 +5,7 @@ namespace App\Mcp\Resources;
 use App\Mcp\Concerns\BuildsResponse;
 use App\Mcp\Concerns\ResolvesTeam;
 use App\Models\Application;
+use Illuminate\Validation\ValidationException;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Contracts\HasUriTemplate;
@@ -49,7 +50,8 @@ class ApplicationResource extends Resource implements HasUriTemplate
             ->first();
 
         if (! $application) {
-            return Response::error("Application [{$uuid}] not found.");
+            // Invalid params (-32602) instead of an internal error.
+            throw ValidationException::withMessages(['uri' => "Application [{$uuid}] not found."]);
         }
 
         $payload = $this->scrubSensitive([

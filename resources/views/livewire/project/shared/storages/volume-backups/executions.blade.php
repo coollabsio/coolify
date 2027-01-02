@@ -10,17 +10,32 @@
         <x-application.settings-section title="Executions"
             description="Review generated archives, availability, and cleanup status." flush>
             <x-slot:actions>
-                <x-forms.button wire:click="cleanupFailed">Cleanup failed</x-forms.button>
-                <x-modal-confirmation title="Cleanup Deleted Backup Entries?" isErrorButton
-                    submitAction="cleanupDeleted()"
-                    :actions="['This permanently deletes backup execution entries whose local and S3 files have already been deleted.', 'This only removes database entries, not backup files.']"
-                    confirmationText="cleanup deleted backups"
-                    confirmationLabel="Please confirm by typing 'cleanup deleted backups' below"
-                    shortConfirmationLabel="Confirmation">
-                    <x-slot:trigger>
-                        <x-forms.button isError>Cleanup deleted</x-forms.button>
-                    </x-slot:trigger>
-                </x-modal-confirmation>
+                <x-table.row-actions button>
+                    <x-slot:danger>
+                        <x-modal-confirmation title="Cleanup Failed Backup Entries?" isErrorButton buttonFullWidth
+                            submitAction="cleanupFailed()" :actions="[
+                                'This permanently deletes the entries of failed backups that have no local archive, with their error messages.',
+                                'This only removes database entries, not backup files.',
+                            ]"
+                            confirmationText="cleanup failed backups"
+                            confirmationLabel="Please confirm by typing 'cleanup failed backups' below"
+                            shortConfirmationLabel="Confirmation" :confirmWithPassword="false" step2ButtonText="Delete entries">
+                            <x-slot:trigger>
+                                <x-table.row-action>Cleanup failed</x-table.row-action>
+                            </x-slot:trigger>
+                        </x-modal-confirmation>
+                        <x-modal-confirmation title="Cleanup Deleted Backup Entries?" isErrorButton buttonFullWidth
+                            submitAction="cleanupDeleted()"
+                            :actions="['This permanently deletes backup execution entries whose local and S3 files have already been deleted.', 'This only removes database entries, not backup files.']"
+                            confirmationText="cleanup deleted backups"
+                            confirmationLabel="Please confirm by typing 'cleanup deleted backups' below"
+                            shortConfirmationLabel="Confirmation" :confirmWithPassword="false" step2ButtonText="Delete entries">
+                            <x-slot:trigger>
+                                <x-table.row-action>Cleanup deleted</x-table.row-action>
+                            </x-slot:trigger>
+                        </x-modal-confirmation>
+                    </x-slot:danger>
+                </x-table.row-actions>
             </x-slot:actions>
 
             @if ($executionCount > 0)

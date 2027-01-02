@@ -39,16 +39,16 @@ class ListEnvironmentResources
         };
 
         $resources = [
-            'applications' => $environment->applications()->with(['tags', 'destination.server.settings', 'settings'])->get()
+            'applications' => $environment->applications()->with(['tags' => fn ($tags) => $tags->orderBy('tags.name'), 'destination.server.settings', 'settings'])->get()
                 ->sortBy('name')
                 ->map($withLink('project.application.configuration', 'application_uuid')),
         ];
         foreach (self::DATABASE_TYPES as $relation) {
-            $resources[$relation] = $environment->{$relation}()->with(['tags', 'destination.server.settings'])->get()
+            $resources[$relation] = $environment->{$relation}()->with(['tags' => fn ($tags) => $tags->orderBy('tags.name'), 'destination.server.settings'])->get()
                 ->sortBy('name')
                 ->map($withLink('project.database.configuration', 'database_uuid'));
         }
-        $resources['services'] = $environment->services()->with(['tags', 'destination.server.settings'])->get()
+        $resources['services'] = $environment->services()->with(['tags' => fn ($tags) => $tags->orderBy('tags.name'), 'destination.server.settings'])->get()
             ->sortBy('name')
             ->map($withLink('project.service.configuration', 'service_uuid'));
 

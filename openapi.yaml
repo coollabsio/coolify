@@ -4701,6 +4701,8 @@ paths:
           $ref: '#/components/responses/404'
         '422':
           $ref: '#/components/responses/422'
+        '403':
+          description: 'The caller cannot update this resource or create a tag for this team.'
       security:
         -
           bearerAuth: []
@@ -5920,10 +5922,10 @@ paths:
                   description: 'Is the database public? Changing it starts or stops the database proxy, so it needs a token with the deploy permission.'
                 public_port:
                   type: integer
-                  description: 'Public port of the database (1-65535)'
+                  description: 'Public port of the database (1-65535). Changing it on a public database restarts the proxy, so it needs a token with the deploy permission.'
                 public_port_timeout:
                   type: integer
-                  description: 'Public port timeout in seconds (default: 3600)'
+                  description: 'Public port timeout in seconds (default: 3600). Changing it on a public database restarts the proxy, so it needs a token with the deploy permission.'
                 limits_memory:
                   type: string
                   description: 'Memory limit of the database'
@@ -6089,7 +6091,7 @@ paths:
         '400':
           $ref: '#/components/responses/400'
         '403':
-          description: 'The token needs the deploy permission to change is_public or to use instant_deploy.'
+          description: 'The token needs the deploy permission to change is_public, to change public_port or public_port_timeout of a public database, or to use instant_deploy.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -8158,6 +8160,8 @@ paths:
           $ref: '#/components/responses/404'
         '422':
           $ref: '#/components/responses/422'
+        '403':
+          description: 'The caller cannot update this resource or create a tag for this team.'
       security:
         -
           bearerAuth: []
@@ -8416,6 +8420,8 @@ paths:
           $ref: '#/components/responses/401'
         '400':
           $ref: '#/components/responses/400'
+        '502':
+          description: 'The server did not answer, or a command on it failed.'
       security:
         -
           bearerAuth: []
@@ -9395,6 +9401,10 @@ paths:
           $ref: '#/components/responses/401'
         '404':
           $ref: '#/components/responses/404'
+        '422':
+          description: 'The private key of the GitHub App is missing or not valid.'
+        '502':
+          description: 'GitHub gave no installation token or did not answer.'
       security:
         -
           bearerAuth: []
@@ -9442,6 +9452,10 @@ paths:
           $ref: '#/components/responses/401'
         '404':
           $ref: '#/components/responses/404'
+        '422':
+          description: 'The private key of the GitHub App is missing or not valid.'
+        '502':
+          description: 'GitHub gave no installation token or did not answer.'
       security:
         -
           bearerAuth: []
@@ -14131,7 +14145,7 @@ paths:
       tags:
         - Servers
       summary: 'Update image scanning settings'
-      description: 'Turn image vulnerability scanning of a server owned by the authenticated team on or off, or change the limits of the scanner (memory, CPUs, and the Syft and Grype time limits). Send at least one field. Turning it on gets the scanner on the server in the background. A new limit applies to the next scan.'
+      description: 'Turn image vulnerability scanning of a server owned by the authenticated team on or off, or change the limits of the scanner (memory, CPUs, and the Syft and Grype time limits). Send at least one field. Turning it on gets the scanner on the server in the background and needs a token with the write and deploy permissions. A new limit applies to the next scan.'
       operationId: update-server-image-scanning
       parameters:
         -
@@ -14178,7 +14192,7 @@ paths:
         '400':
           $ref: '#/components/responses/400'
         '403':
-          description: 'Needs a team admin or owner.'
+          description: 'Needs a team admin or owner. Turning scanning on also needs a token with the deploy permission.'
         '404':
           $ref: '#/components/responses/404'
         '409':
@@ -14728,7 +14742,7 @@ paths:
       tags:
         - Servers
       summary: 'Migrate server to another Coolify instance'
-      description: 'Start a transfer in the background: export this server, import and claim it on the target instance (with the given token), then disable automations here. All secrets of the server, also locked environment variables, are sent to the target. Follow the progress with GET /servers/{uuid}/transfer. The target URL must use https. Requires read:sensitive and write, and the owner role of the server team.'
+      description: 'Start a transfer in the background: export this server, import and claim it on the target instance (with the given token), then disable automations here. All secrets of the server, also locked environment variables, are sent to the target. Follow the progress with GET /servers/{uuid}/transfer. The target URL must use https. Requires read:sensitive, write, and deploy, and the owner role of the server team.'
       operationId: migrate-server-between-instances
       parameters:
         -
@@ -14750,14 +14764,14 @@ paths:
                   type: string
                   example: 'https://coolify-b.example.com'
                 target_token:
-                  description: 'API token on the target instance (root or write)'
+                  description: 'API token on the target instance (root, or write and deploy)'
                   type: string
               type: object
       responses:
         '202':
           description: 'Transfer started'
         '403':
-          description: 'Missing sensitive permission or not an owner of the server team'
+          description: 'Missing the read:sensitive or deploy permission, or not an owner of the server team'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -15401,6 +15415,49 @@ paths:
           $ref: '#/components/responses/404'
         '422':
           $ref: '#/components/responses/422'
+      security:
+        -
+          bearerAuth: []
+  '/servers/{uuid}/previous-ip/restore':
+    post:
+      tags:
+        - Servers
+      summary: 'Restore previous IP'
+      description: 'Put back the IP address that Coolify replaced with a placeholder because the server stayed unreachable, then start a validation. Fails when the IP is not a placeholder, when there is no previous IP, or when another server uses the previous IP and SSH port.'
+      operationId: restore-server-previous-ip-by-uuid
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'Server UUID'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'Previous IP restored and validation started.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string, example: 'Previous IP address restored. Validation started.' }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: 'Only team admins and owners can restore the previous IP.'
+        '400':
+          $ref: '#/components/responses/400'
+        '404':
+          $ref: '#/components/responses/404'
+        '422':
+          description: 'The previous IP cannot be restored.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string, example: 'The previous IP address cannot be restored. Set the IP address manually.' }
+                type: object
       security:
         -
           bearerAuth: []
@@ -16118,10 +16175,12 @@ paths:
                   description: 'Changing it starts or stops the database proxy, so it needs a token with the deploy permission.'
                   type: boolean
                 public_port:
+                  description: 'Changing it on a public database restarts the proxy, so it needs a token with the deploy permission.'
                   type: [integer, 'null']
                   maximum: 65535
                   minimum: 1
                 public_port_timeout:
+                  description: 'Changing it on a public database restarts the proxy, so it needs a token with the deploy permission.'
                   type: [integer, 'null']
                   minimum: 1
               type: object
@@ -16138,7 +16197,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'The token needs the deploy permission to change is_public.'
+          description: 'The token needs the deploy permission to change is_public or to change public_port or public_port_timeout of a public database.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -17169,6 +17228,8 @@ paths:
           $ref: '#/components/responses/401'
         '400':
           $ref: '#/components/responses/400'
+        '502':
+          description: 'The server did not answer, or a command on it failed.'
         '404':
           $ref: '#/components/responses/404'
       security:
@@ -17250,6 +17311,8 @@ paths:
           $ref: '#/components/responses/401'
         '400':
           $ref: '#/components/responses/400'
+        '502':
+          description: 'The server did not answer, or a command on it failed.'
         '404':
           $ref: '#/components/responses/404'
       security:
@@ -17597,6 +17660,8 @@ paths:
           $ref: '#/components/responses/404'
         '422':
           $ref: '#/components/responses/422'
+        '403':
+          description: 'The caller cannot update this resource or create a tag for this team.'
       security:
         -
           bearerAuth: []
@@ -19789,6 +19854,299 @@ paths:
       security:
         -
           bearerAuth: []
+  /workers:
+    get:
+      tags:
+        - Settings
+      summary: 'List Go workers'
+      description: 'List the Go worker nodes of this Coolify instance with their pools and running jobs, the sizes of the Go queues, the next 50 queued and delayed jobs of each queue, and the recurring schedule of the Go scheduler. Without a Go worker, `nodes` is empty and Horizon runs all jobs. Experimental. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: list-workers
+      responses:
+        '200':
+          description: 'Go worker nodes and queues. All times are Unix seconds.'
+          content:
+            application/json:
+              schema:
+                required:
+                  - nodes
+                  - queues
+                  - queued_jobs
+                  - delayed_jobs
+                  - schedule
+                properties:
+                  nodes: { type: array, items: { required: [id, host, version, state, scheduler, started_at, seen_at, pools, jobs], properties: { id: { description: 'Random for each worker process.', type: string }, host: { type: string }, version: { type: string }, state: { type: string, enum: [running, paused, stopping] }, scheduler: { description: 'Whether this process has the scheduler.', type: boolean }, started_at: { type: integer }, seen_at: { description: 'Time of the last report. A node reports every second.', type: integer }, pools: { type: array, items: { required: [name, queues, slots, default_slots, busy], properties: { name: { type: string }, queues: { type: array, items: { type: string } }, slots: { description: 'How many jobs the pool runs at the same time. `busy` can be higher for a time after a change to a lower number.', type: integer }, default_slots: { description: 'The slots from the environment, which a pool without a saved number uses.', type: integer }, busy: { type: integer } }, type: object } }, jobs: { type: array, items: { required: [id, class, queue, attempt, started_at], properties: { id: { type: string }, class: { type: string }, queue: { type: string }, attempt: { type: integer }, started_at: { type: integer } }, type: object } } }, type: object } }
+                  queues: { type: array, items: { required: [name, waiting, delayed, running], properties: { name: { type: string }, waiting: { type: integer }, delayed: { type: integer }, running: { type: integer } }, type: object } }
+                  queued_jobs: { description: 'The next 50 jobs of each queue that wait for a worker, in the order in which the workers take them. `delayed_jobs` has the jobs that start later.', type: array, items: { required: [id, class, queue, queued_at], properties: { id: { type: string }, class: { type: string }, queue: { type: string }, queued_at: { description: 'Null when the job cannot be read.', type: [integer, 'null'] } }, type: object } }
+                  delayed_jobs: { description: 'The next 50 jobs of each queue that no worker can start yet, for example scheduled jobs with a delay and retries. The job that starts first is the first one.', type: array, items: { required: [id, class, queue, queued_at, available_at], properties: { id: { type: string }, class: { type: string }, queue: { type: string }, queued_at: { description: 'Null when the job cannot be read.', type: [integer, 'null'] }, available_at: { description: 'When a worker can start the job.', type: integer } }, type: object } }
+                  schedule: { description: 'The recurring events of the Go scheduler, the next one first. Empty when no Go scheduler runs.', type: array, items: { required: [name, cron, timezone, next_run_at], properties: { name: { description: 'The class of a job, or a command with its options.', type: string }, cron: { type: string }, timezone: { type: string }, next_run_at: { description: 'Null when the cron expression has no next run.', type: [integer, 'null'] } }, type: object } }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+      security:
+        -
+          bearerAuth: []
+  '/workers/{host}/pause':
+    post:
+      tags:
+        - Settings
+      summary: 'Pause a Go worker'
+      description: 'The workers of the host finish their running jobs and take no new one. The worker reports the state `paused` in a few seconds. It is safe to restart when it is paused and has no running jobs. The pause ends with `continue`, after a restart of the worker, or after 7 days. When no other worker runs, all jobs wait. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: pause-worker
+      parameters:
+        -
+          name: host
+          in: path
+          description: 'Host of the worker, as in `GET /workers`.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The worker pauses.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+        '404':
+          $ref: '#/components/responses/404'
+      security:
+        -
+          bearerAuth: []
+  '/workers/{host}/continue':
+    post:
+      tags:
+        - Settings
+      summary: 'Continue a Go worker'
+      description: 'The workers of the host take new jobs again. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: continue-worker
+      parameters:
+        -
+          name: host
+          in: path
+          description: 'Host of the worker, as in `GET /workers`.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The worker continues.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+        '404':
+          $ref: '#/components/responses/404'
+      security:
+        -
+          bearerAuth: []
+  '/workers/{host}/slots':
+    post:
+      tags:
+        - Settings
+      summary: 'Change the slots of a Go worker'
+      description: 'Change how many jobs a pool of a worker runs at the same time. The worker uses the new number in a few seconds without a restart, and keeps it after a restart. A lower number stops no running job. On a self-hosted instance, the number applies to the pool of each worker. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: set-worker-slots
+      parameters:
+        -
+          name: host
+          in: path
+          description: 'Host of the worker, as in `GET /workers`.'
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              required:
+                - pool
+                - slots
+              properties:
+                pool:
+                  description: 'Name of the pool, as in `GET /workers`.'
+                  type: string
+                slots:
+                  description: 'The new number, or null for the number from the environment (`default_slots`).'
+                  type: [integer, 'null']
+                  maximum: 500
+                  minimum: 1
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: 'The number is saved.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string }
+                type: object
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+        '404':
+          $ref: '#/components/responses/404'
+        '422':
+          $ref: '#/components/responses/422'
+      security:
+        -
+          bearerAuth: []
+  /workers/failed-jobs:
+    get:
+      tags:
+        - Settings
+      summary: 'List failed jobs'
+      description: 'List the newest 100 background jobs that failed, newest first. Coolify deletes a failed job after one day. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: list-failed-jobs
+      responses:
+        '200':
+          description: 'The failed jobs.'
+          content:
+            application/json:
+              schema:
+                required:
+                  - failed_jobs
+                properties:
+                  failed_jobs: { type: array, items: { required: [uuid, class, error, failed_at], properties: { uuid: { type: string }, class: { type: string }, error: { description: 'The first line of the error.', type: string }, failed_at: { description: 'Unix seconds.', type: integer } }, type: object } }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+      security:
+        -
+          bearerAuth: []
+  '/workers/failed-jobs/{uuid}':
+    get:
+      tags:
+        - Settings
+      summary: 'Get a failed job'
+      description: 'Get one failed background job with its full error. The arguments of the job are not returned, because they can hold secrets. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: get-failed-job
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the failed job.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The failed job.'
+          content:
+            application/json:
+              schema:
+                required:
+                  - uuid
+                  - class
+                  - error
+                  - failed_at
+                  - queue
+                  - tags
+                properties:
+                  uuid: { type: string }
+                  class: { type: string }
+                  error: { description: 'The first line of the error.', type: string }
+                  failed_at: { description: 'Unix seconds.', type: integer }
+                  queue: { description: 'Null when the job did not record its queue.', type: [string, 'null'] }
+                  tags: { description: 'The records of the job, for example `App\Models\Server:0` or `teamId:0`.', type: array, items: { type: string } }
+                  exception: { description: 'The full error with its stack trace. Only with the `read:sensitive` ability.', type: string }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+        '404':
+          $ref: '#/components/responses/404'
+      security:
+        -
+          bearerAuth: []
+    delete:
+      tags:
+        - Settings
+      summary: 'Delete a failed job'
+      description: 'Remove a job from the list of failed jobs. It does not run again. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: delete-failed-job
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the failed job.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The job was deleted.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+        '404':
+          $ref: '#/components/responses/404'
+      security:
+        -
+          bearerAuth: []
+  '/workers/failed-jobs/{uuid}/retry':
+    post:
+      tags:
+        - Settings
+      summary: 'Retry a failed job'
+      description: 'Queue a failed background job again and remove it from the list of failed jobs. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: retry-failed-job
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the failed job.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The job is in the queue again.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+        '404':
+          $ref: '#/components/responses/404'
+        '422':
+          description: 'The job cannot run again.'
+      security:
+        -
+          bearerAuth: []
 components:
   schemas:
     DatabaseImportRequest:
@@ -19825,6 +20183,15 @@ components:
               description: 'SQLite: the database file to restore into. Must be one of the database files. Defaults to the file named in the backup file name, else the first file.'
               type: string
               example: app.db
+            postgres_database:
+              description: 'PostgreSQL backups containing one database: the database to restore into. Letters, numbers, dots, dashes, and underscores, at most 63 characters. Defaults to POSTGRES_DB of the container. The import fails when the database does not exist, unless create_database is true.'
+              type: string
+              example: app
+              maxLength: 63
+            create_database:
+              description: 'PostgreSQL: create postgres_database when it does not exist. Needs postgres_database.'
+              type: boolean
+              default: false
           type: object
           additionalProperties: false
         -
@@ -19860,6 +20227,15 @@ components:
               description: 'SQLite: the database file to restore into. Must be one of the database files. Defaults to the file named in the backup file name, else the first file.'
               type: string
               example: app.db
+            postgres_database:
+              description: 'PostgreSQL backups containing one database: the database to restore into. Letters, numbers, dots, dashes, and underscores, at most 63 characters. Defaults to POSTGRES_DB of the container. The import fails when the database does not exist, unless create_database is true.'
+              type: string
+              example: app
+              maxLength: 63
+            create_database:
+              description: 'PostgreSQL: create postgres_database when it does not exist. Needs postgres_database.'
+              type: boolean
+              default: false
           type: object
           additionalProperties: false
         -
@@ -19893,6 +20269,15 @@ components:
               description: 'SQLite: the database file to restore into. Must be one of the database files. Defaults to the file named in the backup file name, else the first file.'
               type: string
               example: app.db
+            postgres_database:
+              description: 'PostgreSQL backups containing one database: the database to restore into. Letters, numbers, dots, dashes, and underscores, at most 63 characters. Defaults to POSTGRES_DB of the container. The import fails when the database does not exist, unless create_database is true.'
+              type: string
+              example: app
+              maxLength: 63
+            create_database:
+              description: 'PostgreSQL: create postgres_database when it does not exist. Needs postgres_database.'
+              type: boolean
+              default: false
           type: object
           additionalProperties: false
     DatabaseImportStatus:

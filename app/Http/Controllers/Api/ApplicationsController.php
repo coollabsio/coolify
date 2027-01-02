@@ -17,6 +17,7 @@ use App\Actions\Shared\ResourceServerOperations;
 use App\Enums\BuildPackTypes;
 use App\Enums\HttpBasicAuthHashAlgorithm;
 use App\Enums\LoadBalancerStrategy;
+use App\Exceptions\GithubAppException;
 use App\Http\Controllers\Api\Concerns\HandlesTerminalApi;
 use App\Http\Controllers\Controller;
 use App\Jobs\DeleteResourceJob;
@@ -38,12 +39,14 @@ use App\Models\SwarmDocker;
 use App\Rules\DockerImageFormat;
 use App\Rules\ValidGitBranch;
 use App\Rules\ValidGitRepositoryUrl;
+use App\Services\Access\BuildServerAccess;
 use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Services\Dns\ResourceDnsRecords;
 use App\Services\Dns\ServerDnsAddresses;
 use App\Services\DockerImageParser;
 use App\Support\DomainPortOverrides;
 use App\Support\ValidationPatterns;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
@@ -1896,10 +1899,10 @@ class ApplicationsController extends Controller
             'server_uuid' => 'string|required',
             'destination_uuid' => 'string',
             'is_http_basic_auth_enabled' => 'boolean',
-            'http_basic_auth_username' => 'string|nullable',
+            'http_basic_auth_username' => 'required_if:is_http_basic_auth_enabled,true|string|nullable',
             // bcrypt ignores everything after 72 bytes. Labels for Traefik always use bcrypt and are also generated on
             // Caddy servers when "Labels for all supported proxies" is selected, so that the proxy can be switched easily.
-            'http_basic_auth_password' => 'string|nullable|max:72',
+            'http_basic_auth_password' => 'required_if:is_http_basic_auth_enabled,true|string|nullable|max:72',
             'autogenerate_domain' => 'boolean',
             'tags' => 'array|nullable',
             'tags.*' => 'string|min:2',
@@ -1943,12 +1946,10 @@ class ApplicationsController extends Controller
             }
         }
 
-        $return = $this->validateTagsParameter($request);
-        if ($return instanceof JsonResponse) {
-            return $return;
+        $tags = $this->resolveTags($request->input('tags') ?? [], $teamId, 'tags');
+        if ($tags instanceof JsonResponse) {
+            return $tags;
         }
-
-        $tagNames = $request->input('tags') ?? [];
 
         $environmentUuid = $request->environment_uuid;
         $environmentName = $request->environment_name;
@@ -1988,6 +1989,12 @@ class ApplicationsController extends Controller
                     'is_raw_compose_deployment_enabled' => ['Raw compose deployment can only be enabled for Docker Compose applications.'],
                 ],
             ], 422);
+        }
+        $accessErrors = ($applicationSettings['is_raw_compose_deployment_enabled'] ?? false)
+            ? Application::unsupportedProxyAccessErrors($request->boolean('is_http_basic_auth_enabled'), $request->input('ip_allowlist'))
+            : [];
+        if ($accessErrors !== []) {
+            return $this->unsupportedProxyAccessResponse($accessErrors);
         }
 
         if (! is_null($customNginxConfiguration)) {
@@ -2204,7 +2211,14 @@ class ApplicationsController extends Controller
                 $gitRepository = $httpsRepository;
                 $application->git_repository = $httpsRepository;
             }
-            $repository_url_parsed = Url::fromString($gitRepository);
+            try {
+                $repository_url_parsed = Url::fromString($gitRepository, ['http', 'https', 'git']);
+            } catch (\InvalidArgumentException $e) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['git_repository' => [$e->getMessage()]],
+                ], 422);
+            }
             $git_host = $repository_url_parsed->getHost();
             if ($request->filled('git_https_password')) {
                 if ($git_host === 'github.com') {
@@ -2284,8 +2298,8 @@ class ApplicationsController extends Controller
                 $application->custom_labels = str(implode('|coolify|', generateLabelsApplication($application)))->replace('|coolify|', "\n");
                 $application->save();
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($application, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($application, $tags, $teamId);
             }
             app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
             $application->isConfigurationChanged(true);
@@ -2524,8 +2538,8 @@ class ApplicationsController extends Controller
                 $application->custom_labels = str(implode('|coolify|', generateLabelsApplication($application)))->replace('|coolify|', "\n");
                 $application->save();
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($application, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($application, $tags, $teamId);
             }
             app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
             $application->isConfigurationChanged(true);
@@ -2759,8 +2773,8 @@ class ApplicationsController extends Controller
                 $application->custom_labels = str(implode('|coolify|', generateLabelsApplication($application)))->replace('|coolify|', "\n");
                 $application->save();
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($application, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($application, $tags, $teamId);
             }
             app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
             $application->isConfigurationChanged(true);
@@ -2895,8 +2909,8 @@ class ApplicationsController extends Controller
                 $application->custom_labels = str(implode('|coolify|', generateLabelsApplication($application)))->replace('|coolify|', "\n");
                 $application->save();
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($application, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($application, $tags, $teamId);
             }
             app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
             $application->isConfigurationChanged(true);
@@ -2952,20 +2966,22 @@ class ApplicationsController extends Controller
             if ($return instanceof JsonResponse) {
                 return $return;
             }
-            // Process docker image name and tag using DockerImageParser
-            $dockerImageName = $request->docker_registry_image_name;
-            $dockerImageTag = $request->docker_registry_image_tag;
-
-            // Build the full Docker image string for parsing
-            if ($dockerImageTag) {
-                $dockerImageString = $dockerImageName.':'.$dockerImageTag;
-            } else {
-                $dockerImageString = $dockerImageName;
+            $image = $request->docker_registry_image_name;
+            if ($request->filled('docker_registry_image_tag')) {
+                $tag = $request->docker_registry_image_tag;
+                $invalidDigest = str_ends_with($image, '@sha256') && ! preg_match('/\A[a-f0-9]{64}\z/i', $tag);
+                if ($invalidDigest || ! ValidationPatterns::isValidDockerImageName($image)) {
+                    return response()->json([
+                        'message' => 'Validation failed.',
+                        'errors' => ['docker_registry_image_tag' => [$invalidDigest
+                            ? 'The tag must contain exactly 64 hexadecimal characters when the image name ends in @sha256.'
+                            : 'Omit docker_registry_image_tag when docker_registry_image_name already contains a tag or digest.']],
+                    ], 422);
+                }
+                $image .= ':'.$tag;
             }
 
-            // Parse using DockerImageParser to normalize the image reference
-            $parser = new DockerImageParser;
-            $parser->parse($dockerImageString);
+            $parser = (new DockerImageParser)->parse($image);
 
             // Get normalized image name and tag
             $normalizedImageName = $parser->getFullImageNameWithoutTag();
@@ -3031,8 +3047,8 @@ class ApplicationsController extends Controller
                 $application->custom_labels = str(implode('|coolify|', generateLabelsApplication($application)))->replace('|coolify|', "\n");
                 $application->save();
             }
-            if ($tagNames !== []) {
-                $this->attachTagsToResource($application, $tagNames, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($application, $tags, $teamId);
             }
             app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
             $application->isConfigurationChanged(true);
@@ -4216,7 +4232,7 @@ class ApplicationsController extends Controller
                 'dockerfile' => $dockerfile,
             ]);
         }
-        $return = $this->validateDataApplications($request, $server);
+        $return = $this->validateDataApplications($request, $server, $application);
         if ($return instanceof JsonResponse) {
             return $return;
         }
@@ -4330,6 +4346,16 @@ class ApplicationsController extends Controller
                 ],
             ], 422);
         }
+        $accessErrors = $request->hasAny(['is_http_basic_auth_enabled', 'ip_allowlist', 'is_raw_compose_deployment_enabled', 'build_pack'])
+            && ! $application->supportsProxyAccessSettings($requestedBuildPack, $applicationSettings['is_raw_compose_deployment_enabled'] ?? null)
+            ? Application::unsupportedProxyAccessErrors(
+                $request->boolean('is_http_basic_auth_enabled', (bool) $application->is_http_basic_auth_enabled),
+                $request->has('ip_allowlist') ? $request->input('ip_allowlist') : $application->ip_allowlist,
+            )
+            : [];
+        if ($accessErrors !== []) {
+            return $this->unsupportedProxyAccessResponse($accessErrors);
+        }
 
         $requestHasHttpBasicAuth = $request->hasAny([
             'is_http_basic_auth_enabled',
@@ -4341,7 +4367,7 @@ class ApplicationsController extends Controller
             'http_basic_auth_argon2id_time_cost',
         ]);
 
-        if ($request->has('is_http_basic_auth_enabled') && $request->is_http_basic_auth_enabled === true) {
+        if ($request->boolean('is_http_basic_auth_enabled')) {
             if (blank($application->http_basic_auth_username) || blank($application->http_basic_auth_password)) {
                 $validationErrors = [];
                 if (blank($request->http_basic_auth_username)) {
@@ -6002,7 +6028,12 @@ class ApplicationsController extends Controller
 
         try {
             return app(LookupGitAppRepository::class)->github($githubApp, $gitRepository);
-        } catch (\RuntimeException $e) {
+        } catch (\Throwable $e) {
+            $e = GithubAppException::from($e) ?? $e;
+            if (! $e instanceof \RuntimeException || $e instanceof QueryException) {
+                throw $e;
+            }
+
             return response()->json(['message' => $e->getMessage()], $e->getCode() ?: 400);
         }
     }
@@ -6025,9 +6056,29 @@ class ApplicationsController extends Controller
         }
     }
 
-    private function validateDataApplications(Request $request, Server $server)
+    /** @param  array<string, string>  $errors */
+    private function unsupportedProxyAccessResponse(array $errors): JsonResponse
+    {
+        return response()->json([
+            'message' => 'Validation failed.',
+            'errors' => array_map(fn (string $message): array => [$message], $errors),
+        ], 422);
+    }
+
+    private function validateDataApplications(Request $request, Server $server, ?Application $application = null)
     {
         $teamId = getTeamIdFromToken();
+
+        if ($request->hasAny(['http_basic_auth_username', 'is_http_basic_auth_enabled'])
+            && $request->boolean('is_http_basic_auth_enabled', (bool) $application?->is_http_basic_auth_enabled)) {
+            $username = $request->input('http_basic_auth_username', $application?->http_basic_auth_username);
+            if (is_string($username) && ($error = caddyBasicAuthUsernameError($username, $server))) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['http_basic_auth_username' => [$error]],
+                ], 422);
+            }
+        }
 
         if ($request->input('http_basic_auth_hash_algorithm') === HttpBasicAuthHashAlgorithm::ARGON2ID->value && ! $server->caddySupportsArgon2idBasicAuth()) {
             return response()->json([
@@ -7009,6 +7060,7 @@ class ApplicationsController extends Controller
             new OA\Response(response: 400, ref: '#/components/responses/400'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
             new OA\Response(response: 422, ref: '#/components/responses/422'),
+            new OA\Response(response: 403, description: 'The caller cannot update this resource or create a tag for this team.'),
         ]
     )]
     public function create_tag(Request $request): JsonResponse
@@ -7495,6 +7547,7 @@ class ApplicationsController extends Controller
         if ($reason = $application->additionalServersUnavailableReason($destination->server)) {
             return response()->json(['message' => $reason], 422);
         }
+        BuildServerAccess::authorizeAdditionalServer($application, $destination->server);
 
         $application->additional_networks()->attach($destination->id, ['server_id' => $destination->server_id]);
 

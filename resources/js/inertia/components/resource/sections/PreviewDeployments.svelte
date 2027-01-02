@@ -16,6 +16,7 @@
     import PreviewRow from '@/components/previews/PreviewRow.svelte';
     import type { PreviewDeploymentsProps } from '@/components/previews/types';
     import { configurationChangedReload, sectionRequest, type SectionResource } from '../section';
+    import { onPropReload } from '@/lib/propReload';
 
     type PullRequest = { number: number; title: string; htmlUrl: string | null; rawHtmlUrl: string | null };
 
@@ -28,7 +29,7 @@
     let publicAccess = $state<string | number | null>(sectionProps.isPrDeploymentsPublicEnabled ? 'true' : 'false');
     let productionValues = $state<string | number | null>(sectionProps.useProductionValuesInPreviews ? 'true' : 'false');
     let approvalRequired = $state<string | number | null>(sectionProps.isPrDeploymentsPublicApprovalRequired ? 'true' : 'false');
-    $effect.pre(() => {
+    onPropReload('sectionProps', () => {
         publicAccess = sectionProps.isPrDeploymentsPublicEnabled ? 'true' : 'false';
         productionValues = sectionProps.useProductionValuesInPreviews ? 'true' : 'false';
         approvalRequired = sectionProps.isPrDeploymentsPublicApprovalRequired ? 'true' : 'false';
@@ -171,7 +172,7 @@
                                         <div
                                             class="flex flex-col gap-3 border-b border-neutral-200 px-4 py-3.5 last:border-b-0 sm:flex-row sm:items-center dark:border-white/[0.07]">
                                             <div
-                                                class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 font-mono text-xs font-semibold text-neutral-600 ring-1 ring-neutral-200 dark:bg-white/[0.05] dark:text-fg-dim dark:ring-white/[0.07]">
+                                                class="flex h-9 min-w-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 px-1 font-mono text-xs font-semibold text-neutral-600 ring-1 ring-neutral-200 dark:bg-white/[0.05] dark:text-fg-dim dark:ring-white/[0.07]">
                                                 #{pullRequest.number}
                                             </div>
                                             <div class="min-w-0 flex-1">

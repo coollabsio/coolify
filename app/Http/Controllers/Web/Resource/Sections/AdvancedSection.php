@@ -176,6 +176,10 @@ class AdvancedSection extends Controller implements ResourceSection, SectionRout
 
             return SectionResponse::error('Log drain is not enabled on this server.');
         }
+        $rawComposeError = SaveApplicationAdvancedSettings::rawComposeError($application, $values['isRawComposeDeploymentEnabled']);
+        if ($rawComposeError !== null) {
+            return SectionResponse::error($rawComposeError);
+        }
         $reset = $application->isForceHttpsEnabled() !== $values['isForceHttpsEnabled']
             || $application->isGzipEnabled() !== $values['isGzipEnabled']
             || $application->isStripprefixEnabled() !== $values['isStripprefixEnabled'];

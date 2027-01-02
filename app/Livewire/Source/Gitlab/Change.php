@@ -175,7 +175,7 @@ class Change extends Component
 
             $this->refreshRedirectUri();
 
-            $this->oauthState = $this->createOAuthState();
+            $this->oauthState = GitSourceSetupState::gitlab($this->gitlab_app, GitlabApp::CLONE_SCOPE);
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
@@ -196,11 +196,6 @@ class Change extends Component
         }
 
         return rtrim($this->webhook_endpoint ?: (config('app.url') ?? ''), '/');
-    }
-
-    private function createOAuthState(): string
-    {
-        return GitSourceSetupState::oauth($this->gitlab_app);
     }
 
     private function syncData(bool $toModel = false): void
@@ -264,6 +259,27 @@ class Change extends Component
         }
     }
 
+    /**
+     * Replaces both tokens, for example after GitLab revoked them.
+     */
+    public function reconnect()
+    {
+        try {
+            $this->authorize('update', $this->gitlab_app);
+
+            // The callback exchanges the code with the saved values, so unsaved form values must not be used here.
+            return redirect()->away(gitlabAuthorizationUrl(
+                $this->gitlab_app->html_url,
+                $this->gitlab_app->client_id,
+                $this->gitlab_app->redirect_uri,
+                GitlabApp::CLONE_SCOPE,
+                GitSourceSetupState::gitlab($this->gitlab_app, GitlabApp::CLONE_SCOPE, renewMainToken: true),
+            ));
+        } catch (\Throwable $e) {
+            return handleError($e, $this);
+        }
+    }
+
     public function testConnection()
     {
         try {
@@ -296,19 +312,15 @@ class Change extends Component
         }
     }
 
+    /**
+     * The clone token comes first. The callback continues with the main token when the source has none,
+     * so a source is never connected without a clone token.
+     */
     public function getOAuthUrl(): string
     {
         $this->refreshRedirectUri();
-        $baseUrl = rtrim($this->htmlUrl, '/');
+        $this->oauthState ??= GitSourceSetupState::gitlab($this->gitlab_app, GitlabApp::CLONE_SCOPE);
 
-        $query = http_build_query([
-            'client_id' => $this->clientId,
-            'redirect_uri' => $this->redirectUri,
-            'response_type' => 'code',
-            'scope' => 'api read_user read_repository',
-            'state' => $this->oauthState ??= $this->createOAuthState(),
-        ]);
-
-        return "{$baseUrl}/oauth/authorize?{$query}";
+        return gitlabAuthorizationUrl($this->htmlUrl, $this->clientId, $this->redirectUri, GitlabApp::CLONE_SCOPE, $this->oauthState);
     }
 }

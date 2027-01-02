@@ -15,7 +15,6 @@
     // each listbox posts it at once (instantSave()). The server answers with the page, whose `form` prop is the form
     // after the request, like the Livewire properties. The executions list is DockerCleanupExecutions.svelte.
     import { router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import DockerCleanupExecutions, { type DockerCleanupExecutionRow } from '@/components/server/maintenance/DockerCleanupExecutions.svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import type { ServerLayoutData } from '@/components/server/types';
@@ -28,6 +27,8 @@
     import SettingsSubsection from '@/components/ui/SettingsSubsection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { submitConfirmation } from '@/lib/confirmation';
+    import { formState } from '@/lib/formState.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     let { serverLayout, canUpdate, isCloud, cleanupStatus, form: serverForm, executions, urls, errors = {} }: {
         serverLayout: ServerLayoutData;
@@ -40,29 +41,16 @@
         errors?: Partial<Record<keyof DockerCleanupForm, string>>;
     } = $props();
 
-    // svelte-ignore state_referenced_locally
-    let form = $state<DockerCleanupForm>({ ...serverForm });
-    // The form as the server last saw it (the Livewire snapshot that wire:dirty compares with).
-    // svelte-ignore state_referenced_locally
-    let snapshot = $state<DockerCleanupForm>({ ...serverForm });
+    const { form, isDirty, isFormDirty, load, markSaved } = formState(() => serverForm);
     let saving = $state(false);
 
-    $effect.pre(() => {
-        const next = serverForm;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-        });
-    });
+    onPropReload('form', () => load());
 
-    const isDirty = (field: keyof DockerCleanupForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
-    // The bar watches the cron and threshold fields only; the listboxes save at once.
-    const formDirty = $derived(isDirty('dockerCleanupFrequency') || isDirty('dockerCleanupThreshold'));
     const isTrue = (value: boolean | string | null): boolean => value === true || value === 'true' || value === '1';
 
     function post(): Promise<void> {
         const sent = { ...form };
-        snapshot = sent;
+        markSaved();
         saving = true;
 
         return new Promise((resolve) => {
@@ -92,7 +80,8 @@
 <ServerLayout {serverLayout} activeMenu="docker-cleanup">
     <div class="application-settings-form flex w-full flex-col gap-6">
         <form onsubmit={(event) => { event.preventDefault(); post(); }} class="contents">
-            <UnsavedBar dirty={formDirty} {saving} onsave={post} />
+            <!-- The bar watches the cron and threshold fields only; the listboxes save at once. -->
+            <UnsavedBar dirty={isFormDirty(['dockerCleanupFrequency', 'dockerCleanupThreshold'])} {saving} onsave={post} />
 
             <SettingsSection id="docker-cleanup-overview-section" title="Docker cleanup"
                 helper="Remove unused Docker data and keep disk usage under control.">

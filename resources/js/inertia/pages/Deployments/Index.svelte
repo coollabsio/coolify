@@ -3,7 +3,7 @@
     // newest first. The search, the filters, the page size, and the page are query parameters; each change reloads
     // `deployments`. wire:poll.5000ms is a reload on DeploymentQueueChanged of the team, or every 5 s without Reverb.
     import { onMount } from 'svelte';
-    import { page, router } from '@inertiajs/svelte';
+    import { router } from '@inertiajs/svelte';
     import { listenTeamEvent } from '@/components/server/api';
     import { visitWithQuery } from '@/components/team/queryVisit';
     import AppLink from '@/components/ui/AppLink.svelte';
@@ -15,6 +15,7 @@
     import TablePagination from '@/components/ui/TablePagination.svelte';
     import TableLoading from '@/components/ui/table/Loading.svelte';
     import { livePoll } from '@/lib/livePoll';
+    import { currentTeamId } from '@/lib/realtime';
 
     type Filters = { search: string; project: string; server: string; source: string; status: string; perPage: number };
     type Deployment = {
@@ -64,7 +65,7 @@
 
     onMount(() => {
         let running = false;
-        const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
+        const teamId = currentTeamId();
         return livePoll({
             refresh: () => {
                 if (document.hidden || running || loading) {

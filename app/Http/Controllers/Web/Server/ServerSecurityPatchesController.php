@@ -298,6 +298,7 @@ class ServerSecurityPatchesController extends Controller
             ])->all(),
             'packageManager' => $packageManager,
             'securityUpdates' => data_get($result, 'security_updates'),
+            'rebooting' => \App\Actions\Server\RebootServer::isRebooting($server),
             'rebootRequired' => data_get($result, 'reboot_required') === true,
             'newerRelease' => filled(data_get($result, 'newer_release')) ? (string) data_get($result, 'newer_release') : null,
             'fullUpgradeOnly' => in_array($packageManager, CheckUpdates::FULL_UPGRADE_ONLY, true),

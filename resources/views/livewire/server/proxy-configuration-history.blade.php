@@ -123,7 +123,7 @@
                     <div class="absolute inset-0 h-full w-full bg-black/50 backdrop-blur-[2px]"></div>
                     <div @click.self="diffOpen = false"
                         class="relative flex min-h-full items-start justify-center p-2 sm:items-center sm:p-4">
-                        <div class="application-settings-form application-settings-section relative flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden lg:w-[95vw]! lg:max-w-7xl!"
+                        <div class="application-settings-form application-settings-section relative flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden lg:w-full! lg:max-w-none!"
                             style="box-shadow: 0 0 0 1px var(--coollabs-hairline), var(--shadow-modal)">
                             <header class="shrink-0">
                                 <div class="min-w-0 flex-1 py-0.5">

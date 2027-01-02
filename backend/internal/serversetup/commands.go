@@ -1,0 +1,10 @@
+package serversetup
+
+// dockerInstall is the command of App\Actions\Server\InstallDocker for each group of systems.
+var dockerInstall = map[string]string{
+	"debian": `curl -fsSL https://get.docker.com | sh || (. /etc/os-release && DOCKER_CODENAME="${UBUNTU_CODENAME:-$VERSION_CODENAME}" && case "$ID:$DOCKER_CODENAME: $ID_LIKE " in raspbian:trixie:*) DOCKER_REPO=debian ;; *" ubuntu "*) DOCKER_REPO=ubuntu ;; *) DOCKER_REPO=$ID ;; esac && install -m 0755 -d /etc/apt/keyrings && curl -fsSL https://download.docker.com/linux/${DOCKER_REPO}/gpg -o /etc/apt/keyrings/docker.asc && chmod a+r /etc/apt/keyrings/docker.asc && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/${DOCKER_REPO} ${DOCKER_CODENAME} stable" > /etc/apt/sources.list.d/docker.list && apt-get update && apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin)`,
+	"rhel":   `sh -c 'if (. /etc/os-release && [ "$ID" = "amzn" ]); then dnf install -y docker && mkdir -p /usr/local/lib/docker/cli-plugins && curl -fsSL "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-$(uname -m)" -o /usr/local/lib/docker/cli-plugins/docker-compose && chmod +x /usr/local/lib/docker/cli-plugins/docker-compose; else curl -fsSL https://get.docker.com | sh || (dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo && dnf install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin && systemctl start docker && systemctl enable docker); fi'`,
+	"sles":   `curl -fsSL https://get.docker.com | sh || (zypper addrepo https://download.docker.com/linux/sles/docker-ce.repo && zypper refresh && zypper install -y --no-confirm docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin && systemctl start docker && systemctl enable docker)`,
+	"arch":   `pacman -Syu --noconfirm --needed docker docker-compose && systemctl enable docker.service && systemctl start docker.service`,
+	"alpine": `apk update && apk add docker docker-cli-buildx docker-cli-compose && mkdir -p /etc/docker`,
+}

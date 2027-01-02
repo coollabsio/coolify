@@ -50,12 +50,15 @@ class Dev extends Command
         }
 
         // Clean up stuck jobs and stale locks on development startup
-        try {
-            echo "   INFO  Cleaning up Redis (stuck jobs and stale locks)...\n";
-            Artisan::call('cleanup:redis', ['--restart' => true, '--clear-locks' => true]);
-            echo "   INFO  Redis cleanup completed.\n";
-        } catch (\Throwable $e) {
-            echo "   ERROR  Redis cleanup failed: {$e->getMessage()}\n";
+        // An instance with SQLite has no Redis.
+        if (config('database.default') !== 'sqlite') {
+            try {
+                echo "   INFO  Cleaning up Redis (stuck jobs and stale locks)...\n";
+                Artisan::call('cleanup:redis', ['--restart' => true, '--clear-locks' => true]);
+                echo "   INFO  Redis cleanup completed.\n";
+            } catch (\Throwable $e) {
+                echo "   ERROR  Redis cleanup failed: {$e->getMessage()}\n";
+            }
         }
 
         try {

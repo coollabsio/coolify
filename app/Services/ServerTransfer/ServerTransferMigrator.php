@@ -3,6 +3,7 @@
 namespace App\Services\ServerTransfer;
 
 use App\Enums\ApplicationDeploymentStatus;
+use App\Exceptions\UnconfirmedTransferException;
 use App\Jobs\MigrateServerToInstanceJob;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
@@ -151,6 +152,11 @@ class ServerTransferMigrator
      */
     public function recordMigration(Server $server, string $status, array $details = []): void
     {
+        // The owner marker on the host can release the server while the target does not answer.
+        if ($status === 'unknown' && $server->fresh()?->isTransferredAway()) {
+            [$status, $details] = ['succeeded', []];
+        }
+
         $entry = match ($status) {
             'succeeded' => $this->logEntry('Transfer finished. The target instance manages the server now.', 'success'),
             'unknown' => $this->logEntry('Transfer result unknown: '.data_get($details, 'error', 'unknown error'), 'warning'),
@@ -210,9 +216,7 @@ class ServerTransferMigrator
         }
 
         $this->recordMigration($server, 'unknown', [
-            'error' => "{$error} This instance could not ask {$targetUrl} whether it imported the server. ".
-                "Check the server on the target. If the target manages it, call POST /api/v1/servers/{$server->uuid}/transfer/complete on this instance. ".
-                'If not, transfer again.',
+            'error' => (new UnconfirmedTransferException($error, $targetUrl, $server->uuid))->getMessage(),
         ]);
     }
 
@@ -529,7 +533,7 @@ class ServerTransferMigrator
         if (data_get($importBody, 'claimed') !== true) {
             throw new RuntimeException(
                 "Server was imported on {$targetUrl}, but the target could not take management of it. ".
-                'This instance still manages the server. Delete the imported server on the target, fix the problem, then transfer again. '.
+                'This instance still manages the server. Fix the problem, then transfer again. '.
                 'Target warnings: '.(implode(' ', (array) data_get($importBody, 'warnings', [])) ?: 'none')
             );
         }
@@ -602,8 +606,8 @@ class ServerTransferMigrator
             throw new RuntimeException('Enter the URL at which the other instance reaches this instance.');
         }
 
-        // The import checks, the import, and the status probes need only write and deploy. The claim after the
-        // import deletes the token, and the expiry covers a failed import: the transfer job runs at most 25 minutes.
+        // The import checks, the import, and the status probes need only write and deploy. The other instance can ask for
+        // the result after the claim, so the token ends by its expiry: the transfer job runs at most 25 minutes.
         $importToken = $user->createToken(self::transferBackTokenName($archive->uuid), ['write', 'deploy'], now()->addSeconds(self::TRANSFER_BACK_TOKEN_SECONDS), $archive->team_id);
         $migrateUrl = $managerUrl.'/api/v1/servers/'.rawurlencode($archive->uuid).'/migrate';
 
@@ -620,7 +624,7 @@ class ServerTransferMigrator
             $message = remove_iip((string) (data_get($response->json(), 'message') ?: 'no details'));
             throw new RuntimeException(match ($response->status()) {
                 401 => 'The other instance does not accept the API token.',
-                403 => 'The API token of the other instance needs root, or read:sensitive and write, from an admin or owner. '.$message,
+                403 => 'The API token of the other instance needs root, or read:sensitive, write, and deploy, from an owner. '.$message,
                 404 => 'The other instance does not know this server, or does not support transfers. '.$message,
                 default => "The other instance did not start the transfer back (HTTP {$response->status()}): {$message}",
             });
@@ -745,8 +749,10 @@ class ServerTransferMigrator
                     'adopt_mode' => true,
                 ]);
         } catch (ConnectionException $e) {
-            return $this->resultFromTargetStatus($server, $targetUrl, $token, $bundle, 'the request could not reach the target or timed out')
-                ?? throw new RuntimeException('Could not reach target instance at '.remove_iip($importUrl).': '.remove_iip($e->getMessage()), previous: $e);
+            $failure = 'Could not reach target instance at '.remove_iip($importUrl).': '.remove_iip($e->getMessage());
+
+            return $this->resultFromTargetStatus($server, $targetUrl, $token, $bundle, 'the request could not reach the target or timed out', $failure)
+                ?? throw new RuntimeException($failure, previous: $e);
         } catch (Throwable $e) {
             throw new RuntimeException('Transfer to target failed: '.remove_iip($e->getMessage()), previous: $e);
         }
@@ -762,7 +768,7 @@ class ServerTransferMigrator
 
         // A proxy timeout (502/504) or a server error does not mean that the import failed: the target can still finish it.
         if ($response->serverError()) {
-            $result = $this->resultFromTargetStatus($server, $targetUrl, $token, $bundle, "the target answered with HTTP {$response->status()}");
+            $result = $this->resultFromTargetStatus($server, $targetUrl, $token, $bundle, "the target answered with HTTP {$response->status()}", "Target import failed (HTTP {$response->status()}).");
             if ($result !== null) {
                 return $result;
             }
@@ -855,8 +861,10 @@ class ServerTransferMigrator
      *
      * @param  array<string, mixed>  $bundle
      * @return array<string, mixed>|null
+     *
+     * @throws UnconfirmedTransferException when the target did not tell the result
      */
-    private function resultFromTargetStatus(Server $server, string $targetUrl, string $token, array $bundle, string $reason): ?array
+    private function resultFromTargetStatus(Server $server, string $targetUrl, string $token, array $bundle, string $reason, string $failure): ?array
     {
         $serverUuid = (string) data_get($bundle, 'server.uuid');
         $exportId = (string) data_get($bundle, 'export_id');
@@ -871,7 +879,7 @@ class ServerTransferMigrator
 
             // A rejected token stays rejected, so more attempts cannot confirm the import.
             if ($status === 'rejected') {
-                return null;
+                break;
             }
 
             if (in_array($status, ['claimed', 'imported'], true)) {
@@ -884,7 +892,7 @@ class ServerTransferMigrator
             }
         }
 
-        return null;
+        return $status === 'absent' ? null : throw new UnconfirmedTransferException($failure, $targetUrl, $serverUuid);
     }
 
     /**
@@ -917,6 +925,11 @@ class ServerTransferMigrator
         }
 
         $status = data_get($response->json(), 'transfer.status');
+        // The target could not claim the server and keeps an archive of it. Without transferred_at, its claim still runs.
+        if ($status === 'transferred' && data_get($response->json(), 'transfer.claimed_at') === null
+            && data_get($response->json(), 'transfer.transferred_at') !== null) {
+            return 'imported';
+        }
 
         return in_array($status, ['claimed', 'imported'], true) ? $status : 'unknown';
     }

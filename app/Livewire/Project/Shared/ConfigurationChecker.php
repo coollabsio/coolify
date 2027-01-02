@@ -54,7 +54,8 @@ class ConfigurationChecker extends Component
     }
 
     /**
-     * Members must never see environment variable values, Compose content, commands, or configuration, so redact
+     * Members must never see environment variable values, Compose content, commands, configuration, or the credentials in
+     * a repository address, so redact
      * those changes before they are serialized to the browser.
      *
      * @param  array<int, array<string, mixed>>  $changes

@@ -52,10 +52,12 @@ beforeEach(function () {
     chmod($this->acmePath, 0600);
 
     $this->remoteLines = [];
+    $this->afterUpload = null;
     Process::fake(function ($process) {
         $command = remoteProcessScript($process);
         if (str_contains($command, ' scp ') && preg_match("~'([^']+)' \\S+:'([^']+)'$~", $command, $matches)) {
             copy($matches[1], $matches[2]);
+            $this->afterUpload?->__invoke();
 
             return Process::result();
         }
@@ -314,4 +316,17 @@ it('does not list, restore, or delete acme.json backups of another team', functi
     expect($this->remoteLines)->toBeEmpty()
         ->and(file_get_contents($this->acmePath))->toBe($this->acmeContents)
         ->and(acmeBackupFiles($this->proxyDirectory))->toBe(['acme.json.backup-20260101T000000Z-00000001']);
+});
+
+it('keeps a certificate that Traefik stores while another certificate is deleted', function () {
+    $certificateId = GetTraefikCertificates::run($this->server)[0]['id'];
+    $renewed = json_decode($this->acmeContents, true);
+    $renewed['letsencrypt']['Certificates'][] = ['domain' => ['main' => 'new.example.com'], 'certificate' => base64_encode('new'), 'key' => base64_encode('key-new')];
+    $this->afterUpload = fn () => file_put_contents($this->acmePath, json_encode($renewed));
+
+    expect(fn () => DeleteTraefikCertificate::run($this->server, [$certificateId]))
+        ->toThrow(RuntimeException::class, 'Traefik changed acme.json');
+
+    expect(file_get_contents($this->acmePath))->toBe(json_encode($renewed))
+        ->and(collect(scandir($this->proxyDirectory))->diff(['.', '..'])->values()->all())->toBe(['acme.json']);
 });

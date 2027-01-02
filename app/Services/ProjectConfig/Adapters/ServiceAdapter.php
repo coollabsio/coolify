@@ -371,10 +371,18 @@ class ServiceAdapter implements ResourceAdapter
         }
 
         foreach ((array) ($desired['services'] ?? []) as $name => $entry) {
-            $domains = array_map(FieldValues::normalizeDomain(...), (array) ($entry['domains'] ?? []));
+            $domains = (array) ($entry['domains'] ?? []);
             if ($domains === []) {
                 continue;
             }
+            $messages = ValidationPatterns::validateApplicationDomains(implode(',', $domains));
+            foreach ($messages as $message) {
+                $errors[] = new ConfigError("{$base}.services.{$name}.domains", $message);
+            }
+            if ($messages !== []) {
+                continue;
+            }
+            $domains = array_map(FieldValues::normalizeDomain(...), $domains);
             $existing = $current instanceof Service ? $current->applications()->where('name', $name)->first() : null;
             $conflicts = checkIfDomainIsAlreadyUsedViaAPI($domains, (string) $ctx->teamId, $existing?->uuid);
             foreach ($conflicts['conflicts'] ?? [] as $conflict) {

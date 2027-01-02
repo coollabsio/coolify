@@ -1197,6 +1197,16 @@ it('runs a fixed-time schedule once when daylight saving time repeats its local 
         ->and($record('30 * * * *', '2026-10-25 01:31:00'))->toBeTrue();
 });
 
+it('runs each of several fixed times once when daylight saving time repeats their hour', function () {
+    $service = app(ScheduledJobDeliveryService::class);
+    $runs = array_filter(
+        ['00:00', '00:30', '01:00', '01:30', '02:00', '02:30'],
+        fn (string $utc) => $service->recordSkipped('dst:several', '0,30 2-3 * * *', 'Europe/Berlin', Carbon::parse("2026-10-25 {$utc}", 'UTC')),
+    );
+
+    expect(array_values($runs))->toBe(['00:00', '00:30', '02:00', '02:30']);
+});
+
 it('publishes one backup when daylight saving time repeats the local backup time', function () {
     config(['constants.coolify.self_hosted' => true]);
     Queue::fake();

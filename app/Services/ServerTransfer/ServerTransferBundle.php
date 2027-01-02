@@ -4,6 +4,7 @@ namespace App\Services\ServerTransfer;
 
 use App\Enums\BackupStorageType;
 use App\Helpers\SslHelper;
+use App\Models\ApplicationSetting;
 use App\Rules\SafeWebhookUrl;
 use App\Rules\ValidS3BucketName;
 use App\Support\ValidationPatterns;
@@ -197,6 +198,7 @@ class ServerTransferBundle
         // Line breaks would add blocks to the generated proxy configuration. Older servers may have
         // any URL here, so the check is only for control characters.
         self::check($errors, 'server.proxy.redirect_url', data_get($bundle, 'server.proxy.redirect_url'), ['nullable', 'string', 'not_regex:/[\x00-\x1F\x7F]/']);
+        self::check($errors, 'server.detected_traefik_version', data_get($bundle, 'server.detected_traefik_version'), ['nullable', 'string', 'max:255', 'regex:/\A[A-Za-z0-9.+_-]+\z/']);
 
         foreach (self::items(data_get($bundle, 'destinations')) as $i => $destination) {
             self::check($errors, "destinations.{$i}.network", $destination['network'] ?? null, ['nullable', 'string', 'max:255', 'regex:'.ValidationPatterns::DOCKER_NETWORK_PATTERN]);
@@ -276,6 +278,8 @@ class ServerTransferBundle
                 $at = "projects.{$p}.environments.{$e}";
 
                 foreach (self::items($environment['applications'] ?? null) as $a => $application) {
+                    self::checkCompose($errors, "{$at}.applications.{$a}", $application);
+                    self::checkApplicationValues($errors, "{$at}.applications.{$a}", $application);
                     self::checkDomains($errors, "{$at}.applications.{$a}.fqdn", data_get($application, 'attributes.fqdn'));
                     self::checkComposeDomains($errors, "{$at}.applications.{$a}.docker_compose_domains", data_get($application, 'attributes.docker_compose_domains'));
                     self::checkStorages($errors, "{$at}.applications.{$a}", $application);
@@ -296,12 +300,19 @@ class ServerTransferBundle
                 }
 
                 foreach (self::items($environment['databases'] ?? null) as $d => $database) {
+                    $options = data_get($database, 'attributes.custom_docker_run_options');
+                    $optionErrors = [];
+                    self::check($optionErrors, "{$at}.databases.{$d}.attributes.custom_docker_run_options", $options, ValidationPatterns::shellSafeCommandRules(2000));
+                    foreach ($optionErrors as $message) {
+                        $errors[] = $message.' Change it on the source instance, then export the server again.';
+                    }
                     self::checkDatabasePorts($errors, "{$at}.databases.{$d}", (array) ($database['attributes'] ?? []));
                     self::checkStorages($errors, "{$at}.databases.{$d}", $database);
                     self::checkScheduledBackups($errors, "{$at}.databases.{$d}", $database);
                 }
 
                 foreach (self::items($environment['services'] ?? null) as $s => $service) {
+                    self::checkCompose($errors, "{$at}.services.{$s}", $service);
                     self::checkScheduledTasks($errors, "{$at}.services.{$s}", $service);
                     foreach (self::items($service['applications'] ?? null) as $a => $serviceApplication) {
                         self::checkServiceName($errors, "{$at}.services.{$s}.applications.{$a}.name", $serviceApplication);
@@ -400,6 +411,71 @@ class ServerTransferBundle
     {
         $name = data_get($item, 'attributes.name') ?: ($item['name'] ?? null);
         self::check($errors, $at, $name, ['nullable', 'string', 'max:255', 'regex:'.ValidationPatterns::CONTAINER_NAME_PATTERN]);
+    }
+
+    /**
+     * The same check as a Compose file that a user saves or that Coolify reads from a repository.
+     *
+     * @param  list<string>  $errors
+     * @param  array<string, mixed>  $resource
+     */
+    private static function checkCompose(array &$errors, string $at, array $resource): void
+    {
+        foreach (['docker_compose_raw', 'docker_compose'] as $field) {
+            $compose = data_get($resource, "attributes.{$field}");
+            if ($compose === null || $compose === '') {
+                continue;
+            }
+            if (! is_string($compose)) {
+                $errors[] = "{$at}.attributes.{$field} must be a string.";
+
+                continue;
+            }
+
+            try {
+                validateDockerComposeForInjection($compose);
+            } catch (Throwable $e) {
+                $errors[] = "{$at}.attributes.{$field}: {$e->getMessage()}";
+            }
+        }
+    }
+
+    /**
+     * Checks the application values that Coolify writes into commands with the rules of the application API.
+     * The install, build, and start commands are not checked: applications from before that rule still have
+     * other commands, and Coolify escapes them.
+     *
+     * @param  list<string>  $errors
+     * @param  array<string, mixed>  $application
+     */
+    private static function checkApplicationValues(array &$errors, string $at, array $application): void
+    {
+        $apiRules = sharedDataApplications();
+        foreach ([
+            'git_branch', 'git_commit_sha', 'docker_registry_image_name', 'docker_registry_image_tag',
+            'dockerfile_location', 'dockerfile_target_build', 'docker_compose_location',
+            'docker_compose_custom_start_command', 'docker_compose_custom_build_command', 'custom_docker_run_options',
+            'pre_deployment_command_container', 'post_deployment_command_container',
+        ] as $field) {
+            self::check($errors, "{$at}.attributes.{$field}", data_get($application, "attributes.{$field}"), ['bail', 'nullable', ...$apiRules[$field]]);
+        }
+
+        foreach (['base_directory', 'publish_directory'] as $field) {
+            $directory = data_get($application, "attributes.{$field}");
+            // Older applications can have a directory without the leading slash.
+            self::check($errors, "{$at}.attributes.{$field}", is_string($directory) ? '/'.ltrim($directory, '/') : $directory, ['bail', ...$apiRules[$field]]);
+        }
+
+        foreach ([
+            'custom_internal_name' => ValidationPatterns::containerNameRules(),
+            'custom_container_name_prefix' => ValidationPatterns::containerNameRules(ApplicationSetting::MAX_CONTAINER_NAME_PREFIX_LENGTH),
+        ] as $field => $rules) {
+            self::check($errors, "{$at}.settings.{$field}", data_get($application, "settings.{$field}"), ['bail', 'nullable', ...$rules]);
+        }
+
+        foreach (self::items($application['previews'] ?? null) as $i => $preview) {
+            self::check($errors, "{$at}.previews.{$i}.docker_registry_image_tag", $preview['docker_registry_image_tag'] ?? null, ['bail', ...$apiRules['docker_registry_image_tag']]);
+        }
     }
 
     /**

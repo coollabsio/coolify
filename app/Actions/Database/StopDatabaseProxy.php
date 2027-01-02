@@ -28,7 +28,12 @@ class StopDatabaseProxy
         if ($database->getMorphClass() === ServiceDatabase::class) {
             $server = data_get($database, 'service.server');
         }
-        instant_remote_process([dockerRemoveCommand("{$uuid}-proxy")], $server);
+
+        StartDatabaseProxy::whileLocked($uuid, fn () => instant_remote_process(
+            [dockerRemoveCommand("{$uuid}-proxy")],
+            $server,
+            timeout: StartDatabaseProxy::LOCKED_COMMAND_TIMEOUT,
+        ));
 
         $database->save();
 

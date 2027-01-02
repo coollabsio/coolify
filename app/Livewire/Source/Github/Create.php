@@ -30,6 +30,8 @@ class Create extends Component
 
     public bool $use_for_pull_request_previews = true;
 
+    public bool $use_for_github_deployments = true;
+
     public bool $use_for_github_runners = false;
 
     private bool $shouldDeriveApiUrlAfterHtmlUrlUpdate = false;
@@ -68,6 +70,7 @@ class Create extends Component
             return redirectRoute($this, 'source.github.show', [
                 'github_app_uuid' => $github_app->uuid,
                 'previews' => (int) $this->use_for_pull_request_previews,
+                'deployments' => (int) $this->use_for_github_deployments,
                 'runners' => (int) $this->use_for_github_runners,
             ]);
         } catch (ValidationException $e) {

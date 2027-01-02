@@ -12,6 +12,7 @@ use App\Models\Server;
 use App\Models\StandaloneDocker;
 use App\Models\Team;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Queue\MaxAttemptsExceededException;
 use Illuminate\Queue\TimeoutExceededException;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Process;
@@ -68,6 +69,18 @@ test('a deployment that exceeds its timeout records when it ended', function () 
     $deployment->refresh();
     expect($deployment->status)->toBe('failed')
         ->and($deployment->finished_at?->timestamp)->toBe(now()->timestamp);
+});
+
+test('a deployment that the start of Coolify already ended gets no second reason in its log', function () {
+    $deployment = inProgressDeployment($this->server, $this->application);
+    $queuedCopy = serialize(new ApplicationDeploymentJob($deployment->id));
+    $deployment->update(['status' => 'failed']);
+    $deployment->addLogEntry('Coolify restarted before this deployment ended, so it was stopped.', 'stderr');
+
+    unserialize($queuedCopy)->failed(new MaxAttemptsExceededException('App\Jobs\ApplicationDeploymentJob has been attempted too many times.'));
+
+    expect(collect(json_decode($deployment->refresh()->logs, true))->pluck('output')->all())
+        ->toBe(['Coolify restarted before this deployment ended, so it was stopped.']);
 });
 
 test('a status change to a final status keeps an end time that is already recorded', function () {

@@ -73,7 +73,7 @@ class TagCanvas
         $environmentIds = Environment::query()->whereHas('project', fn ($query) => $query->where('team_id', $teamId))->pluck('id');
         $resources = $this->serverCanvas->loadResources($environmentIds);
         $resources->groupBy(fn (Model $resource) => $resource::class)
-            ->each(fn (Collection $group) => (new EloquentCollection($group->values()->all()))->load('tags'));
+            ->each(fn (Collection $group) => (new EloquentCollection($group->values()->all()))->load(['tags' => fn ($tags) => $tags->orderBy('tags.name')]));
 
         return $resources->sortBy(fn (Model $resource) => mb_strtolower($resource->name))->keyBy('uuid');
     }

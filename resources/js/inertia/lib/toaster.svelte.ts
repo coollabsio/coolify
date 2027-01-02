@@ -1,5 +1,6 @@
 import { tick } from 'svelte';
 import { sanitizeHTML } from '@/lib/sanitize';
+import { copyText } from '../../clipboard.js';
 import type { TemplateToastType } from '@/lib/toast';
 
 /**
@@ -89,7 +90,7 @@ export function pauseToast(toast: ToastItem): void {
 }
 
 export async function copyToast(toast: ToastItem): Promise<void> {
-    await navigator.clipboard.writeText(toast.description);
+    await copyText(toast.description);
     toast.copied = true;
     clearTimeout(toast.copiedTimeout);
     toast.copiedTimeout = setTimeout(() => {

@@ -15,6 +15,7 @@ use App\Models\Team;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -71,6 +72,16 @@ test('unused private keys do not block team deletion', function () {
 
     expect(Team::find($this->teamToDelete->id))->toBeNull()
         ->and(PrivateKey::find($privateKey->id))->toBeNull();
+});
+
+test('deleting a team removes every membership of it', function () {
+    $member = User::factory()->create();
+    $this->teamToDelete->members()->attach($member->id, ['role' => 'member']);
+
+    app(DeleteTeam::class)->handle($this->teamToDelete, $this->owner);
+
+    expect(DB::table('team_user')->where('team_id', $this->teamToDelete->id)->count())->toBe(0)
+        ->and($this->owner->teams()->pluck('teams.id')->all())->toBe([$this->personalTeam->id]);
 });
 
 test('system-wide git sources do not block team deletion', function () {

@@ -127,9 +127,7 @@ trait HasRepositoryDetection
             return;
         }
 
-        $this->detectionRan = false;
-        $this->detectionFailed = false;
-        $this->applyDetectionResult(RepositoryDetectionResult::none());
+        $this->resetRepositoryDetection();
         try {
             $this->applyDetectionResult(ScanRepository::run($application, $this->base_directory ?? '/', $destination->server));
         } catch (\Throwable $e) {
@@ -263,6 +261,21 @@ trait HasRepositoryDetection
             return;
         }
         PersistNewApplication::importEnvironmentVariables($application, $this->envExampleVars);
+    }
+
+    public function updatedSelectedBranchName(): void
+    {
+        $this->resetRepositoryDetection();
+        $this->reset('docker_compose_location');
+        $this->port = $this->build_pack === 'static' || $this->is_static ? 80 : 3000;
+        $this->js('$wire.detectRepository()');
+    }
+
+    protected function resetRepositoryDetection(): void
+    {
+        $this->detectionRan = false;
+        $this->detectionFailed = false;
+        $this->applyDetectionResult(RepositoryDetectionResult::none());
     }
 
     protected function applyDetectionResult(RepositoryDetectionResult $result): void

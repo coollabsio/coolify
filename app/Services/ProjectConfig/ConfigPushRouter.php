@@ -17,7 +17,7 @@ class ConfigPushRouter
     /** @var array<int, array{link: EnvironmentConfigLink, commit: ?string, held: list<string>}> */
     private array $pending = [];
 
-    /** @var array<int, array{link: EnvironmentConfigLink, commit: ?string}> manual-webhook links that match the push but not its signature */
+    /** @var array<int, EnvironmentConfigLink> manual-webhook links that match the push but not its signature */
     private array $candidates = [];
 
     private bool $flushRegistered = false;
@@ -42,7 +42,7 @@ class ConfigPushRouter
                 }
             } elseif ($verifySecret === null || blank($link->webhook_secret) || ! $verifySecret((string) $link->webhook_secret)) {
                 // The push can still be signed with the secret of a managed application of this repository (see hold()).
-                $this->candidates[$link->id] = ['link' => $link, 'commit' => $commit];
+                $this->candidates[$link->id] = $link;
 
                 continue;
             }
@@ -86,10 +86,10 @@ class ConfigPushRouter
         if ($application->config_key === null) {
             return false;
         }
-        // The webhook verified the signature of this managed application, so the push is authentic for its environment link too.
-        foreach ($this->candidates as $entry) {
-            if ((int) $entry['link']->environment_id === (int) $application->environment_id && ! $entry['link']->isSuspended()) {
-                $this->addPending($entry['link'], $entry['commit']);
+        // An application secret can request a plan of the linked branch head only.
+        foreach ($this->candidates as $link) {
+            if ((int) $link->environment_id === (int) $application->environment_id && ! $link->isSuspended()) {
+                $this->addPending($link, null);
             }
         }
         foreach ($this->pending as $id => $entry) {

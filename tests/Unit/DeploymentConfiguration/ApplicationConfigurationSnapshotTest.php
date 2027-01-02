@@ -235,6 +235,59 @@ it('classifies runtime options as redeploy-only and custom nginx configuration a
     expect($application->refresh()->pendingDeploymentConfigurationDiff()->requiresBuild())->toBeTrue();
 });
 
+it('needs a build for a changed start command only when the build pack writes it into the image', function (string $buildPack, bool $requiresBuild) {
+    $application = snapshotTestApplication(['build_pack' => $buildPack]);
+    markSnapshotTestApplicationDeployed($application);
+
+    $application->update(['start_command' => 'npm run start:prod']);
+    $diff = $application->refresh()->pendingDeploymentConfigurationDiff();
+
+    expect(collect($diff->changes())->pluck('label')->all())->toBe(['Start command'])
+        ->and($diff->requiresBuild())->toBe($requiresBuild);
+})->with([
+    'nixpacks' => ['nixpacks', true],
+    'railpack' => ['railpack', true],
+    'dockerfile' => ['dockerfile', false],
+]);
+
+it('needs a build for a changed runtime-only variable only when the build pack reads it', function (string $buildPack, string $key, bool $requiresBuild) {
+    $application = snapshotTestApplication(['build_pack' => $buildPack]);
+    $variable = EnvironmentVariable::create([
+        'key' => $key,
+        'value' => 'ffmpeg',
+        'is_buildtime' => false,
+        'is_runtime' => true,
+        'resourceable_type' => Application::class,
+        'resourceable_id' => $application->id,
+    ]);
+    markSnapshotTestApplicationDeployed($application->refresh());
+
+    $variable->update(['value' => 'chromium']);
+    $diff = $application->refresh()->pendingDeploymentConfigurationDiff();
+
+    expect(collect($diff->changes())->pluck('label')->all())->toBe([$key])
+        ->and($diff->requiresBuild())->toBe($requiresBuild);
+})->with([
+    'Railpack variable with Railpack' => ['railpack', 'RAILPACK_DEPLOY_APT_PACKAGES', true],
+    'Nixpacks variable with Nixpacks' => ['nixpacks', 'NIXPACKS_APT_PKGS', true],
+    'other variable with Railpack' => ['railpack', 'APT_PACKAGES', false],
+    'Railpack variable with a Dockerfile' => ['dockerfile', 'RAILPACK_DEPLOY_APT_PACKAGES', false],
+]);
+
+it('does not report an unchanged start command against a snapshot from before it needed a build', function () {
+    $application = snapshotTestApplication(['build_pack' => 'railpack'])->refresh();
+    $previousSnapshot = $application->deploymentConfigurationSnapshot();
+    data_set(
+        $previousSnapshot,
+        'sections.runtime.items',
+        collect(data_get($previousSnapshot, 'sections.runtime.items'))
+            ->map(fn (array $item): array => $item['key'] === 'start_command' ? [...$item, 'impact' => 'redeploy'] : $item)
+            ->all(),
+    );
+
+    expect(app(ConfigurationDiffer::class)->diff($previousSnapshot, $application->deploymentConfigurationSnapshot())->isChanged())->toBeFalse();
+});
+
 it('keeps Docker run options compatible with older build-section snapshots', function () {
     $application = snapshotTestApplication(['custom_docker_run_options' => '--init'])->refresh();
     $previousSnapshot = $application->deploymentConfigurationSnapshot();
@@ -547,4 +600,16 @@ it('does not report Docker Compose preview volumes as pending production changes
     markSnapshotTestApplicationDeployed($application);
     LocalPersistentVolume::query()->where('name', $application->uuid.'_data-pr-42')->delete();
     expect($application->refresh()->pendingDeploymentConfigurationDiff()->isChanged())->toBeFalse();
+});
+
+it('does not store the HTTP basic auth password in the snapshot', function () {
+    $application = snapshotTestApplication([
+        'is_http_basic_auth_enabled' => true,
+        'http_basic_auth_username' => 'admin',
+        'http_basic_auth_password' => 'basic-auth-secret',
+    ]);
+    $deployment = markSnapshotTestApplicationDeployed($application);
+
+    expect(json_encode($deployment->configuration_snapshot))->toContain('http_basic_auth_password')
+        ->not->toContain('basic-auth-secret');
 });

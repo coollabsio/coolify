@@ -1,10 +1,10 @@
 <script lang="ts">
     // livewire/deployments-indicator.blade.php, rendered twice: in the desktop top bar and in the mobile top bar.
     // Both copies share one poller (deployments.svelte.ts).
-    import { page } from '@inertiajs/svelte';
     import { untrack } from 'svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
+    import { currentTeamId } from '@/lib/realtime';
     import { clickOutside } from '@/lib/shell.svelte';
     import { alpineFade } from '@/lib/transitions';
     import { activeDeployments, subscribeToActiveDeployments } from './deployments.svelte';
@@ -20,7 +20,7 @@
 
     let expanded = $state(false);
 
-    const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
+    const teamId = $derived(currentTeamId());
     $effect(() => {
         const id = teamId;
         return untrack(() => subscribeToActiveDeployments(id));

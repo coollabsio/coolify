@@ -583,3 +583,19 @@ describe('GitHub app repositories and branches need access to team credentials',
         ['repositories/octocorp/repo/branches', 'branches.0.name', 'main'],
     ]);
 });
+
+test('the API answers 404 for an ID of a Git App that is not a number', function (string $method, string $path, string $message, string $id) {
+    session(['currentTeam' => $this->team]);
+
+    $this->withToken($this->user->createToken('root', ['root'])->plainTextToken)
+        ->json($method, '/api/v1/'.sprintf($path, $id), ['name' => 'renamed'])
+        ->assertNotFound()
+        ->assertJsonPath('message', $message);
+})->with([
+    'GitHub update' => ['PATCH', 'github-apps/%s', 'GitHub app not found.'],
+    'GitHub delete' => ['DELETE', 'github-apps/%s', 'GitHub app not found.'],
+    'GitHub repositories' => ['GET', 'github-apps/%s/repositories', 'GitHub app not found.'],
+    'GitHub branches' => ['GET', 'github-apps/%s/repositories/owner/repo/branches', 'GitHub app not found.'],
+    'GitLab update' => ['PATCH', 'gitlab-apps/%s', 'GitLab app not found.'],
+    'GitLab delete' => ['DELETE', 'gitlab-apps/%s', 'GitLab app not found.'],
+])->with(['text' => 'abc', 'too large' => '99999999999999999999']);

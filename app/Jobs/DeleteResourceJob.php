@@ -28,6 +28,7 @@ use App\Models\StandaloneMysql;
 use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
+use App\Models\Team;
 use App\Notifications\Internal\GeneralNotification;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
@@ -128,7 +129,7 @@ class DeleteResourceJob implements ShouldBeEncrypted, ShouldQueue
             // A deleted server has nothing left to clean up. Otherwise tell the team what may remain.
             $server = data_get($this->resource, 'destination.server');
             if ($server) {
-                $this->resource->team()?->notify(new GeneralNotification(
+                $this->team()?->notify(new GeneralNotification(
                     "'{$this->resource->name}' was removed from Coolify, but its Docker resources could not be removed from server '{$server->name}' and may still exist there. Error: ".remove_iip($e->getMessage()),
                     success: false,
                 ));
@@ -154,6 +155,14 @@ class DeleteResourceJob implements ShouldBeEncrypted, ShouldQueue
                 ]);
             }
         }
+    }
+
+    /**
+     * The project of a deleted resource can already be gone when the job runs. Its server still knows the team.
+     */
+    private function team(): ?Team
+    {
+        return $this->resource->team() ?? data_get($this->resource, 'destination.server.team');
     }
 
     private function deleteLocalResource(): void
@@ -202,7 +211,7 @@ class DeleteResourceJob implements ShouldBeEncrypted, ShouldQueue
             'errors' => $errors,
         ]);
         $serverNames = $this->resource->additional_servers->whereIn('id', array_keys($errors))->pluck('name')->implode("', '");
-        $this->resource->team()?->notify(new GeneralNotification(
+        $this->team()?->notify(new GeneralNotification(
             "'{$this->resource->name}' was removed from Coolify, but it could not be stopped on server '{$serverNames}', and its containers may still exist there. Error: ".remove_iip(implode(' ', $errors)),
             success: false,
         ));
@@ -252,7 +261,7 @@ class DeleteResourceJob implements ShouldBeEncrypted, ShouldQueue
             'resource_type' => $this->resource->type(),
             'errors' => $errors,
         ]);
-        $this->resource->team()?->notify(new GeneralNotification(
+        $this->team()?->notify(new GeneralNotification(
             "'{$this->resource->name}' was removed from Coolify, but some of its backup files could not be deleted and may still exist on the server or on S3. Coolify no longer manages them. Error: ".remove_iip(implode(' ', array_unique($errors))),
             success: false,
         ));
@@ -292,7 +301,7 @@ class DeleteResourceJob implements ShouldBeEncrypted, ShouldQueue
      */
     private function cancelActiveDeployments(Application $application): void
     {
-        $teamId = $application->team()?->id;
+        $teamId = $this->team()?->id;
         if ($teamId === null) {
             return;
         }
@@ -332,7 +341,8 @@ class DeleteResourceJob implements ShouldBeEncrypted, ShouldQueue
     {
         $application = $this->resource->application;
 
-        if (! $application) {
+        // A preview without a pull request has no Docker resources: number 0 selects those of production.
+        if (! $application || $this->resource->pull_request_id < 1) {
             $this->deleteApplicationPreviewLocally();
 
             return;

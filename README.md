@@ -172,7 +172,6 @@ Thank you for your support!
 | [Tigris](https://www.tigrisdata.com) | Modern S3 Alternative |
 | [Blacksmith](https://blacksmith.sh) | Infrastructure automation platform |
 | [JobsCollider](https://jobscollider.com/remote-jobs) | 30,000+ remote jobs for developers |
-| [Darweb](https://darweb.nl/?ref=coolify.io&utm_source=coolify.io) | Design. Develop. Deliver. Specialized in 3D CPQ Solutions for eCommerce. |
 | [Hostinger](https://www.hostinger.com/vps/coolify-hosting) | Web hosting and VPS solutions |
 | [Mobb](https://vibe.mobb.ai/) | Secure Your AI-Generated Code to Unlock Dev Productivity |
 | [Ubicloud](https://www.ubicloud.com) | Open source cloud infrastructure platform |
@@ -184,7 +183,7 @@ Thank you for your support!
 | [VPSDime](https://vpsdime.com/) | Cheap VPS Hosting - 4GB for $5/month |
 | [ISHosting](https://ishosting.com/) | Hosting and VPS solutions |
 | [NodePlus.ai](https://nodeplus.ai/) | AI that reads every system your business runs on |
-| [Groundmail](https://groundmail.dev/lp/coolify/?utm_source=github&utm_medium=readme&utm_campaign=coollabsio-coolify) | Email API and SMTP relay for the apps you deploy |
+| [Groundbox](https://groundbox.dev/?utm_source=github&utm_medium=readme&utm_campaign=coollabsio-coolify) | GitHub Actions runners and sandboxes for coding agents |
 
 <br />
 

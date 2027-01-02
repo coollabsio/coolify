@@ -13,6 +13,11 @@ class StopApplicationPreview
 
     public function handle(ApplicationPreview $preview, bool $resetRestartCount = true, bool $removeContainer = true): void
     {
+        // Number 0 selects the production containers.
+        if ($preview->pull_request_id < 1) {
+            return;
+        }
+
         $application = $preview->application;
         $server = $application->destination->server;
         NotifyResourceStoppedJob::expectStop($preview, $application->settings->stopGracePeriodSeconds());

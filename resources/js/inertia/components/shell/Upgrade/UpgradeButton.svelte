@@ -6,10 +6,10 @@
     import type { TransitionConfig } from 'svelte/transition';
     import Button from '@/components/ui/Button.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
-    import { trapFocus } from '@/lib/focusTrap';
+    import { trap } from '@/lib/focusTrap';
     import { portal } from '@/lib/portal';
     import { visit } from '@/lib/shell.svelte';
-    import { easeIn, easeOut } from '@/lib/transitions';
+    import { dialogCard, easeIn, easeOut } from '@/lib/transitions';
     import UpgradeProgress from './UpgradeProgress.svelte';
     import { UpgradeFlow, type UpgradeState } from './upgradeFlow.svelte';
 
@@ -28,22 +28,6 @@
     function fade(_node: Element, { easing }: { easing: (t: number) => number }): TransitionConfig {
         return { duration: 100, easing, css: (t) => `opacity: ${t}` };
     }
-    // opacity-0 -translate-y-2 sm:scale-95 <-> opacity-100 translate-y-0 sm:scale-100
-    function dialogTransition(_node: Element, { easing }: { easing: (t: number) => number }): TransitionConfig {
-        const scales = window.matchMedia('(min-width: 640px)').matches;
-        return {
-            duration: 100,
-            easing,
-            css: (t) => `opacity: ${t}; transform: translateY(${(1 - t) * -0.5}rem)${scales ? ` scale(${0.95 + 0.05 * t})` : ''}`,
-        };
-    }
-
-    // x-trap.inert.noscroll="modalOpen"
-    function trap(node: HTMLElement): { destroy(): void } {
-        const release = trapFocus(node);
-        return { destroy: release };
-    }
-
     const highlighted: Record<string, string> = { isHighlighted: '' };
 </script>
 
@@ -71,7 +55,7 @@
                 <div use:portal class="fixed inset-0 z-99 flex min-h-full items-center justify-center overflow-y-auto p-4">
                     <div in:fade|global={{ easing: easeOut }} out:fade|global={{ easing: easeIn }}
                         class="absolute inset-0 w-full h-full bg-black/50 backdrop-blur-[2px]"></div>
-                    <div use:trap in:dialogTransition|global={{ easing: easeOut }} out:dialogTransition|global={{ easing: easeIn }}
+                    <div use:trap in:dialogCard|global={{ easing: easeOut }} out:dialogCard|global={{ easing: easeIn }}
                         role="dialog" aria-modal="true" aria-labelledby="{uid}-upgrade-title"
                         class="application-settings-form application-settings-section relative flex max-h-[calc(100dvh-2rem)] w-full flex-col lg:min-w-[36rem] lg:max-w-2xl"
                         style="box-shadow: 0 0 0 1px var(--coollabs-hairline), var(--shadow-modal)">

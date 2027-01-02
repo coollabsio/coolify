@@ -4,6 +4,7 @@ namespace App\Actions\Database;
 
 use App\Helpers\SshMultiplexingHelper;
 use App\Helpers\SshRetryHandler;
+use App\Jobs\CoolifyTask;
 use App\Models\S3Storage;
 use App\Models\Server;
 use App\Models\ServiceDatabase;
@@ -18,6 +19,7 @@ use App\Support\DatabaseImport\DatabaseImportS3Upload;
 use App\Support\DatabaseImport\DatabaseImportSource;
 use App\Support\DatabaseOperationReservation;
 use App\Support\ResourceStartActivity;
+use App\Support\S3StorageUnreachable;
 use App\Support\ValidationPatterns;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
@@ -41,26 +43,7 @@ class StartDatabaseImport
 
     public const OWN_BACKUPS_ONLY_MESSAGE = 'You can import only backups of this database. Importing other files needs write access on the whole team.';
 
-    /**
-     * Added to the SSH command timeout, so the remote restore ends (or times out) before the job.
-     * The job stays this far below the Horizon worker timeout too.
-     */
-    public const JOB_TIMEOUT_MARGIN_SECONDS = 300;
-
     public function __construct(private readonly DatabaseImportCommandBuilder $commands) {}
-
-    /**
-     * The CoolifyTask timeout of an import. A restore can run until the SSH command timeout, so the
-     * job must not time out before it. It stays below the Horizon worker timeout, which is below the
-     * queue retry_after, so the worker does not kill or run the job again while it runs.
-     */
-    public static function jobTimeoutSeconds(): int
-    {
-        $timeout = (int) config('constants.ssh.command_timeout') + self::JOB_TIMEOUT_MARGIN_SECONDS;
-        $workerTimeout = (int) config('horizon.worker_timeout');
-
-        return $workerTimeout > 0 ? min($timeout, $workerTimeout - self::JOB_TIMEOUT_MARGIN_SECONDS) : $timeout;
-    }
 
     public static function lockKey(string $resourceUuid): string
     {
@@ -102,6 +85,7 @@ class StartDatabaseImport
             throw new DatabaseImportException('The database must be running before an import can start.');
         }
         $sqliteDatabase = $this->sqliteRestoreTarget($resource, $source);
+        $this->assertPostgresRestoreTarget($resource, $source);
 
         [$server, $container, $network] = $this->target($resource);
         $destination = $resource instanceof ServiceDatabase ? $resource->service?->destination : $resource->destination;
@@ -234,7 +218,7 @@ class StartDatabaseImport
         if ($safety = $this->commands->buildPostgresSafetyCommand($resource, $container, $containerPath)) {
             $commandList[] = $safety;
         }
-        $restore = base64_encode($this->commands->buildRestoreCommand($resource, $containerPath, $source->dumpAll, $source->replaceExisting, $source->keepOwners, $sqliteDatabase, $source->restoreMysqlUsers));
+        $restore = base64_encode($this->commands->buildRestoreCommand($resource, $containerPath, $source->dumpAll, $source->replaceExisting, $source->keepOwners, $sqliteDatabase, $source->restoreMysqlUsers, $source->postgresDatabase, $source->createDatabase));
         $commandList[] = 'echo '.escapeshellarg($restore).' | base64 -d > '.escapeshellarg($scriptPath);
         $commandList[] = 'chmod +x '.escapeshellarg($scriptPath);
         $commandList[] = 'docker cp '.escapeshellarg($scriptPath).' '.escapeshellarg("{$container}:{$scriptPath}");
@@ -247,7 +231,7 @@ class StartDatabaseImport
         // load and save the activity before a later update, which would drop them again.
         // The cleanup data (names and paths only, no credentials) lets Coolify stop and clean up
         // an import that it fails after a restart or because it is stale.
-        return remote_process($commandList, $server, type_uuid: $resource->uuid, model: $resource, callEventOnFinish: 'DatabaseImportFinished', callEventData: $cleanup, timeout: self::jobTimeoutSeconds(), properties: [
+        return remote_process($commandList, $server, type_uuid: $resource->uuid, model: $resource, callEventOnFinish: 'DatabaseImportFinished', callEventData: $cleanup, timeout: CoolifyTask::longRunningTimeoutSeconds(), properties: [
             'operation' => ResourceStartActivity::DATABASE_IMPORT_OPERATION,
             'resource_kind' => $resource instanceof ServiceDatabase ? 'service_database' : 'standalone_database',
             'operation_uuid' => $operation,
@@ -357,6 +341,26 @@ class StartDatabaseImport
     }
 
     /**
+     * Only a PostgreSQL backup of one database can be restored into a selected database.
+     */
+    private function assertPostgresRestoreTarget(Model $resource, DatabaseImportSource $source): void
+    {
+        if ($source->postgresDatabase === null) {
+            if ($source->createDatabase) {
+                throw new DatabaseImportException('Select the PostgreSQL database to create.');
+            }
+
+            return;
+        }
+        if ($source->dumpAll || $this->commands->databaseType($resource) !== 'postgresql') {
+            throw new DatabaseImportException('Only a PostgreSQL backup of one database can be restored into a selected database.');
+        }
+        if (! ValidationPatterns::isValidPostgresRestoreDatabase($source->postgresDatabase)) {
+            throw new DatabaseImportException('The PostgreSQL database name is invalid. Use letters, numbers, dots, dashes, and underscores (at most 63 characters). Template databases are not allowed.');
+        }
+    }
+
+    /**
      * Server backups can have any file name; the restore script checks the format.
      * Paths must be valid UTF-8: escapeshellarg() drops invalid bytes, so the shell would get another path.
      */
@@ -453,10 +457,10 @@ class StartDatabaseImport
             $this->setMinioClientAlias($storage, $server, $helper, $resolveOptions);
 
             return 'docker exec '.escapeshellarg($helper).' mc cp'.$resolveOptions.' '.escapeshellarg("s3temp/{$storage->bucket}/{$key}").' /tmp/restore';
-        } catch (Throwable) {
+        } catch (Throwable $exception) {
             instant_remote_process(['docker rm -f '.escapeshellarg($helper).' 2>/dev/null || true'], $server, throwError: false);
 
-            throw new DatabaseImportException('Unable to start the S3 restore helper.');
+            throw new DatabaseImportException($exception instanceof S3StorageUnreachable ? $exception->getMessage() : 'Unable to start the S3 restore helper.');
         }
     }
 

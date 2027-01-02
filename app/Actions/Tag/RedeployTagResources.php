@@ -17,13 +17,25 @@ class RedeployTagResources
     use AsAction;
 
     /**
+     * @return array{started: bool, refused: list<string>}
+     *
      * @throws AuthorizationException
      */
-    public function handle(Collection $applications, Collection $services): void
+    public function handle(Collection $applications, Collection $services): array
     {
         $applications->each(fn ($resource) => Gate::authorize('deploy', $resource));
         $services->each(fn ($resource) => Gate::authorize('deploy', $resource));
-        $applications->each(fn ($resource) => (new DeployController)->deploy_resource($resource));
-        $services->each(fn ($resource) => (new DeployController)->deploy_resource($resource));
+
+        $deploy = new DeployController;
+        $refused = [];
+        foreach ($applications as $application) {
+            $result = $deploy->deploy_resource($application);
+            if ($result['deployment_uuid'] === null) {
+                $refused[] = e("{$application->name}: {$result['message']}");
+            }
+        }
+        $services->each(fn ($service) => $deploy->deploy_resource($service));
+
+        return ['started' => $services->isNotEmpty() || $applications->count() > count($refused), 'refused' => $refused];
     }
 }

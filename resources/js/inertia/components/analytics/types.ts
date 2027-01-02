@@ -57,3 +57,10 @@ export type AnalyticsState = {
     serverIndexUrl: string;
     data: AnalyticsData | null;
 };
+
+/** The time ranges of the analytics and the fleet metrics. */
+export const rangeOptions = [
+    { value: '24h', label: 'Last 24 hours' },
+    { value: '7d', label: 'Last 7 days' },
+    { value: '30d', label: 'Last 30 days' },
+];

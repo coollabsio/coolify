@@ -4,7 +4,8 @@
     import { tick } from 'svelte';
     import Button from '@/components/ui/Button.svelte';
     import Input from '@/components/ui/Input.svelte';
-    import { firstErrors, openPage, pageDestination, post } from './api';
+    import { openPage, pageDestination, post } from './api';
+    import { firstErrors } from '@/lib/http';
 
     let { urls }: { urls: Record<string, string> } = $props();
 

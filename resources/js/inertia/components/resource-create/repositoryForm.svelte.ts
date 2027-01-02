@@ -1,8 +1,8 @@
 // The build configuration of the Git application forms (the build pack, port, static output, directories) and the
 // Smart Scan state of App\Traits\HasRepositoryDetection, kept in the browser. Each method is the Livewire method or
 // updated hook of the same name.
-import { toast } from '@/lib/toast';
-import { openPage, pageDestination, post, showToast, type FieldErrors } from './api';
+import { toast, showToast } from '@/lib/toast';
+import { openPage, pageDestination, post, type FieldErrors } from './api';
 import type { FlashToast } from '@/lib/toast';
 
 export type Detection = {

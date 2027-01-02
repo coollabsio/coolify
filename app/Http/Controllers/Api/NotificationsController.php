@@ -431,6 +431,9 @@ class NotificationsController extends Controller
                 $settings->{$credentialField} = null;
             }
         }
+        if ($settings instanceof NtfyNotificationSettings) {
+            $settings->clearUnusedCredentials();
+        }
         if ($error = $this->validateEnabledSettings($channel, $settings)) {
             return $error;
         }

@@ -146,10 +146,7 @@ test('database proxy runs Docker Compose only with the compose file that Coolify
 
     $proxyDir = database_proxy_dir($database->uuid);
     preg_match_all('/docker compose [^\n]*/', implode("\n", $commands), $matches);
-    expect($matches[0])->toHaveCount(2);
-    foreach ($matches[0] as $composeCommand) {
-        expect($composeCommand)->toContain("--project-directory {$proxyDir} -f {$proxyDir}/docker-compose.yaml ");
-    }
+    expect($matches[0])->toBe(["docker compose --project-directory {$proxyDir} -f {$proxyDir}/docker-compose.yaml up -d"]);
 });
 
 test('database proxy refuses a service database whose name is not a container name', function () {

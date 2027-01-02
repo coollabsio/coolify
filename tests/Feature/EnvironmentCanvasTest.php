@@ -453,3 +453,20 @@ describe('canvas page', function () {
             ->assertNotFound();
     });
 });
+
+test('the links of a resource are deleted with the resource', function (string $end) {
+    $application = environmentCanvasApplication($this->environment, $this->destination, ['name' => 'web']);
+    $service = Service::factory()->create(['environment_id' => $this->environment->id, 'server_id' => $this->server->id, 'destination_id' => $this->destination->id, 'destination_type' => $this->destination->getMorphClass()]);
+    $database = environmentCanvasPostgres($this->environment, $this->destination);
+    $link = fn ($source, $target) => ResourceLink::create([
+        'environment_id' => $this->environment->id,
+        'source_type' => $source->getMorphClass(), 'source_id' => $source->id,
+        'target_type' => $target->getMorphClass(), 'target_id' => $target->id,
+    ])->uuid;
+    $resources = compact('application', 'service', 'database');
+    $links = ['database' => $link($application, $service), 'service' => $link($database, $application), 'application' => $link($service, $database)];
+
+    $resources[$end]->forceDelete();
+
+    expect(ResourceLink::query()->pluck('uuid')->all())->toBe([$links[$end]]);
+})->with(['application', 'service', 'database']);

@@ -1478,6 +1478,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
         // Don't overwrite a finished execution: handle() already reported it, and a post-backup
         // error (e.g. notification failure) must not mark a successful backup as failed (#9088).
         $unfinished = $executions->whereNotIn('status', ['success', 'failed']);
+        $partialFiles = $unfinished->pluck('filename')->filter()->values()->all();
         foreach ($unfinished as $execution) {
             $execution->update([
                 'status' => 'failed',
@@ -1485,6 +1486,24 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
                 'size' => 0,
                 'filename' => null,
                 'finished_at' => Carbon::now(),
+            ]);
+        }
+        // The start of Coolify ended the executions of a stopped worker, but it does not delete their files.
+        foreach ($executions->where('status', 'failed')->whereNotNull('filename') as $execution) {
+            $partialFiles[] = $execution->filename;
+            $execution->update(['filename' => null]);
+        }
+
+        // Retention never sees the partial files, because the executions have no file name now.
+        try {
+            $server = $partialFiles === [] ? null : ($this->backup->database_id === 0 ? Server::find(0) : $this->backup->server());
+            if ($server) {
+                deleteBackupsLocally($partialFiles, $server);
+            }
+        } catch (Throwable $e) {
+            Log::channel('scheduled-errors')->warning('Failed to delete a partial backup file', [
+                'backup_id' => $this->backup->uuid,
+                'error' => $e->getMessage(),
             ]);
         }
 
@@ -1514,7 +1533,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
         try {
             $database = $this->database ?? $this->backup->database;
             $s3 = $this->s3 ?? $this->backup->s3;
-            $lockedSecrets = [$this->postgres_password, $this->mongo_root_password, $s3?->key, $s3?->secret];
+            $lockedSecrets = [$this->postgres_password, $this->mongo_root_password, $this->mysql_account[1] ?? null, $s3?->key, $s3?->secret];
             foreach ($this->backup->selectedS3Storages() as $storage) {
                 $lockedSecrets[] = $storage->key;
                 $lockedSecrets[] = $storage->secret;

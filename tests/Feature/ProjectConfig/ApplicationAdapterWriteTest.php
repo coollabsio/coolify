@@ -202,3 +202,21 @@ it('requires the image name of a Docker image application', function () {
 
     expect(array_map(fn ($e) => $e->path, $errors))->toContain('resources.api.image.name');
 });
+
+it('checks all compose domains at their configuration path', function () {
+    $plan = function (string $last) {
+        $desired = writeTestDesired([
+            'build' => ['pack' => 'dockercompose'],
+            'compose' => ['domains' => ['web' => ['domain' => 'https://web.example.com,'.$last]]],
+        ]);
+        $file = ['version' => 1, 'resources' => ['api' => $desired], 'environments' => ['production' => ['branch' => 'main']]];
+        $resolved = app(ConfigResolver::class)->forBranch(app(ConfigParser::class)->parse(json_encode($file)), 'main');
+
+        return app(ConfigPlanner::class)->plan($resolved, $this->ctx);
+    };
+
+    expect($plan('https://api.example.com:8080/path/*')->errors)->toBe([])
+        ->and(array_map(fn ($error) => $error->toArray(), $plan('invalid')->errors))->toBe([
+            ['path' => 'resources.api.compose.domains.web.domain', 'message' => 'Invalid URL: invalid'],
+        ]);
+});

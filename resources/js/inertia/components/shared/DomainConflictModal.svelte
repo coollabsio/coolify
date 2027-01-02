@@ -26,29 +26,13 @@
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
-    import { trapFocus } from '@/lib/focusTrap';
+    import { trap } from '@/lib/focusTrap';
     import { portal } from '@/lib/portal';
-    import { easeIn, easeOut } from '@/lib/transitions';
-    import type { TransitionConfig } from 'svelte/transition';
+    import { dialogCard, easeIn, easeOut } from '@/lib/transitions';
 
     let { conflicts, open = $bindable(), onconfirm, consequences }: DomainConflictModalProps = $props();
 
     const shown = $derived(open && conflicts.length > 0);
-
-    // x-transition ease-out/ease-in duration-100: opacity-0 -translate-y-2 sm:scale-95 <-> opacity-100 translate-y-0 sm:scale-100.
-    function dialogTransition(_node: Element, { easing }: { easing: (t: number) => number }): TransitionConfig {
-        const scales = window.matchMedia('(min-width: 40rem)').matches;
-        return {
-            duration: 100,
-            easing,
-            css: (t) => `opacity: ${t}; transform: translateY(${(1 - t) * -0.5}rem)${scales ? ` scale(${0.95 + 0.05 * t})` : ''};`,
-        };
-    }
-
-    function trap(node: HTMLElement): { destroy(): void } {
-        const release = trapFocus(node);
-        return { destroy: release };
-    }
 
     function close(): void {
         open = false;
@@ -62,7 +46,7 @@
         <div use:portal class="fixed inset-0 z-99 flex min-h-full items-center justify-center overflow-y-auto p-4">
             <div class="absolute inset-0 bg-black/50 backdrop-blur-[2px]"></div>
             <div use:trap role="dialog" aria-modal="true" aria-labelledby="domain-conflict-modal-title"
-                in:dialogTransition={{ easing: easeOut }} out:dialogTransition={{ easing: easeIn }}
+                in:dialogCard={{ easing: easeOut }} out:dialogCard={{ easing: easeIn }}
                 class="application-settings-form application-settings-section relative w-full lg:min-w-[36rem] lg:max-w-2xl"
                 style="box-shadow: 0 0 0 1px var(--coollabs-hairline), var(--shadow-modal)">
                 <header>

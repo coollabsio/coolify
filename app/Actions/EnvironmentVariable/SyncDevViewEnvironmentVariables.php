@@ -19,10 +19,12 @@ class SyncDevViewEnvironmentVariables
 {
     use AsAction, EnvironmentVariableProtection;
 
+    private const GENERATED_PREFIXES = ['SERVICE_FQDN', 'SERVICE_URL', 'SERVICE_NAME'];
+
     /**
      * Parses the text of one textarea (parseEnvDevView) and normalizes the keys. With the resource, a "containers="
      * flag may name the services of its Compose file. Throws \InvalidArgumentException for an invalid "# coolify:"
-     * line, a duplicate key, or an unknown container, so that nothing is saved.
+     * line, a duplicate key, an empty required value, or an unknown container, so that nothing is saved.
      *
      * @return array<string, array{value: string, comment: ?string, settings: array<string, bool>}>
      */
@@ -30,6 +32,19 @@ class SyncDevViewEnvironmentVariables
     {
         $composeServiceNames = $resource === null ? [] : composeServiceNamesForEnvironmentScope($resource);
         $variables = self::normalize(parseEnvDevView($text, EnvironmentVariable::DEV_VIEW_FLAG_DEFAULTS, $composeServiceNames !== []));
+        if ($resource !== null) {
+            $method = $isPreview ? 'environment_variables_preview' : 'environment_variables';
+            $required = $resource->$method()->where('is_required', true)
+                ->where('is_shown_once', false)
+                ->where('is_multiline', false)
+                ->pluck('key')->flip();
+            foreach ($variables as $key => $data) {
+                if ($required->has($key) && ! str($key)->startsWith(self::GENERATED_PREFIXES) && trim($data['value'] ?? '', "\r\n") === '') {
+                    throw new \InvalidArgumentException("{$key}: Required environment variables cannot be empty.");
+                }
+            }
+        }
+
         if ($resource !== null && $composeServiceNames !== []) {
             self::ensureKnownComposeServices($resource, $variables, $isPreview, $composeServiceNames);
         }
@@ -193,7 +208,7 @@ class SyncDevViewEnvironmentVariables
     {
         $count = 0;
         foreach ($variables as $key => $data) {
-            if (str($key)->startsWith('SERVICE_FQDN') || str($key)->startsWith('SERVICE_URL') || str($key)->startsWith('SERVICE_NAME')) {
+            if (str($key)->startsWith(self::GENERATED_PREFIXES)) {
                 continue;
             }
 

@@ -1,0 +1,128 @@
+package resources
+
+import (
+	"database/sql"
+	"errors"
+
+	"app/internal/apiwrite"
+	"app/internal/application"
+	"app/internal/lifecycle"
+	"app/internal/remote"
+	"app/internal/resourcestatus"
+	"app/internal/servicefiles"
+	"app/models"
+)
+
+// Host is a server of a resource.
+type Host struct {
+	ID    int64
+	IP    string
+	Name  string
+	Swarm bool
+	// Functional is Server::isFunctional().
+	Functional bool
+	// Proxy is $server->proxyType().
+	Proxy string
+}
+
+const hostColumns = `s.id,s.ip,s.name,COALESCE(t.is_swarm_manager,false) OR COALESCE(t.is_swarm_worker,false),
+ ` + remote.FunctionalServer + `,COALESCE(s.proxy->>'type','')`
+
+func scanHost(row interface{ Scan(...any) error }) (*Host, error) {
+	h := &Host{}
+	if err := row.Scan(&h.ID, &h.IP, &h.Name, &h.Swarm, &h.Functional, &h.Proxy); err != nil {
+		return nil, err
+	}
+	return h, nil
+}
+
+// Host is $resource->destination->server, or $service->server. It is nil when the server is gone.
+func (p *Page) Host() (*Host, error) {
+	if p.host != nil {
+		return p.host, nil
+	}
+	if p.Type != "service" {
+		host, err := p.destinationHost()
+		p.host = host
+		return host, err
+	}
+	host, err := p.hostByID(p.Record.Raw("server_id"))
+	p.host = host
+	return host, err
+}
+
+// destinationHost is $resource->destination->server.
+func (p *Page) destinationHost() (*Host, error) {
+	id, err := p.Unit.LiveDestinationServer(p.Record.Text("destination_type"), p.Record.Raw("destination_id"))
+	if err != nil || id == nil {
+		return nil, err
+	}
+	return p.hostByID(*id)
+}
+
+func (p *Page) hostByID(id any) (*Host, error) {
+	host, err := scanHost(p.Unit.Tx.QueryRowContext(p.Unit.Ctx, "SELECT "+hostColumns+" FROM servers s LEFT JOIN server_settings t ON t.server_id=s.id WHERE s.id=$1 AND s.deleted_at IS NULL", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return host, err
+}
+
+// extraHost is one of $application->additional_servers.
+type extraHost struct {
+	*Host
+	Status string
+}
+
+func (p *Page) extraHosts() ([]extraHost, error) {
+	rows, err := p.Unit.Tx.QueryContext(p.Unit.Ctx, "SELECT "+hostColumns+`,COALESCE(a.status,'') FROM additional_destinations a JOIN servers s ON s.id=a.server_id
+ LEFT JOIN server_settings t ON t.server_id=s.id WHERE a.application_id=$1 AND s.deleted_at IS NULL ORDER BY a.ctid`, p.Record.ID())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []extraHost
+	for rows.Next() {
+		h := extraHost{Host: &Host{}}
+		if err := rows.Scan(&h.ID, &h.IP, &h.Name, &h.Swarm, &h.Functional, &h.Proxy, &h.Status); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// status is $resource->status.
+func (p *Page) status() (string, error) {
+	switch p.Type {
+	case "application":
+		extra, err := p.extraHosts()
+		var statuses []string
+		for _, h := range extra {
+			statuses = append(statuses, h.Status)
+		}
+		return resourcestatus.DestinationStatus(p.Record.Text("status"), statuses), err
+	case "database":
+		return resourcestatus.DestinationStatus(p.Record.Text("status"), nil), nil
+	}
+	service, err := models.Of[models.Service](p.Record)
+	if err != nil {
+		return "", err
+	}
+	return lifecycle.ServiceStatus(p.Unit, service)
+}
+
+func (p *Page) gitBased() bool {
+	return !apiwrite.Bool(p.Record.Raw("dockerfile")) && !apiwrite.Bool(p.Record.Raw("is_archive_source")) && p.Record.Text("build_pack") != "dockerimage"
+}
+
+// configurationChanged is isConfigurationChanged($save) of a database or a service.
+func (p *Page) configurationChanged(save bool) (bool, error) {
+	if p.Type == "service" {
+		return servicefiles.Changed(p.Unit, p.Record, save)
+	}
+	return servicefiles.DatabaseChanged(p.Unit, p.Record, save)
+}
+
+// app is the application with its settings and its server, for the shared packages.
+func (p *Page) app() (*application.Application, error) { return application.Open(p.Unit, p.Record) }

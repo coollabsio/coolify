@@ -2164,6 +2164,37 @@ it('declares the build secrets hash ARG in every stage when build secrets are us
     ]);
 });
 
+it('does not add a second syntax directive for build secrets', function (string $header) {
+    [$application, $server] = makeDeploymentControlVarFixture();
+    [$job, $reflection] = makeControlVarFilteringJob($application, $server, [
+        'build_secrets' => '--secret id=API_URL,env=API_URL',
+        'env_args' => collect(['API_URL' => 'https://api.example.com']),
+        'saved_outputs' => ['dockerfile_content' => "{$header}\nFROM alpine\nRUN true"],
+    ]);
+
+    invokeDeploymentJobMethod($job, $reflection, 'modify_dockerfile_for_secrets', '/artifacts/test-app/Dockerfile');
+
+    expect($job->writtenDockerfile)->toStartWith("{$header}\nFROM alpine\n");
+})->with([
+    'no space' => ['#syntax=docker/dockerfile:1'],
+    'after another directive' => ["# check=error=true\n# syntax=docker/dockerfile:1"],
+]);
+
+it('skips the secret name check for the build args it adds to a Dockerfile', function () {
+    [$application, $server] = makeDeploymentControlVarFixture();
+    createApplicationEnvironmentVariable($application, ['key' => 'RAILS_MASTER_KEY', 'value' => 'harmless-value']);
+    [$job, $reflection] = makeControlVarFilteringJob($application, $server, [
+        'remote_secrets_cache' => [],
+        'saved_outputs' => ['dockerfile' => "# syntax=docker/dockerfile:1\n# check=error=true\n\nFROM ruby:3.4-slim\nRUN true"],
+    ]);
+
+    invokeDeploymentJobMethod($job, $reflection, 'add_build_env_variables_to_dockerfile');
+
+    expect($job->writtenDockerfile)
+        ->toStartWith("# syntax=docker/dockerfile:1\n# check=skip=SecretsUsedInArgOrEnv;error=true\n\nFROM ruby:3.4-slim\n")
+        ->toContain("\nARG RAILS_MASTER_KEY\n");
+});
+
 it('passes the build secrets hash as a Compose build arg when build secrets are used', function () {
     [$application, $server] = makeDeploymentControlVarFixture(['build_pack' => 'dockercompose']);
     [$job, $reflection] = makeControlVarFilteringJob($application, $server, [
@@ -2302,6 +2333,7 @@ YAML;
         'remote_secrets_cache' => [],
         'force_rebuild' => false,
         'docker_compose_location' => '/docker-compose.yaml',
+        'saved_outputs' => ['build_paths_location' => 'inside'],
     ]);
 
     invokeDeploymentJobMethod($job, $reflection, 'generate_build_env_variables');

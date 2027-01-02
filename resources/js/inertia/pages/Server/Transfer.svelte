@@ -25,9 +25,8 @@
     // livewire/server/transfer.blade.php (Livewire\Server\Transfer). The transfer and the transfer back post the form
     // and the server answers with the page; a running transfer refreshes every 5 s (refreshMigration()).
     import { router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
-    import { requestJson } from '@/components/server/api';
+    import { requestJson } from '@/lib/http';
     import type { ServerLayoutData } from '@/components/server/types';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
@@ -36,6 +35,7 @@
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import ExperimentalBadge from '@/components/ui/ExperimentalBadge.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     type TransferForm = { targetUrl: string; managerUrl: string; thisInstanceUrl: string };
 
@@ -49,24 +49,25 @@
         urls: { migrate: string; transferBack: string; status: string };
     } = $props();
 
-    let form = $state<TransferForm>({ targetUrl: '', managerUrl: '', thisInstanceUrl: '' });
+    // svelte-ignore state_referenced_locally
+    let form = $state<TransferForm>({ ...serverForm });
     let targetToken = $state('');
     let managerToken = $state('');
-    let transferState = $state<TransferState | null>(null);
-    let lastWarnings = $state<string[]>([]);
+    // svelte-ignore state_referenced_locally
+    let transferState = $state<TransferState | null>(transfer);
+    // svelte-ignore state_referenced_locally
+    let lastWarnings = $state<string[]>(transfer?.lastWarnings ?? []);
     let running = $state<'migrate' | 'back' | null>(null);
 
-    $effect.pre(() => {
-        const nextForm = serverForm;
-        const nextTransfer = transfer;
-        untrack(() => {
-            form = { ...nextForm };
-            // Public properties are sent to the browser with every response, so the tokens are emptied.
-            targetToken = '';
-            managerToken = '';
-            transferState = nextTransfer;
-            lastWarnings = nextTransfer?.lastWarnings ?? [];
-        });
+    onPropReload('form', () => {
+        form = { ...serverForm };
+        // Public properties are sent to the browser with every response, so the tokens are emptied.
+        targetToken = '';
+        managerToken = '';
+    });
+    onPropReload('transfer', () => {
+        transferState = transfer;
+        lastWarnings = transfer?.lastWarnings ?? [];
     });
 
     const migration = $derived(transferState?.migration ?? null);
@@ -113,7 +114,7 @@
             if (document.visibilityState !== 'visible') {
                 return;
             }
-            const next = await requestJson<TransferState>(urls.status);
+            const next = await requestJson<TransferState>(urls.status, { quiet: true });
             if (next) {
                 transferState = next;
                 lastWarnings = next.migration?.warnings ?? lastWarnings;
@@ -177,7 +178,7 @@
                                 helper="The Coolify instance that this server was transferred to." bind:value={form.managerUrl} />
                             <Input id="managerToken" type="password" label="API token of that instance" required
                                 placeholder="Paste token from that instance" autocomplete="off"
-                                helper="A token with root, or with read:sensitive and write, from an admin or owner of that instance." bind:value={managerToken} />
+                                helper="A token with root, or with read:sensitive, write, and deploy, from an owner of the server team on that instance." bind:value={managerToken} />
                             <Input id="thisInstanceUrl" label="URL of this instance" required
                                 helper="The URL at which the other instance reaches this instance. This instance gives it a token that expires in 1 hour."
                                 bind:value={form.thisInstanceUrl} />

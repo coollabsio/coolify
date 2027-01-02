@@ -6,8 +6,10 @@ use App\Exceptions\DnsRecordConflictException;
 use App\Jobs\CheckDomainDnsJob;
 use App\Jobs\ConfigureDnsRecordJob;
 use App\Livewire\Project\Application\Domains;
+use App\Livewire\Project\Application\PreviewDomains;
 use App\Livewire\Project\Service\Domains as ServiceDomains;
 use App\Models\Application;
+use App\Models\ApplicationPreview;
 use App\Models\DnsProviderZone;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
@@ -789,6 +791,31 @@ test('replacing a managed dns record uses the server ip and live cloudflare reco
     expect(ManagedDnsRecord::query()->where('name', 'app.example.com')->where('content', '203.0.113.10')->where('owned', false)->exists())->toBeTrue();
 });
 
+test('a database error while a dns record is created or replaced shows no query', function (string $method, array $liveRecords) {
+    ['application' => $application, 'zone' => $zone] = prepareManagedDnsApplication();
+    Http::fake([
+        'https://api.cloudflare.com/client/v4/zones/zone-1/dns_records?*' => fn ($request) => Http::response([
+            'success' => true,
+            'result' => $request->method() === 'GET' ? $liveRecords : ['id' => 'record-1'],
+        ]),
+        'https://api.cloudflare.com/client/v4/zones/zone-1/dns_records*' => Http::response(['success' => true, 'result' => ['id' => 'record-1']]),
+    ]);
+    $page = Livewire::test(Domains::class, ['application' => $application->fresh()]);
+    if ($method === 'replaceManagedDnsRecord') {
+        $page->call('createManagedDnsRecord', 'app.example.com', $zone->id);
+    }
+    // The savepoint keeps the transaction of the test usable on Postgres after the failed query.
+    ManagedDnsRecord::saving(fn () => DB::transaction(
+        fn () => ManagedDnsRecord::query()->from('missing_table')->where('name', 'private-value')->get()
+    ));
+
+    $page->call($method, 'app.example.com', $zone->id)
+        ->assertDispatched('error', 'A database error occurred. The Coolify log has the details.');
+})->with([
+    'create' => ['createManagedDnsRecord', []],
+    'replace' => ['replaceManagedDnsRecord', [['id' => 'record-1', 'type' => 'A', 'name' => 'app.example.com', 'content' => '198.51.100.50']]],
+]);
+
 test('dns provider state cannot be changed from the browser', function (string $property, mixed $value) {
     ['application' => $application] = prepareManagedDnsApplication();
 
@@ -993,6 +1020,199 @@ test('a team member cannot mark a service domain managed with a forged dns compl
 
     expect($webApp->fresh()->domain_dns_statuses)->toBeEmpty();
 });
+
+test('a preview dns conflict stores failed status on the matching domain and keeps other entries', function () {
+    ['application' => $application, 'zone' => $zone] = prepareManagedDnsApplication();
+    $url = 'https://7.app.example.com';
+    $otherKey = hash('sha256', 'https://other.example.com|');
+    $otherStatus = ['status' => 'checking', 'message' => 'Checking DNS...', 'check_id' => 'other-check'];
+    $preview = dnsPreviewForApplication($application, 7, [
+        'fqdn' => $url.',https://other.example.com',
+        'domain_dns_statuses' => [$otherKey => $otherStatus],
+    ]);
+    Http::fake([
+        'https://api.cloudflare.com/client/v4/zones/zone-1/dns_records?*' => Http::response([
+            'success' => true,
+            'result' => [['id' => 'record-1', 'type' => 'A', 'name' => '7.app.example.com', 'content' => '198.51.100.50']],
+        ]),
+    ]);
+
+    (new ConfigureDnsRecordJob(
+        $application->team()->id, $zone->id, $preview->getMorphClass(), $preview->id, '7.app.example.com', '203.0.113.10',
+    ))->handle(app(DnsRecordManager::class));
+
+    $statuses = $preview->fresh()->domain_dns_statuses;
+    expect($statuses[hash('sha256', $url.'|')])->toBe([
+        'status' => 'failed',
+        'message' => 'DNS record already points to 198.51.100.50.',
+        'check_id' => null,
+    ])->and($statuses[$otherKey])->toBe($otherStatus);
+});
+
+test('a preview dns success stores ok status for the matching compose service domains', function () {
+    ['application' => $application, 'zone' => $zone] = prepareManagedDnsApplication();
+    $application->update(['build_pack' => 'dockercompose']);
+    $url = 'https://7.app.example.com';
+    $otherKey = hash('sha256', 'https://other.example.com|web');
+    $otherStatus = ['status' => 'ok', 'message' => 'Existing result.', 'check_id' => null];
+    $preview = dnsPreviewForApplication($application, 7, [
+        'docker_compose_domains' => json_encode([
+            'web' => ['domain' => $url],
+            'worker' => ['domain' => $url],
+            'other' => ['domain' => 'https://other.example.com'],
+        ]),
+        'domain_dns_statuses' => [$otherKey => $otherStatus],
+    ]);
+    Http::fake([
+        'https://api.cloudflare.com/client/v4/zones/zone-1/dns_records?*' => Http::response(['success' => true, 'result' => []]),
+        'https://api.cloudflare.com/client/v4/zones/zone-1/dns_records' => Http::response(['success' => true, 'result' => ['id' => 'record-1']]),
+    ]);
+
+    (new ConfigureDnsRecordJob(
+        $application->team()->id, $zone->id, $preview->getMorphClass(), $preview->id, '7.app.example.com', '203.0.113.10',
+    ))->handle(app(DnsRecordManager::class));
+
+    $statuses = $preview->fresh()->domain_dns_statuses;
+    $expected = ['status' => 'ok', 'message' => 'DNS record added for 7.app.example.com.', 'check_id' => null];
+    expect($statuses[hash('sha256', $url.'|web')])->toBe($expected)
+        ->and($statuses[hash('sha256', $url.'|worker')])->toBe($expected)
+        ->and($statuses[$otherKey])->toBe($otherStatus);
+});
+
+test('an open preview domains page reloads and shows the dns result of its preview', function (bool $successful, string $status, string $message, string $toast) {
+    ['application' => $application] = prepareManagedDnsApplication();
+    $url = 'https://7.app.example.com';
+    $preview = dnsPreviewForApplication($application, 7, ['fqdn' => $url]);
+    $component = Livewire::test(PreviewDomains::class, ['preview' => $preview->fresh()])
+        ->assertSet('domainRows.0.dns_status', 'pending');
+    $preview->update(['domain_dns_statuses' => [
+        hash('sha256', $url.'|') => ['status' => $status, 'message' => $message, 'check_id' => null],
+    ]]);
+    $payload = [
+        ...dnsRecordFinishedPayload($preview, $application->team()->id, '7.app.example.com'),
+        'successful' => $successful,
+        'message' => $message,
+    ];
+
+    $component->call('dnsRecordConfigurationFinished', $payload)
+        ->assertSet('domainRows.0.dns_status', $status)
+        ->assertSet('domainRows.0.dns_message', $message)
+        ->assertDispatched($successful ? 'success' : 'error', $toast);
+})->with([
+    'success' => [true, 'ok', 'DNS record added for 7.app.example.com.', 'DNS record added for 7.app.example.com.'],
+    'failure' => [
+        false, 'failed', 'DNS record already points to 198.51.100.50.',
+        'DNS record could not be added for 7.app.example.com: DNS record already points to 198.51.100.50.',
+    ],
+]);
+
+test('a dns check on an open preview page keeps the dns result that a job stored for another domain', function (?array $statusOnOpenPage) {
+    Queue::fake();
+    ['application' => $application] = prepareManagedDnsApplication();
+    $key = hash('sha256', 'https://7.app.example.com|');
+    $preview = dnsPreviewForApplication($application, 7, [
+        'fqdn' => 'https://7.app.example.com,https://other.example.com',
+        'domain_dns_statuses' => $statusOnOpenPage === null ? null : [$key => $statusOnOpenPage],
+    ]);
+    $component = Livewire::test(PreviewDomains::class, ['preview' => $preview->fresh()]);
+    $result = ['status' => 'ok', 'message' => 'DNS record added for 7.app.example.com.', 'check_id' => null];
+    $preview->update(['domain_dns_statuses' => [$key => $result]]);
+
+    $component->call('checkDomainDns', 1);
+
+    $statuses = $preview->fresh()->domain_dns_statuses;
+    expect($statuses[$key])->toBe($result)
+        ->and($statuses[hash('sha256', 'https://other.example.com|')]['status'])->toBe('checking');
+})->with([
+    'no result on the open page' => [null],
+    'an older completed result on the open page' => [
+        ['status' => 'failed', 'message' => 'DNS record already points to 198.51.100.50.', 'check_id' => null],
+    ],
+]);
+
+test('a preview dns check that cannot start is stored as skipped', function () {
+    ['application' => $application] = prepareManagedDnsApplication();
+    $preview = dnsPreviewForApplication($application, 7, ['fqdn' => 'https://7.app.example.com']);
+    $component = Livewire::test(PreviewDomains::class, ['preview' => $preview->fresh()]);
+    config()->set('queue.default', 'missing-connection');
+
+    $component->call('checkDomainDns', 0);
+
+    expect($preview->fresh()->domain_dns_statuses[hash('sha256', 'https://7.app.example.com|')])->toBe([
+        'status' => 'skipped',
+        'message' => 'DNS check could not be started.',
+        'check_id' => null,
+    ]);
+});
+
+test('an open preview domains page reads a dns result from an encrypted broadcast payload', function () {
+    ['application' => $application] = prepareManagedDnsApplication();
+    $url = 'https://7.app.example.com';
+    $preview = dnsPreviewForApplication($application, 7, ['fqdn' => $url]);
+    $message = 'DNS record added for 7.app.example.com.';
+    $component = Livewire::test(PreviewDomains::class, ['preview' => $preview->fresh()])
+        ->assertSet('domainRows.0.dns_status', 'pending');
+    $preview->update(['domain_dns_statuses' => [
+        hash('sha256', $url.'|') => ['status' => 'ok', 'message' => $message, 'check_id' => null],
+    ]]);
+
+    $component->call('dnsRecordConfigurationFinished', [
+        'payload' => encrypt(dnsRecordFinishedPayload($preview, $application->team()->id, '7.app.example.com')),
+    ])
+        ->assertSet('domainRows.0.dns_status', 'ok')
+        ->assertDispatched('success', $message);
+});
+
+test('an open preview domains page ignores a dns result of another preview, team, or malformed event', function (string $case) {
+    ['application' => $application] = prepareManagedDnsApplication();
+    $url = 'https://7.app.example.com';
+    $preview = dnsPreviewForApplication($application, 7, ['fqdn' => $url]);
+    $otherPreview = dnsPreviewForApplication($application, 8, ['fqdn' => 'https://8.app.example.com']);
+    $before = $preview->fresh()->domain_dns_statuses;
+    $payload = match ($case) {
+        'other preview' => dnsRecordFinishedPayload($otherPreview, $application->team()->id, '8.app.example.com'),
+        'other team' => dnsRecordFinishedPayload($preview, Team::factory()->create()->id, '7.app.example.com'),
+        default => ['hostname' => '7.app.example.com', 'successful' => true],
+    };
+
+    Livewire::test(PreviewDomains::class, ['preview' => $preview->fresh()])
+        ->call('dnsRecordConfigurationFinished', $payload)
+        ->assertNotDispatched('success')
+        ->assertNotDispatched('error');
+
+    expect($preview->fresh()->domain_dns_statuses)->toBe($before)
+        ->and($otherPreview->fresh()->domain_dns_statuses)->toBeNull();
+})->with(['other preview', 'other team', 'malformed']);
+
+test('a team member without update access cannot apply a preview dns result event', function () {
+    ['application' => $application] = prepareManagedDnsApplication();
+    $url = 'https://7.app.example.com';
+    $preview = dnsPreviewForApplication($application, 7, ['fqdn' => $url]);
+    $message = 'DNS record added for 7.app.example.com.';
+    actingAsDnsTeamMember($application->team());
+    $component = Livewire::test(PreviewDomains::class, ['preview' => $preview->fresh()]);
+    $preview->update(['domain_dns_statuses' => [
+        hash('sha256', $url.'|') => ['status' => 'ok', 'message' => $message, 'check_id' => null],
+    ]]);
+
+    $component->call('dnsRecordConfigurationFinished', dnsRecordFinishedPayload($preview, $application->team()->id, '7.app.example.com'))
+        ->assertNotDispatched('success')
+        ->assertSet('domainRows.0.dns_status', 'pending');
+
+    expect($preview->fresh()->domain_dns_statuses)->toBe([
+        hash('sha256', $url.'|') => ['status' => 'ok', 'message' => $message, 'check_id' => null],
+    ]);
+});
+
+function dnsPreviewForApplication(Application $application, int $pullRequestId, array $attributes = []): ApplicationPreview
+{
+    return ApplicationPreview::create([
+        'application_id' => $application->id,
+        'pull_request_id' => $pullRequestId,
+        'pull_request_html_url' => "https://github.com/coollabsio/coolify/pull/{$pullRequestId}",
+        ...$attributes,
+    ]);
+}
 
 test('cloudflare dns reads are retried after a connection failure but record creation is not', function () {
     $token = IntegrationToken::factory()->create(['provider' => 'cloudflare', 'token' => 'secret']);

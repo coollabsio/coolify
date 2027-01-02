@@ -16,14 +16,14 @@ async function clickWithPassword(page: Page, button: Locator, title: string, don
 
 export async function changeName(page: Page, name: string): Promise<void> {
     await page.goto('/profile');
-    await page.getByLabel('Name', { exact: true }).fill(name);
+    await page.getByLabel('Name', { exact: true }).filter({ visible: true }).fill(name);
     await page.getByRole('button', { name: 'Save changes' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Profile updated.' })).toBeVisible();
 }
 
 export async function profileName(page: Page): Promise<Locator> {
     await page.goto('/profile');
-    return page.getByLabel('Name', { exact: true });
+    return page.getByLabel('Name', { exact: true }).filter({ visible: true });
 }
 
 /**

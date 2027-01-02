@@ -19,7 +19,7 @@
     <div x-data="{
         search: '',
         viewMode: @js($this->listView('servers', 'table')),
-        servers: @js($serverRows),
+        servers: [],
         get filteredServers() {
             const query = this.search.trim().toLowerCase();
             if (!query) return this.servers;
@@ -53,6 +53,11 @@
             this.$wire.saveListView('servers', mode);
         }
     }">
+        {{-- The rows are not in x-data: a changed x-data attribute makes Alpine create new data that the shown rows do not use. --}}
+        <div hidden wire:key="server-rows-{{ md5($serverRows->toJson()) }}" x-init="servers = @js($serverRows)"></div>
+        @if ($serverRows->contains('rebooting', true))
+            <div hidden wire:key="server-rows-poll" wire:poll.10s="loadServers"></div>
+        @endif
         @if ($servers->isEmpty())
             <x-empty title="No servers yet"
                 description="Add a server to deploy applications, databases, and services."

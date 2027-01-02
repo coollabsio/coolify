@@ -369,6 +369,7 @@ class Show extends Component
             $this->validationLogs = $this->server->validation_logs = null;
             $this->server->save();
             $this->dispatch('init', $install);
+            $this->dispatch('server-validation-started');
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
@@ -872,6 +873,22 @@ class Show extends Component
             $this->dispatch('success', 'Server settings updated.');
         } catch (\Throwable $e) {
             return handleError($e, $this);
+        }
+    }
+
+    public function restorePreviousIp(): void
+    {
+        try {
+            $this->authorize('update', $this->server);
+            if (! $this->server->restorePreviousIp()) {
+                throw new \Exception('The previous IP address cannot be restored. Enter the IP address manually.');
+            }
+            $this->ip = $this->server->ip;
+            $this->validationLogs = null;
+            $this->dispatch('success', 'Previous IP address restored. If the validation fails, the server may have a new IP address: enter it and validate again.');
+            $this->validateServer(false);
+        } catch (\Throwable $e) {
+            handleError($e, $this);
         }
     }
 

@@ -578,6 +578,45 @@ test('a transfer back replaces the archive of the same team in the import transa
     Process::assertDidntRun(fn ($process) => str_contains($process->command, 'docker rm') || str_contains($process->command, 'docker stop'));
 });
 
+test('an imported server is an archive until this instance claims it', function () {
+    Queue::fake();
+    $bundle = $this->exporter->export($this->server);
+    app(ServerTransferClaimer::class)->markTransferred($this->server, targetInstanceUrl: 'https://coolify-b.test');
+    $atClaim = null;
+    $this->partialMock(ServerTransferClaimer::class)->shouldReceive('claim')->once()->andReturnUsing(function (Server $server) use (&$atClaim) {
+        $atClaim = $server->fresh();
+
+        return [];
+    });
+
+    app(ServerTransferImporter::class)->import($bundle, teamId: $this->team->id);
+
+    expect($atClaim->isTransferredAway())->toBeTrue()
+        ->and($atClaim->settings->force_disabled)->toBeTruthy()
+        ->and(data_get($atClaim->server_metadata, 'transfer.transferred_at'))->toBeNull();
+});
+
+test('a transfer back keeps the previews of the archived application', function () {
+    Queue::fake();
+    $preview = new ApplicationPreview;
+    $preview->forceFill([
+        'uuid' => 'preview-of-archive',
+        'application_id' => $this->application->id,
+        'pull_request_id' => 7,
+        'pull_request_html_url' => '',
+        'fqdn' => 'https://pr-7.app.example.com',
+    ])->saveQuietly();
+    $bundle = $this->exporter->export($this->server);
+    app(ServerTransferClaimer::class)->markTransferred($this->server, targetInstanceUrl: 'https://coolify-b.test');
+
+    $this->importer->import($bundle, teamId: $this->team->id);
+
+    $preview = ApplicationPreview::withTrashed()->where('uuid', 'preview-of-archive')->sole();
+    expect($preview->trashed())->toBeFalse()
+        ->and($preview->fqdn)->toBe('https://pr-7.app.example.com')
+        ->and($preview->application->uuid)->toBe($this->application->uuid);
+});
+
 test('the import check of a transfer back needs a free server slot, because the archive does not use one', function () {
     config()->set('constants.coolify.self_hosted', false);
     $this->team->update(['custom_server_limit' => 1]);
@@ -1124,6 +1163,9 @@ test('system-wide gitlab apps are not exported and re-link on import by uuid', f
         'client_id' => 'client',
         'client_secret' => 'csecret',
         'group_name' => 'team',
+        'clone_access_token' => 'clone-access',
+        'clone_refresh_token' => 'clone-refresh',
+        'clone_expires_at' => 1900000000,
     ]);
     $teamApp->uuid = 'team-gitlab-app';
     $teamApp->save();
@@ -1185,6 +1227,9 @@ test('system-wide gitlab apps are not exported and re-link on import by uuid', f
         ->and($importedSystem->source_id)->toBe($targetSystemWide->id)
         ->and($importedTeam->source_id)->toBe($importedGlTeam->id)
         ->and($importedGlTeam->is_system_wide)->toBeFalse()
+        ->and($importedGlTeam->clone_access_token)->toBe('clone-access')
+        ->and($importedGlTeam->clone_refresh_token)->toBe('clone-refresh')
+        ->and($importedGlTeam->clone_expires_at)->toBe(1900000000)
         ->and(GitlabApp::where('is_system_wide', true)->where('uuid', 'system-gitlab-public')->count())->toBe(1);
 });
 
@@ -1744,6 +1789,35 @@ test('export refuses credentials of another team', function () {
         ->toThrow(RuntimeException::class, 'does not belong to the server team');
 });
 
+test('a transferred server keeps its default redirect file, because the same Traefik keeps running', function (string $version) {
+    $this->application->forceFill(['fqdn' => 'https://app.example.com'])->saveQuietly();
+    $this->server->forceFill(['detected_traefik_version' => $version])->saveQuietly();
+    $source = $this->server->fresh();
+    $source->proxy->set('type', 'TRAEFIK');
+    $source->proxy->set('unknown_host_status', 404);
+    $source->proxy->set('default_redirect_hash', md5($source->defaultRedirectConfiguration()));
+    $source->save();
+    $file = $source->defaultRedirectConfiguration();
+
+    $bundle = $this->exporter->export($source->fresh());
+    $this->service->forceDelete();
+    $this->application->forceDelete();
+    $this->database->forceDelete();
+    $this->server->forceDelete();
+    $result = $this->importer->import($bundle, teamId: $this->team->id);
+
+    $server = Server::where('uuid', $result['server_uuid'])->sole();
+    expect($server->defaultRedirectConfiguration())->toBe($file)
+        ->and($server->claimOutdatedDefaultRedirectRefresh())->toBeNull();
+})->with(['Traefik 2' => 'v2.11.2', 'Traefik 3' => '3.6.1']);
+
+test('the bundle rejects a Traefik version that is not a version', function () {
+    $bundle = $this->exporter->export($this->server->fresh());
+    $bundle['server']['detected_traefik_version'] = "3.6\n<b>";
+
+    expect(ServerTransferBundle::validate($bundle)['errors'])->toContain('The server.detected_traefik_version field format is invalid.');
+});
+
 test('transfer keeps maintenance mode, the server error page and swarm cluster, environment variable flags and Compose service scope, the Coolify default variables switch, and the production values in previews switch and copies', function () {
     $this->application->forceFill(['is_maintenance_enabled' => true, 'maintenance_page' => '<h1>App down</h1>'])->saveQuietly();
     $this->service->forceFill(['is_maintenance_enabled' => true, 'maintenance_page' => '<h1>Service down</h1>', 'include_coolify_default_variables' => false])->saveQuietly();
@@ -2065,6 +2139,12 @@ test('canvas links between transferred resources move with their environment and
     $appToDatabase = $link($this->application, $this->database, 'reads');
     $link($this->service, $this->application, null);
     $link($this->application, $appOnOtherServer, 'calls');
+    $deleted = Application::factory()->create(['environment_id' => $this->environment->id, 'destination_id' => $otherDestination->id, 'destination_type' => $otherDestination->getMorphClass()]);
+    $moved = $deleted->replicate(['uuid'])->fill(['environment_id' => Environment::factory()->create(['project_id' => $this->environment->project_id])->id]);
+    $moved->save();
+    $link($this->application, $moved, 'to a resource that is in another environment now');
+    $link($this->application, $deleted, 'to a resource that was deleted before links were deleted too');
+    DB::table('applications')->where('id', $deleted->id)->delete();
 
     $bundle = $this->exporter->export($this->server);
 

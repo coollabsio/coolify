@@ -7,7 +7,7 @@
 
 services:
   frontend:
-    image: penpotapp/frontend:2.19.1 # Released on 13 Nov 2025
+    image: penpotapp/frontend:2.19.1
     volumes:
       - penpot-assets:/opt/data/assets
     depends_on:
@@ -17,15 +17,15 @@ services:
         condition: service_healthy
     environment:
       - SERVICE_URL_FRONTEND_8080
-      - PENPOT_FLAGS=${PENPOT_FRONTEND_FLAGS:-enable-login-with-password}
+      - PENPOT_FLAGS=${PENPOT_FRONTEND_FLAGS:-enable-login-with-password disable-admin-console}
     healthcheck:
-      test: ['CMD', 'curl', '-f', 'http://127.0.0.1:8080']
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/8080' || exit 1"]
       interval: 2s
       timeout: 10s
       retries: 15
 
   penpot-backend:
-    image: penpotapp/backend:2.19.1 # Released on 13 Nov 2025
+    image: penpotapp/backend:2.19.1
     volumes:
       - penpot-assets:/opt/data/assets
     depends_on:
@@ -34,7 +34,7 @@ services:
       penpot-valkey:
         condition: service_healthy
     environment:
-      - PENPOT_FLAGS=${PENPOT_BACKEND_FLAGS:-enable-login-with-password enable-smtp}
+      - PENPOT_FLAGS=${PENPOT_BACKEND_FLAGS:-enable-login-with-password enable-smtp disable-admin-console}
       - PENPOT_HTTP_SERVER_PORT=6060
       - PENPOT_SECRET_KEY=$SERVICE_REALBASE64_64_PENPOT
       - PENPOT_PUBLIC_URI=$SERVICE_URL_FRONTEND_8080
@@ -56,14 +56,15 @@ services:
       - PENPOT_SMTP_TLS=${PENPOT_SMTP_TLS:-false}
       - PENPOT_SMTP_SSL=${PENPOT_SMTP_SSL:-false}
     healthcheck:
-      test: ['CMD', 'node', '-e', "require('http').get({host:'127.0.0.1', port:6060, path:'/readyz'}, res => process.exit(res.statusCode===200 ? 0 : 1)).on('error', () => process.exit(1));"]
+      test: ['CMD', 'curl', '-f', 'http://127.0.0.1:6060/readyz']
       interval: 10s
       timeout: 30s
       retries: 15
 
   penpot-exporter:
-    image: penpotapp/exporter:2.19.1 # Released on 13 Nov 2025
+    image: penpotapp/exporter:2.19.1
     environment:
+      - PENPOT_SECRET_KEY=$SERVICE_REALBASE64_64_PENPOT
       - PENPOT_PUBLIC_URI=$SERVICE_URL_FRONTEND_8080
       - 'PENPOT_REDIS_URI=redis://penpot-valkey/0'
     healthcheck:
@@ -76,6 +77,7 @@ services:
     image: axllent/mailpit:v1.33 # Released on 26 Nov 2025
     environment:
       - SERVICE_URL_MAILPIT_8025
+      - MP_UI_AUTH=${SERVICE_USER_MAILPIT}:${SERVICE_PASSWORD_MAILPIT}
     healthcheck:
       test: ['CMD', '/mailpit', 'readyz']
       interval: 5s

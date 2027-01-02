@@ -1,0 +1,56 @@
+package migrations
+
+import (
+	"context"
+
+	"go.laravel.com/schema"
+)
+
+func createStandaloneInfluxdbsTable(ctx context.Context) error {
+	return schema.Create(ctx, "standalone_influxdbs", func(table *schema.Blueprint) {
+		table.ID()
+		table.String("uuid").Unique()
+		table.String("name")
+		table.String("description").Nullable()
+		table.String("influxdb_admin_user").Default("influx")
+		table.Text("influxdb_admin_password")
+		table.Text("influxdb_admin_token")
+		table.String("influxdb_org").Default("coolify")
+		table.String("influxdb_bucket").Default("coolify")
+		table.Boolean("is_log_drain_enabled").Default(false)
+		table.Boolean("is_include_timestamps").Default(false)
+		table.SoftDeletes()
+		table.String("status").Default("exited")
+		table.String("image").Default("influxdb:2.10-alpine")
+		table.Boolean("is_public").Default(false)
+		table.Integer("public_port").Nullable()
+		table.Integer("public_port_timeout").Nullable().Default(3600)
+		table.Text("ports_mappings").Nullable()
+		table.String("limits_memory").Default("0")
+		table.String("limits_memory_swap").Default("0")
+		table.Integer("limits_memory_swappiness").Default(60)
+		table.String("limits_memory_reservation").Default("0")
+		table.String("limits_cpus").Default("0")
+		table.String("limits_cpuset").Nullable()
+		table.Integer("limits_cpu_shares").Default(1024)
+		table.String("config_hash").Nullable()
+		table.Text("custom_docker_run_options").Nullable()
+		table.Boolean("redact_all_env_values_in_logs").Default(true)
+		table.Boolean("include_coolify_default_variables").Default(true)
+		table.Boolean("health_check_enabled").Default(true)
+		table.Integer("health_check_interval").Default(15)
+		table.Integer("health_check_timeout").Default(5)
+		table.Integer("health_check_retries").Default(5)
+		table.Integer("health_check_start_period").Default(5)
+		table.Integer("restart_count").Default(0)
+		table.Timestamp("last_restart_at").Nullable()
+		table.String("last_restart_type").Length(10).Nullable()
+		table.Timestamp("started_at").Nullable()
+		table.Timestamp("last_online_at").Default(now())
+		table.String("destination_type")
+		table.ForeignID("destination_id")
+		table.ForeignID("environment_id").Nullable()
+		table.Timestamps()
+		table.Index("destination_type", "destination_id")
+	})
+}

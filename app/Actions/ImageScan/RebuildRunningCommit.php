@@ -64,8 +64,10 @@ class RebuildRunningCommit
                 only_this_server: (bool) $running->only_this_server,
                 docker_registry_image_tag: $running->docker_registry_image_tag,
             );
-        } catch (AuthorizationException|HttpExceptionInterface $e) {
+        } catch (HttpExceptionInterface $e) {
             throw $e;
+        } catch (AuthorizationException $e) {
+            return ['error', 'The rebuild did not start.', $e->getMessage()];
         } catch (Throwable $e) {
             report($e);
 

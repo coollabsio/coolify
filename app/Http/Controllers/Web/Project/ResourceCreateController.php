@@ -35,7 +35,6 @@ use App\Services\UploadStorageService;
 use App\Support\InertiaPrefetch;
 use App\Support\ProjectBreadcrumbs;
 use App\Support\ValidationPatterns;
-use Closure;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
@@ -332,7 +331,7 @@ class ResourceCreateController extends Controller
      * environment of the session team after createAnyResource. A deploy key needs the same access as submit().
      *
      * @param  array<string, mixed>  $rules
-     * @return array{0: array<string, mixed>, 1: Closure(): Application, 2: Environment}
+     * @return array{0: array<string, mixed>, 1: \Closure(): Application, 2: Environment}
      */
     private function scanTarget(Request $request, string $project_uuid, string $environment_uuid, array $rules = []): array
     {
@@ -488,10 +487,10 @@ class ResourceCreateController extends Controller
             $input = $this->applicationInput($request, ['repository_url', 'git_branch', 'isStatic']);
             Validator::make($input, [
                 'repository_url' => ['required', 'string', new ValidGitRepositoryUrl],
-                'port' => 'required|numeric',
+                'port' => ValidationPatterns::newGitApplicationRules()['port'],
                 'isStatic' => 'required|boolean',
                 'publish_directory' => ValidationPatterns::directoryPathRules(),
-                'build_pack' => 'required|string',
+                'build_pack' => ValidationPatterns::newGitApplicationRules()['build_pack'],
                 'base_directory' => ValidationPatterns::directoryPathRules(),
                 'docker_compose_location' => ValidationPatterns::filePathRules(),
                 'git_branch' => ['required', 'string', new ValidGitBranch],
@@ -560,6 +559,8 @@ class ResourceCreateController extends Controller
                 'docker_compose_location' => $input['docker_compose_location'],
                 'base_directory' => $input['base_directory'],
                 'publish_directory' => $input['publish_directory'],
+                'build_pack' => $input['build_pack'],
+                'port' => $input['port'],
             ], [
                 'selected_repository_owner' => 'required|string|regex:/^[a-zA-Z0-9\-_]+$/',
                 'selected_repository_repo' => 'required|string|regex:/^[a-zA-Z0-9\-_\.]+$/',
@@ -567,6 +568,7 @@ class ResourceCreateController extends Controller
                 'docker_compose_location' => ValidationPatterns::filePathRules(),
                 'base_directory' => ValidationPatterns::directoryPathRules(),
                 'publish_directory' => ValidationPatterns::directoryPathRules(),
+                ...ValidationPatterns::newGitApplicationRules(),
             ]);
             if ($validator->fails()) {
                 throw new \RuntimeException('Invalid repository data: '.$validator->errors()->first());
@@ -624,12 +626,15 @@ class ResourceCreateController extends Controller
                 'docker_compose_location' => $input['docker_compose_location'],
                 'base_directory' => $input['base_directory'],
                 'publish_directory' => $input['publish_directory'],
+                'build_pack' => $input['build_pack'],
+                'port' => $input['port'],
             ], [
                 'selected_repository_path' => 'required|string',
                 'selected_branch_name' => ['required', 'string', new ValidGitBranch],
                 'docker_compose_location' => ValidationPatterns::filePathRules(),
                 'base_directory' => ValidationPatterns::directoryPathRules(),
                 'publish_directory' => ValidationPatterns::directoryPathRules(),
+                ...ValidationPatterns::newGitApplicationRules(),
             ]);
             if ($validator->fails()) {
                 throw new \RuntimeException('Invalid repository data: '.$validator->errors()->first());
@@ -687,10 +692,10 @@ class ResourceCreateController extends Controller
         $invalid = $this->fieldErrors($input, [
             'repository_url' => ['required', 'string', new ValidGitRepositoryUrl],
             'branch' => ['required', 'string', new ValidGitBranch],
-            'port' => 'required|numeric',
+            'port' => ValidationPatterns::newGitApplicationRules()['port'],
             'is_static' => 'required|boolean',
             'publish_directory' => ValidationPatterns::directoryPathRules(),
-            'build_pack' => 'required|string',
+            'build_pack' => ValidationPatterns::newGitApplicationRules()['build_pack'],
             'base_directory' => ValidationPatterns::directoryPathRules(),
             'docker_compose_location' => ValidationPatterns::filePathRules(),
         ], [
@@ -964,6 +969,10 @@ class ResourceCreateController extends Controller
      */
     private function flowProps(Request $request, string $flow): array
     {
+        if (in_array($flow, ['private-gh-app', 'private-gitlab-app', 'private-gitea-app'], true) && Gate::denies('useTeamCredentials')) {
+            return ['apps' => [], 'sourcesUrl' => route('source.all', absolute: false)];
+        }
+
         // The "+ Add … App" modal embeds livewire:source.{github,gitlab,gitea}.create.
         $createSource = function (string $provider) use ($request): array {
             $forms = app(SourceController::class)->createForms($request);
@@ -971,13 +980,10 @@ class ResourceCreateController extends Controller
             return ['teamId' => $forms['teamId'], 'form' => $forms[$provider]];
         };
 
-        // Without access to team credentials the list is empty, as for deploy keys.
-        $usableApps = fn (Closure $apps): Collection => Gate::allows('useTeamCredentials') ? $apps() : collect();
-
         return match ($flow) {
             'public' => ['repositoryUrl' => isDev() ? 'https://github.com/coollabsio/coolify-examples/tree/main' : ''],
             'private-gh-app' => [
-                'apps' => $usableApps(fn () => GithubApp::ownedByCurrentTeam()->where('is_public', false)->whereNotNull('app_id')->get())
+                'apps' => GithubApp::ownedByCurrentTeam()->where('is_public', false)->whereNotNull('app_id')->get()
                     ->map(fn (GithubApp $app): array => [
                         'id' => $app->id,
                         'name' => $app->name,
@@ -989,13 +995,13 @@ class ResourceCreateController extends Controller
                 'createSource' => $createSource('github'),
             ],
             'private-gitlab-app' => [
-                'apps' => $usableApps(fn () => GitlabApp::private()->select(['id', 'name', 'html_url'])->get())
+                'apps' => GitlabApp::private()->select(['id', 'name', 'html_url'])->get()
                     ->map(fn (GitlabApp $app): array => ['id' => $app->id, 'name' => $app->name, 'htmlUrl' => $app->html_url])->values()->all(),
                 'sourcesUrl' => route('source.all', absolute: false),
                 'createSource' => $createSource('gitlab'),
             ],
             'private-gitea-app' => [
-                'apps' => $usableApps(fn () => GiteaApp::private()->select(['id', 'name', 'html_url'])->get())
+                'apps' => GiteaApp::private()->select(['id', 'name', 'html_url'])->get()
                     ->map(fn (GiteaApp $app): array => ['id' => $app->id, 'name' => $app->name, 'htmlUrl' => $app->html_url])->values()->all(),
                 'sourcesUrl' => route('source.all', absolute: false),
                 'createSource' => $createSource('gitea'),
@@ -1048,10 +1054,10 @@ class ResourceCreateController extends Controller
      * The Smart Scan of HasRepositoryDetection::detectRepository(): `create` on the environment, the destination of
      * the page on a validated server, then the scan. Errors are the toasts of the Livewire scan.
      *
-     * @param  Closure(): Application  $application
+     * @param  \Closure(): Application  $application
      * @return array<string, mixed>
      */
-    private function detect(Request $request, string $project_uuid, string $environment_uuid, Closure $application, ?string $baseDirectory): array
+    private function detect(Request $request, string $project_uuid, string $environment_uuid, \Closure $application, ?string $baseDirectory): array
     {
         $environment = Project::ownedByCurrentTeam()->where('uuid', $project_uuid)->first()
             ?->environments()->where('uuid', $environment_uuid)->first();

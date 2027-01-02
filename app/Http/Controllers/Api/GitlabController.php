@@ -21,6 +21,8 @@ class GitlabController extends Controller
                 'webhook_token',
                 'access_token',
                 'refresh_token',
+                'clone_access_token',
+                'clone_refresh_token',
             ]);
         } else {
             $gitlabApp->makeHidden([
@@ -28,6 +30,8 @@ class GitlabController extends Controller
                 'webhook_token',
                 'access_token',
                 'refresh_token',
+                'clone_access_token',
+                'clone_refresh_token',
             ]);
         }
 
@@ -36,7 +40,8 @@ class GitlabController extends Controller
 
     private function findTeamGitlabApp(int|string $gitlabAppId, int $teamId): GitlabApp
     {
-        return GitlabApp::where('id', $gitlabAppId)
+        // PostgreSQL refuses an ID that is not a bigint.
+        return GitlabApp::where('id', filter_var($gitlabAppId, FILTER_VALIDATE_INT, FILTER_NULL_ON_FAILURE))
             ->where('team_id', $teamId)
             ->firstOrFail();
     }

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Test the working-tree readers on private PostgreSQL fixtures. Pass case file
+# stems, e.g. scripts/test-laravel-go-extended base, or omit them for all cases.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if (( $# > 0 )); then
+    printf -v selected '%s,' "$@"
+    export LARAVEL_GO_CASES="${selected%,}"
+fi
+source scripts/laravel-go-containers.sh
+export LARAVEL_GO_COOLIFY="$work/coolify" LARAVEL_GO_CACHE_URL="$COOLIFY_CACHE_URL"
+go -C backend build -p 2 -o "$LARAVEL_GO_COOLIFY" ./cmd/coolify
+vendor/bin/pest -c phpunit.pgsql.xml --compact tests/Feature/LaravelGoExtendedApiTest.php

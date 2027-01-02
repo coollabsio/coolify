@@ -43,28 +43,8 @@ class Heading extends Component
 
     public function activityFinished()
     {
-        if (auth()->user()->cannot('update', $this->database)) {
-            $this->dispatch('refresh');
-
-            return;
-        }
-
-        try {
-            // Only set started_at if database is actually running
-            if ($this->database->isRunning()) {
-                $this->database->started_at ??= now();
-            }
-            $this->database->save();
-
-            if (is_null($this->database->config_hash) || $this->database->isConfigurationChanged()) {
-                $this->database->isConfigurationChanged(true);
-            }
-            $this->dispatch('configurationChanged');
-        } catch (\Exception $e) {
-            return handleError($e, $this);
-        } finally {
-            $this->dispatch('refresh');
-        }
+        $this->dispatch('configurationChanged');
+        $this->dispatch('refresh');
     }
 
     public function checkStatus()
@@ -142,7 +122,7 @@ class Heading extends Component
 
             $this->dispatch('info', 'Gracefully stopping database.');
             StopProgress::start($this->database, StopDatabase::STOP_TIMEOUT_SECONDS);
-            StopDatabase::dispatch($this->database, $this->docker_cleanup);
+            StopDatabase::dispatch($this->database, (bool) $this->docker_cleanup);
             $this->dispatch('resourceStopStarted');
             $this->auditDatabaseAction('ui.database.stopped');
         } catch (\Exception $e) {

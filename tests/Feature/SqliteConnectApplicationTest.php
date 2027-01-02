@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\DeleteResourceJob;
 use App\Livewire\Project\Database\Sqlite\ConnectApplication;
 use App\Livewire\Project\Shared\Danger;
 use App\Livewire\Project\Shared\Storages\All;
@@ -277,6 +278,29 @@ it('keeps the sqlite data volume when the database volumes are deleted while an 
     $this->sqlite->deleteVolumes();
 
     Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), $databaseVolume->name));
+});
+
+it('keeps the sqlite data volume of a deleted database while a compose application mounts it', function () {
+    Process::fake();
+    $databaseVolume = $this->sqlite->persistentStorages()->sole();
+    createSqliteConnectApplication($this->environment, $this->destination, 'Compose App', 'dockercompose', <<<YAML
+        services:
+          web:
+            image: nginx
+            volumes:
+              - 'data:/data'
+        volumes:
+          data:
+            external: true
+            name: {$databaseVolume->name}
+        YAML);
+
+    // The page and the API soft delete the database before the job removes its volumes.
+    $this->sqlite->delete();
+    (new DeleteResourceJob($this->sqlite->fresh() ?? StandaloneSqlite::withTrashed()->find($this->sqlite->id)))->handle();
+
+    Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), 'docker volume rm'));
+    expect(StandaloneSqlite::withTrashed()->find($this->sqlite->id))->toBeNull();
 });
 
 it('removes the sqlite data volume when no application mounts it', function () {

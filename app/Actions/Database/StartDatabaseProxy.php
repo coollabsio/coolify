@@ -15,6 +15,7 @@ use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use App\Notifications\Container\ContainerRestarted;
 use App\Support\ValidationPatterns;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Lorisleiva\Actions\Decorators\JobDecorator;
@@ -31,6 +32,29 @@ class StartDatabaseProxy
     public const CONFIG_VERSION = '3';
 
     public const CONFIG_VERSION_LABEL = 'coolify.databaseProxyConfigVersion';
+
+    private const IMAGE = 'nginx:stable-alpine';
+
+    /** Seconds for one attempt of a remote command that runs while the lock is held. */
+    public const LOCKED_COMMAND_TIMEOUT = 60;
+
+    /** Longer than all SSH attempts of a locked command together, so the lock never expires under a running command. */
+    private const LOCK_SECONDS = 300;
+
+    private const LOCK_WAIT_SECONDS = 90;
+
+    /**
+     * Run a change of the proxy container while no other start or stop of the same proxy runs. It is not a
+     * database row lock, so status updates and edits of the database do not wait for the server.
+     */
+    public static function whileLocked(string $databaseUuid, \Closure $change): void
+    {
+        try {
+            Cache::lock("database-proxy:{$databaseUuid}", self::LOCK_SECONDS)->block(self::LOCK_WAIT_SECONDS, $change);
+        } catch (LockTimeoutException) {
+            throw new \RuntimeException('Another change of the public access of this database is still in progress. Try again later.');
+        }
+    }
 
     /**
      * True when a running proxy has an older configuration and no recreation was claimed in the last
@@ -54,7 +78,13 @@ class StartDatabaseProxy
     {
         // Without a public port there is nothing to publish. The server status checks run this for
         // every database marked public, so a row without a port must not fail them.
-        if (blank($database->public_port)) {
+        $publicDatabase = $database->newQuery()
+            ->whereKey($database->getKey())
+            ->where('is_public', true)
+            ->where('public_port', $database->public_port)
+            ->where('public_port_timeout', $database->public_port_timeout);
+
+        if (blank($database->public_port) || ! $publicDatabase->exists()) {
             return;
         }
 
@@ -120,7 +150,7 @@ class StartDatabaseProxy
         $docker_compose = [
             'services' => [
                 $proxyContainerName => [
-                    'image' => 'nginx:stable-alpine',
+                    'image' => self::IMAGE,
                     'container_name' => $proxyContainerName,
                     'restart' => RESTART_MODE,
                     'labels' => [
@@ -160,16 +190,34 @@ class StartDatabaseProxy
         $nginxconf_base64 = base64_encode($nginxconf);
 
         try {
-            instant_remote_process([
-                "mkdir -p $configuration_dir",
-                "echo '{$nginxconf_base64}' | base64 -d | tee $configuration_dir/nginx.conf > /dev/null",
-                "echo '{$dockercompose_base64}' | base64 -d | tee $configuration_dir/docker-compose.yaml > /dev/null",
-                // Pass -f so Compose uses only the file that Coolify wrote.
-                "docker compose --project-directory {$configuration_dir} -f {$configuration_dir}/docker-compose.yaml pull",
-                // Remove the old proxy only after the pull, so a failed pull keeps it running.
-                dockerRemoveCommand($proxyContainerName),
-                "docker compose --project-directory {$configuration_dir} -f {$configuration_dir}/docker-compose.yaml up -d",
-            ], $server);
+            // Before the lock, because a pull can take long. A failed pull keeps the old proxy running.
+            instant_remote_process(['docker pull '.self::IMAGE], $server);
+
+            self::whileLocked($database->uuid, function () use ($publicDatabase, $server, $proxyContainerName, $configuration_dir, $nginxconf_base64, $dockercompose_base64) {
+                // The database can be private or have other proxy settings now. A change of the settings queues its own start.
+                if (! $publicDatabase->exists()) {
+                    return;
+                }
+
+                try {
+                    instant_remote_process([
+                        "mkdir -p $configuration_dir",
+                        "echo '{$nginxconf_base64}' | base64 -d | tee $configuration_dir/nginx.conf > /dev/null",
+                        "echo '{$dockercompose_base64}' | base64 -d | tee $configuration_dir/docker-compose.yaml > /dev/null",
+                        dockerRemoveCommand($proxyContainerName),
+                        // Pass -f so Compose uses only the file that Coolify wrote.
+                        "docker compose --project-directory {$configuration_dir} -f {$configuration_dir}/docker-compose.yaml up -d",
+                    ], $server, timeout: self::LOCKED_COMMAND_TIMEOUT);
+                } catch (\RuntimeException $e) {
+                    if ($this->isNonTransientError($e->getMessage())) {
+                        // Compose created the container before the port failed, and no later start removes it. One
+                        // attempt, so that the lock does not end first.
+                        instant_remote_process([dockerRemoveCommand($proxyContainerName)], $server, throwError: false, timeout: self::LOCKED_COMMAND_TIMEOUT, maxAttempts: 1);
+                    }
+
+                    throw $e;
+                }
+            });
         } catch (\RuntimeException $e) {
             if ($this->isNonTransientError($e->getMessage())) {
                 $database->update(['is_public' => false]);

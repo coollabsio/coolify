@@ -63,7 +63,7 @@ class CreateManagedDnsRecord
         } catch (LockTimeoutException) {
             $result->toast('error', self::busyMessage($hostname));
         } catch (\Throwable $e) {
-            $result->toast('error', $e->getMessage());
+            $result->toast('error', userErrorMessage($e));
         }
     }
 

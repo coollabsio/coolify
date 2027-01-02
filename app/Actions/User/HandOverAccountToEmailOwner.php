@@ -2,6 +2,7 @@
 
 namespace App\Actions\User;
 
+use App\Models\Team;
 use App\Models\TeamInvitation;
 use App\Models\User;
 use Illuminate\Support\Facades\Cache;
@@ -29,12 +30,15 @@ class HandOverAccountToEmailOwner
             ])->save();
             RevokeUserTeamTokens::forUser($user, $reason);
 
-            // The root team is a personal team too, but it belongs to the instance.
+            // The root team is a personal team too, but it belongs to the instance. The first member of a personal
+            // team is the account that it was created for, so a co-owner does not remove the members of that team.
             $personalTeamIds = $user->teams()
                 ->where('personal_team', true)
                 ->where('teams.id', '!=', 0)
                 ->wherePivot('role', 'owner')
-                ->pluck('teams.id');
+                ->get()
+                ->filter(fn (Team $team): bool => $team->members()->orderBy('team_user.id')->first()?->is($user) ?? false)
+                ->pluck('id');
             TeamInvitation::whereIn('team_id', $personalTeamIds)->delete();
             foreach ($personalTeamIds as $teamId) {
                 $otherMembers = User::query()

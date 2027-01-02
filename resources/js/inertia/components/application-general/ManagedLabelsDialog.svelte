@@ -3,15 +3,10 @@
     // that only the manual labels route. Escape and Cancel call oncancel, "Switch anyway" calls onconfirm.
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
-    import { trapFocus } from '@/lib/focusTrap';
+    import { trap } from '@/lib/focusTrap';
     import { portal } from '@/lib/portal';
 
     let { hosts, onconfirm, oncancel }: { hosts: string[]; onconfirm: () => void; oncancel: () => void } = $props();
-
-    function trap(node: HTMLElement): { destroy(): void } {
-        const release = trapFocus(node);
-        return { destroy: release };
-    }
 </script>
 
 <svelte:window onkeydown={(event) => hosts.length > 0 && event.key === 'Escape' && oncancel()} />

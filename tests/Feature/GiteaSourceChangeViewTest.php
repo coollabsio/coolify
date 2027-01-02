@@ -1,8 +1,11 @@
 <?php
 
 use App\Livewire\Source\Gitea\Change;
+use App\Models\Application;
+use App\Models\Environment;
 use App\Models\GiteaApp;
 use App\Models\InstanceSettings;
+use App\Models\Project;
 use App\Models\Team;
 use App\Models\User;
 use App\Support\GitSourceSetupState;
@@ -214,4 +217,20 @@ test('the system wide checkbox also saves the other pending edits', function () 
         ->assertDispatched('success');
 
     expect($this->giteaApp->refresh()->webhook_secret)->toBe(str_repeat('b', 64));
+});
+
+test('the resources of the source show a repository address without its credentials', function () {
+    $this->giteaApp->forceFill(['client_id' => 'client', 'client_secret' => 'secret', 'access_token' => 'access', 'refresh_token' => 'refresh'])->save();
+    $project = Project::factory()->create(['team_id' => $this->team->id]);
+    Application::factory()->create([
+        'environment_id' => Environment::factory()->create(['project_id' => $project->id])->id,
+        'git_repository' => 'https://canary-token@10.0.0.5/acme/shop',
+        'git_branch' => 'main',
+        'source_id' => $this->giteaApp->id,
+        'source_type' => GiteaApp::class,
+    ]);
+
+    Livewire::test(Change::class, ['gitea_app_uuid' => $this->giteaApp->uuid])
+        ->assertSee('https://10.0.0.5/acme/shop:main')
+        ->assertDontSee('canary-token');
 });

@@ -1,0 +1,121 @@
+{
+    "raw": [
+        {
+            "source": "services:\n  web:\n    image: a\n    labels:\n      - coolify.type=x\n      - ' coolify.managed = y'\n      - keep=1\n    volumes:\n      - ./data:/data\n      - named:/n\n      - type: bind\n        source: ../x\n        target: /x\n      - /tmp:/tmp\n      - ${DIR:-./d}:/d\n  db:\n    labels: {a: 1, coolify.type: z}\n    environment: {A: ~, B: 1.0, C: \"yes\"}\n  none:\n  one:\n    labels: solo\nnetworks: {}\n",
+            "want": "services:\n  web:\n    image: a\n    labels:\n      - keep=1\n      - coolify.managed=true\n      - coolify.applicationUuid=u1\n      - coolify.type=application\n    volumes:\n      - './data:/data'\n      - 'named:/n'\n      -\n        type: bind\n        source: ../x\n        target: /x\n      - '/tmp:/tmp'\n      - '${DIR:-./d}:/d'\n  db:\n    labels:\n      a: 1\n      coolify.type: application\n      coolify.managed: 'true'\n      coolify.applicationUuid: u1\n    environment:\n      A: null\n      B: 1.0\n      C: 'yes'\n  none:\n    labels:\n      - coolify.managed=true\n      - coolify.applicationUuid=u1\n      - coolify.type=application\n  one:\n    labels:\n      - solo\n      - coolify.managed=true\n      - coolify.applicationUuid=u1\n      - coolify.type=application\nnetworks: {}\n",
+            "error": ""
+        },
+        {
+            "source": "services: {}\n",
+            "want": "services: {}\n",
+            "error": ""
+        },
+        {
+            "source": "x: 1\n",
+            "want": "x: 1\nservices: {}\n",
+            "error": ""
+        },
+        {
+            "source": "services:\n  a:\n    volumes:\n      - ../../../../../../x:/x\n",
+            "want": null,
+            "error": "Exception: Volume source ../../../../../../x resolves to a path above /. Remove some ../ segments."
+        },
+        {
+            "source": "services:\n  a:\n    volumes:\n      - 'a:b:c:d'\n",
+            "want": "services:\n  a:\n    volumes:\n      - 'a:b:c:d'\n    labels:\n      - coolify.managed=true\n      - coolify.applicationUuid=u1\n      - coolify.type=application\n",
+            "error": ""
+        },
+        {
+            "source": "services: [\n",
+            "want": null,
+            "error": "RuntimeException: Malformed inline YAML string at line 2."
+        },
+        {
+            "source": "services:\n  a:\n    volumes:\n      - \"./a;b:/x\"\n",
+            "want": null,
+            "error": "Exception: Invalid Docker volume definition: volume source contains the forbidden character ';'."
+        }
+    ],
+    "warnings": [
+        {
+            "source": "services:\n  db:\n    image: x\n  my-db.x:\n    environment:\n      - HOST=db:5432\n      - EMPTY\n      - 7\n    \n  api:\n    environment:\n      URL: http://my-db.x/a\n      N: 5\n      T: true\n      D: xdb\nnetworks:\n  n: {external: true}\n",
+            "connect": false,
+            "variables": [
+                [
+                    "A",
+                    "postgres://u:p@db/x"
+                ],
+                [
+                    "HOST",
+                    "other"
+                ],
+                [
+                    "L",
+                    "db\n"
+                ],
+                [
+                    "Z",
+                    "db2"
+                ],
+                [
+                    "M",
+                    "api:80x"
+                ],
+                [
+                    "URLS",
+                    "redis://db?x, http://api"
+                ],
+                [
+                    "12",
+                    "db"
+                ]
+            ],
+            "want": [
+                "This preview shares a network with production. The variable A uses the service name \"db\" as a hostname, which can reach the production container. Use ${SERVICE_NAME_DB} as the hostname instead.",
+                "This preview shares a network with production. The variable HOST uses the service name \"db\" as a hostname, which can reach the production container. Use ${SERVICE_NAME_DB} as the hostname instead.",
+                "This preview shares a network with production. The variable L uses the service name \"db\" as a hostname, which can reach the production container. Use ${SERVICE_NAME_DB} as the hostname instead.",
+                "This preview shares a network with production. The variable URLS uses the service name \"db\" as a hostname, which can reach the production container. Use ${SERVICE_NAME_DB} as the hostname instead.",
+                "This preview shares a network with production. The variable URLS uses the service name \"api\" as a hostname, which can reach the production container. Use ${SERVICE_NAME_API} as the hostname instead.",
+                "This preview shares a network with production. The variable 12 uses the service name \"db\" as a hostname, which can reach the production container. Use ${SERVICE_NAME_DB} as the hostname instead.",
+                "This preview shares a network with production. The variable URL uses the service name \"my-db.x\" as a hostname, which can reach the production container. Use ${SERVICE_NAME_MY_DB_X} as the hostname instead."
+            ]
+        },
+        {
+            "source": "services:\n  db:\n    image: x\n  my-db.x:\n    environment:\n      - HOST=db:5432\n      - EMPTY\n      - 7\n    \n  api:\n    environment:\n      URL: http://my-db.x/a\n      N: 5\n      T: true\n      D: xdb\nnetworks:\n  n: {driver: bridge}\n",
+            "connect": false,
+            "variables": [
+                [
+                    "A",
+                    "db"
+                ]
+            ],
+            "want": []
+        },
+        {
+            "source": "services:\n  db:\n    image: x\n  my-db.x:\n    environment:\n      - HOST=db:5432\n      - EMPTY\n      - 7\n    \n  api:\n    environment:\n      URL: http://my-db.x/a\n      N: 5\n      T: true\n      D: xdb\nnetworks:\n  n: {driver: bridge}\n",
+            "connect": true,
+            "variables": [
+                [
+                    "A",
+                    "db"
+                ]
+            ],
+            "want": [
+                "This preview shares a network with production. The variable A uses the service name \"db\" as a hostname, which can reach the production container. Use ${SERVICE_NAME_DB} as the hostname instead.",
+                "This preview shares a network with production. The variable HOST uses the service name \"db\" as a hostname, which can reach the production container. Use ${SERVICE_NAME_DB} as the hostname instead.",
+                "This preview shares a network with production. The variable URL uses the service name \"my-db.x\" as a hostname, which can reach the production container. Use ${SERVICE_NAME_MY_DB_X} as the hostname instead."
+            ]
+        },
+        {
+            "source": "services: [",
+            "connect": true,
+            "variables": [
+                [
+                    "A",
+                    "db"
+                ]
+            ],
+            "want": []
+        }
+    ]
+}

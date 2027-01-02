@@ -32,7 +32,10 @@ class OpenApi extends Command
             echo $output;
         }
 
-        $yaml = file_get_contents('openapi.yaml');
+        // Only the Go backend has these routes, so PHP has no attributes for them.
+        $goPaths = str(file_get_contents('backend/openapi.yaml'))->after("\npaths:\n")->value();
+        $yaml = preg_replace_callback('/^components:$/m', fn (): string => $goPaths.'components:', file_get_contents('openapi.yaml'), 1);
+        file_put_contents('openapi.yaml', $yaml);
 
         $json = json_encode(Yaml::parse($yaml), JSON_PRETTY_PRINT)."\n";
         file_put_contents('openapi.json', $json);

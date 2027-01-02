@@ -157,6 +157,20 @@ class SaveApplicationAdvancedSettings
     }
 
     /**
+     * Coolify adds no proxy labels to a raw Compose deployment, so its access settings would stop working. Returns the
+     * error message, or null.
+     */
+    public static function rawComposeError(Application $application, bool $isRawComposeDeploymentEnabled): ?string
+    {
+        if (! $isRawComposeDeploymentEnabled || $application->settings->is_raw_compose_deployment_enabled
+            || (! $application->is_http_basic_auth_enabled && blank($application->ip_allowlist))) {
+            return null;
+        }
+
+        return 'Raw Compose deployment does not support HTTP basic authentication and the IP allowlist. Remove them on the General page first, and add the proxy labels to the Compose file.';
+    }
+
+    /**
      * Writes the settings. Stopping older builds also cancels older queued deployments, so the returned values have
      * isAutoCancelQueuedDeploymentsEnabled turned on with isAutoCancelBuildingDeploymentsEnabled.
      *

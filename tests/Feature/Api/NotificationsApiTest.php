@@ -546,3 +546,14 @@ describe('PATCH /api/v1/notifications/*', function () {
             ->and($otherSettings->smtp_from_address)->toBe('other@example.com');
     });
 });
+
+test('ntfy keeps only credentials for the selected method', function () {
+    $url = '/api/v1/notifications/ntfy';
+    $this->withToken($this->bearerToken)->patchJson($url, ['ntfy_auth_method' => 'token', 'ntfy_token' => 'saved', 'ntfy_username' => 'unused'])->assertOk();
+    $settings = $this->team->ntfyNotificationSettings;
+    expect($settings->ntfy_username)->toBeNull()->and($settings->ntfy_token)->toBe('saved');
+    $this->patchJson($url, ['ntfy_auth_method' => 'basic', 'ntfy_username' => 'user', 'ntfy_password' => 'pass'])->assertOk();
+    expect($settings->refresh()->ntfy_token)->toBeNull()->and($settings->ntfy_password)->toBe('pass');
+    $this->patchJson($url, ['ntfy_auth_method' => 'none'])->assertOk();
+    expect($settings->refresh()->ntfy_username)->toBeNull()->and($settings->ntfy_password)->toBeNull();
+});

@@ -51,7 +51,7 @@ class ProjectController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        $projects = Project::whereTeamId($teamId)->select('id', 'name', 'description', 'uuid')->get();
+        $projects = Project::whereTeamId($teamId)->select('id', 'name', 'description', 'uuid')->orderBy('id')->get();
 
         return response()->json(serializeApiResponse($projects),
         );
@@ -100,7 +100,7 @@ class ProjectController extends Controller
         }
         $this->authorize('view', $project);
 
-        $project->load(['environments']);
+        $project->load(['environments' => fn ($query) => $query->orderBy('id')]);
 
         return response()->json(
             serializeApiResponse($project),
@@ -540,7 +540,7 @@ class ProjectController extends Controller
             return response()->json(['message' => 'Project not found.'], 404);
         }
 
-        $environments = $project->environments()->select('id', 'name', 'uuid')->get();
+        $environments = $project->environments()->select('id', 'name', 'uuid')->orderBy('id')->get();
 
         return response()->json(serializeApiResponse($environments));
     }
@@ -649,14 +649,12 @@ class ProjectController extends Controller
         }
         $this->authorize('update', $project);
 
-        $existingEnvironment = $project->environments()->where('name', $request->name)->first();
-        if ($existingEnvironment) {
+        $environment = $project->environments()->make(['name' => $request->name]);
+        if ($project->environments()->where('name', $environment->name)->exists()) {
             return response()->json(['message' => 'Environment with this name already exists.'], 409);
         }
 
-        $environment = $project->environments()->create([
-            'name' => $request->name,
-        ]);
+        $environment->save();
 
         auditLog('api.project.environment_created', [
             'team_id' => $teamId,
@@ -793,17 +791,12 @@ class ProjectController extends Controller
 
         $this->authorize('update', $environment);
 
-        if ($request->filled('name') && $request->name !== $environment->name) {
-            $existingEnvironment = $project->environments()
-                ->where('name', $request->name)
-                ->where('id', '!=', $environment->id)
-                ->first();
-            if ($existingEnvironment) {
-                return response()->json(['message' => 'Environment with this name already exists.'], 409);
-            }
+        $environment->fill($request->only($allowedFields));
+        if ($environment->isDirty('name') && $project->environments()->where('name', $environment->name)->exists()) {
+            return response()->json(['message' => 'Environment with this name already exists.'], 409);
         }
 
-        $environment->update($request->only($allowedFields));
+        $environment->save();
 
         auditLog('api.project.environment_updated', [
             'team_id' => $teamId,

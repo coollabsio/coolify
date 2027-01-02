@@ -4,8 +4,10 @@ namespace App\Livewire\Project\Application;
 
 use App\Actions\Application\Preview\PreviewDomainEditor;
 use App\Models\ApplicationPreview;
+use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Support\DomainPortOverrides;
 use App\Support\DomainUrlParts;
+use App\Traits\ListensToTeamChannel;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -13,6 +15,7 @@ use Livewire\Component;
 class PreviewDomains extends Component
 {
     use AuthorizesRequests;
+    use ListensToTeamChannel;
 
     public ApplicationPreview $preview;
 
@@ -55,6 +58,41 @@ class PreviewDomains extends Component
         }
     }
 
+    public function getListeners(): array
+    {
+        return $this->teamChannelListeners(['DnsRecordConfigurationFinished' => 'dnsRecordConfigurationFinished']);
+    }
+
+    /**
+     * The payload comes from the browser; members without update access also receive it and are ignored.
+     */
+    public function dnsRecordConfigurationFinished(array $event): void
+    {
+        if (! auth()->user()?->can('update', $this->preview->application)) {
+            return;
+        }
+
+        $event = $this->teamChannelPayload($event);
+
+        if (! is_string($event['hostname'] ?? null) || ! is_string($event['resourceType'] ?? null)
+            || ! is_scalar($event['resourceId'] ?? null) || ! is_bool($event['successful'] ?? null)
+            || ! is_string($event['credential'] ?? null) || ! is_string($event['message'] ?? null)
+            || ! is_numeric($event['teamId'] ?? null)
+            || (int) $event['teamId'] !== $this->preview->team()?->id
+            || $event['resourceType'] !== $this->preview->getMorphClass()
+            || (string) $event['resourceId'] !== (string) $this->preview->getKey()) {
+            return;
+        }
+
+        $this->refreshDomains();
+        if ($event['successful']) {
+            $this->dispatch('success', $event['message']);
+
+            return;
+        }
+        $this->dispatch('error', "DNS record could not be added for {$event['hostname']}: {$event['message']}");
+    }
+
     public function render()
     {
         return view('livewire.project.application.preview-domains', [
@@ -95,7 +133,7 @@ class PreviewDomains extends Component
         $this->domainRows[$index]['dns_status'] = 'checking';
         $this->domainRows[$index]['dns_message'] = 'Checking DNS...';
         $this->domainRows[$index]['check_id'] = $checkId;
-        if (! $this->persistDomains()) {
+        if (! $this->persistDomains(startingCheckIndex: $index)) {
             return;
         }
         $domain = $this->domainRows[$index]['url'] ?? DomainPortOverrides::withoutPort($domain);
@@ -113,7 +151,7 @@ class PreviewDomains extends Component
             $this->domainRows[$index]['dns_status'] = 'skipped';
             $this->domainRows[$index]['dns_message'] = 'DNS check could not be started.';
             $this->domainRows[$index]['check_id'] = null;
-            $this->persistDnsStatuses();
+            $this->persistDnsStatuses([$this->statusKey($domain, $this->domainRows[$index]['service'])]);
             $this->dispatch('error', 'Domain added, but the DNS check could not be started. Try again from the preview domains list.');
         }
     }
@@ -122,6 +160,8 @@ class PreviewDomains extends Component
     {
         $this->authorize('update', $this->preview->application);
         $this->preview->refresh();
+        $dnsCleanup = app(ManagedDnsRecordCleanup::class);
+        $previousDnsHostnames = $dnsCleanup->hostnamesOf($this->preview);
         if ($this->preview->application->build_pack === 'dockercompose') {
             if ($this->newDomainService === null && $this->domainRows === []) {
                 $this->preview->generate_preview_fqdn_compose(generateWithoutApplicationDomain: true);
@@ -144,6 +184,7 @@ class PreviewDomains extends Component
         } else {
             $this->preview->generate_preview_fqdn(generateWithoutApplicationDomain: true);
         }
+        $dnsCleanup->queueReleaseOfRemovedHostnames($this->preview, $previousDnsHostnames, $this->preview->application->team()->id);
         $this->refreshDomains();
         $this->dispatch('success', 'Domain generated.');
     }
@@ -197,7 +238,7 @@ class PreviewDomains extends Component
         }
         $index = $this->editingIndex;
         $this->editingIndex = null;
-        if (! $this->persistDomains()) {
+        if (! $this->persistDomains(startingCheckIndex: $dnsRelevantChange ? $index : null)) {
             return;
         }
         $domain = $this->domainRows[$index]['url'];
@@ -217,7 +258,7 @@ class PreviewDomains extends Component
             $this->domainRows[$index]['dns_status'] = 'skipped';
             $this->domainRows[$index]['dns_message'] = 'DNS check could not be started.';
             $this->domainRows[$index]['check_id'] = null;
-            $this->persistDnsStatuses();
+            $this->persistDnsStatuses([$this->statusKey($domain, $this->domainRows[$index]['service'])]);
             $this->dispatch('error', 'Domain updated, but the DNS check could not be started. Try again from the preview domains list.');
         }
     }
@@ -341,7 +382,7 @@ class PreviewDomains extends Component
             $this->domainRows[$index]['dns_status'] = 'skipped';
             $this->domainRows[$index]['dns_message'] = 'DNS check could not be started.';
             $this->domainRows[$index]['check_id'] = null;
-            $this->persistDnsStatuses();
+            $this->persistDnsStatuses([$statusKey]);
         }
     }
 
@@ -408,10 +449,13 @@ class PreviewDomains extends Component
         }
     }
 
-    private function persistDomains(): bool
+    /**
+     * @param  int|null  $startingCheckIndex  Index of the row whose DNS check starts with this change.
+     */
+    private function persistDomains(?int $startingCheckIndex = null): bool
     {
         $editor = $this->editor();
-        $rows = $editor->persist($this->domainRows);
+        $rows = $editor->persist($this->domainRows, $startingCheckIndex);
         if ($rows === null) {
             $this->refreshDomains();
             $this->dispatch('error', 'Compose configuration could not be parsed. Preview domains were not changed.');
@@ -430,12 +474,14 @@ class PreviewDomains extends Component
     }
 
     /**
-     * @param  array<int, string>  $startingCheckKeys  Status keys whose check is being started by this call.
-     *                                                 They are allowed to replace a stored completed result.
+     * The rows of an open page can be older than the results that DNS jobs stored meanwhile,
+     * so a stored result is replaced only for the keys that the caller changes.
+     *
+     * @param  array<int, string>  $changedKeys  Status keys that this call changes.
      */
-    private function persistDnsStatuses(array $startingCheckKeys = []): void
+    private function persistDnsStatuses(array $changedKeys = []): void
     {
-        $this->editor()->persistDnsStatuses($this->domainRows, $startingCheckKeys);
+        $this->editor()->persistDnsStatuses($this->domainRows, $changedKeys);
     }
 
     private function validatedDomain(array $parts, string $errorKey): ?string

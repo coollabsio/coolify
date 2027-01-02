@@ -37,6 +37,8 @@ class ValidateApplicationGeneralSettings
      */
     public static function rules(?Application $application, array $data): array
     {
+        $credentialRule = ($data['isHttpBasicAuthEnabled'] ?? false) ? 'required|string' : 'string|nullable';
+
         return [
             'name' => ValidationPatterns::nameRules(),
             'description' => ValidationPatterns::descriptionRules(),
@@ -84,10 +86,10 @@ class ValidateApplicationGeneralSettings
             'isContainerLabelReadonlyEnabled' => 'boolean|required',
             'isPreserveRepositoryEnabled' => 'boolean|required',
             'isHttpBasicAuthEnabled' => 'boolean|required',
-            'httpBasicAuthUsername' => 'string|nullable',
+            'httpBasicAuthUsername' => $credentialRule,
             // bcrypt ignores everything after 72 bytes. Labels for Traefik always use bcrypt and are also generated on
             // Caddy servers when "Labels for all supported proxies" is selected, so that the proxy can be switched easily.
-            'httpBasicAuthPassword' => 'string|nullable|max:72',
+            'httpBasicAuthPassword' => $credentialRule.'|max:72',
             'httpBasicAuthHashAlgorithm' => ['required', Rule::enum(HttpBasicAuthHashAlgorithm::class)],
             'httpBasicAuthBcryptCost' => 'required|integer|min:4|max:14',
             'httpBasicAuthArgon2idMemoryCost' => 'required|integer|min:8192|max:262144',
@@ -154,6 +156,8 @@ class ValidateApplicationGeneralSettings
                 'isPreserveRepositoryEnabled.boolean' => 'The Preserve Repository setting must be true or false.',
                 'isHttpBasicAuthEnabled.required' => 'The HTTP Basic Auth setting is required.',
                 'isHttpBasicAuthEnabled.boolean' => 'The HTTP Basic Auth setting must be true or false.',
+                'httpBasicAuthUsername.required' => 'The Username field is required for HTTP basic authentication.',
+                'httpBasicAuthPassword.required' => 'The Password field is required for HTTP basic authentication.',
                 'redirect.required' => 'The Redirect setting is required.',
                 'redirect.string' => 'The Redirect setting must be a string.',
             ]

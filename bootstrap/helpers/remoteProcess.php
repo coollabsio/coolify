@@ -2,6 +2,7 @@
 
 use App\Enums\ActivityTypes;
 use App\Enums\ProcessStatus;
+use App\Exceptions\RemoteCommandException;
 use App\Helpers\SshMultiplexingHelper;
 use App\Helpers\SshRetryHandler;
 use App\Jobs\CoolifyTask;
@@ -152,7 +153,7 @@ function runSshProcess(string $sshCommand, int $timeout, ?string $input = null):
     try {
         return Process::timeout($timeout)->input($input)->run($sshCommand);
     } catch (ProcessTimedOutException) {
-        throw new RuntimeException("The command on the server timed out after {$timeout} seconds.", 124);
+        throw new RemoteCommandException("The command on the server timed out after {$timeout} seconds.", 124);
     }
 }
 
@@ -291,7 +292,7 @@ function excludeCertainErrors(string $errorOutput, ?int $exitCode = null): never
     }
     $errorMessage = trim(SshMultiplexingHelper::stripHostKeyChangedWarning($errorMessage)) ?: "SSH command failed with exit code: $exitCode";
 
-    throw new RuntimeException($errorMessage, $exitCode);
+    throw new RemoteCommandException($errorMessage, $exitCode);
 }
 
 function decode_remote_command_output(?ApplicationDeploymentQueue $application_deployment_queue = null, bool $includeAll = false): Collection

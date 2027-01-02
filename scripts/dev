@@ -3,6 +3,8 @@
 #
 # Usage:
 #   ./scripts/dev start [qemu-profile]   # start this branch's instance (KVM VM, Lima VM, or testing-host)
+#   ./scripts/dev start:go | run:go [qemu-profile]   # same, but Go serves the instance, built from backend/ on each change
+#   ./scripts/dev start:go:sqlite | run:go:sqlite [qemu-profile]   # same, with SQLite and without PostgreSQL and Redis
 #   ./scripts/dev stop [qemu-profile]    # stop containers and VMs; data is kept
 #   ./scripts/dev run [qemu-profile]     # start, follow logs, stop on exit (Jean)
 #   ./scripts/dev urls                   # all instances, ports, and state
@@ -36,6 +38,10 @@ ROOT="$(pwd -P)"
 
 COMPOSE_FILE="docker-compose.dev-multi.yml"
 SIDE_BY_SIDE_COMPOSE_FILE="docker-compose.dev-side-by-side.yml"
+GO_COMPOSE_FILE="docker-compose.dev-go.yml"
+SQLITE_COMPOSE_FILE="docker-compose.dev-sqlite.yml"
+RUNTIME=php
+DATABASE=pgsql
 GIT_COMMON_DIR="$(git rev-parse --path-format=absolute --git-common-dir)"
 # Shared by all worktrees, so slots, APP_KEYs, and data survive worktree removal.
 ENV_DIR="$(dirname "$GIT_COMMON_DIR")/.dev-instances"
@@ -44,7 +50,7 @@ QEMU_STORAGE="${DEVELOPMENT_QEMU_STORAGE_PATH:-/var/lib/libvirt/images/coolify-d
 LEGACY_CONTAINERS=(coolify coolify-db coolify-redis coolify-vite coolify-mail coolify-minio coolify-minio-init coolify-testing-host)
 
 usage() {
-  sed -n '2,30p' "$0" | sed 's/^# \?//'
+  sed -n '2,32p' "$0" | sed 's/^# \?//'
 }
 
 normalize_name() {
@@ -186,6 +192,12 @@ compose() {
   fi
   env_files+=(--env-file "$(env_file "$name")")
   local -a compose_files=(-f "$COMPOSE_FILE")
+  if [[ "$RUNTIME" == go ]]; then
+    compose_files+=(-f "$GO_COMPOSE_FILE")
+  fi
+  if [[ "$DATABASE" == sqlite ]]; then
+    compose_files+=(-f "$SQLITE_COMPOSE_FILE")
+  fi
   if is_side_by_side "$name"; then
     compose_files+=(-f "$SIDE_BY_SIDE_COMPOSE_FILE")
   fi
@@ -397,8 +409,11 @@ start_lima_vm() {
 
 start_backend() {
   stop_other_checkout_instances
-  echo "==> Instance ${instance} → $(env_value "$instance" APP_URL) (backend: ${backend})"
-  compose "$instance" up -d --build
+  echo "==> Instance ${instance} → $(env_value "$instance" APP_URL) (${RUNTIME}, ${DATABASE}, backend: ${backend})"
+  local up=(up -d --build)
+  # Removes the PostgreSQL and Redis containers of an earlier start. Their volumes stay.
+  [[ "$DATABASE" == sqlite ]] && up+=(--remove-orphans)
+  compose "$instance" "${up[@]}"
   wait_for_coolify
   tailscale_serve on
   if [[ "$backend" == "kvm" ]]; then
@@ -409,9 +424,10 @@ start_backend() {
     [[ "${COOLIFY_DEV_GPU:-}" == 1 ]] && gpu=(--gpu)
     # Use this instance database and encryption key, without a stale environment or config cache.
     # Send logs to stderr to avoid root-owned files in storage/logs.
+    # The SQLite file is only in the container, so dev:qemu seeds the server there.
     APP_ENV=local APP_CONFIG_CACHE="$ROOT/bootstrap/cache/dev-qemu-$$.php" \
       LOG_CHANNEL=stderr APP_KEY="$(env_value "$instance" APP_KEY)" \
-      DB_HOST="$host" DB_PORT="$(env_value "$instance" FORWARD_DB_PORT)" \
+      DB_CONNECTION="$DATABASE" DB_HOST="$host" DB_PORT="$(env_value "$instance" FORWARD_DB_PORT)" \
       REDIS_HOST="$host" REDIS_PORT="$(env_value "$instance" FORWARD_REDIS_PORT)" \
       DEVELOPMENT_QEMU_INSTANCE="$instance" \
       DEVELOPMENT_QEMU_SLOT="$(env_value "$instance" DEVELOPMENT_QEMU_SLOT)" \
@@ -468,6 +484,8 @@ cmd_destroy() {
   echo "==> Destroying ${name} (containers, volumes, VMs, port slot)"
   tailscale_serve off
   subnet="$(docker network inspect "$(project_name "$name")" --format '{{(index .IPAM.Config 0).Subnet}}' 2>/dev/null || true)"
+  # Only these files have the volumes of the Go build cache and of SQLite.
+  RUNTIME=go DATABASE=sqlite
   compose "$name" --profile '*' down --remove-orphans --volumes
   for domain in $(lima_vms); do
     limactl delete --force "$domain"
@@ -484,6 +502,7 @@ cmd_destroy() {
     fi
     if [[ -n "$subnet" ]]; then
       "${privileged[@]}" iptables -D LIBVIRT_FWI -s "$subnet" -d "10.221.${slot}.0/24" -o "cdevbr${slot}" -j ACCEPT >/dev/null 2>&1 || true
+      "${privileged[@]}" iptables -t raw -D PREROUTING -s "10.221.${slot}.0/24" -d "$subnet" -p tcp --dport 9000 -j ACCEPT >/dev/null 2>&1 || true
     fi
   fi
   rm -f "$(env_file "$name")" "$ENV_DIR/$name.appkey"
@@ -493,6 +512,16 @@ cmd_destroy() {
 
 command="${1:-start}"
 shift || true
+case "$command" in
+  start:go | run:go)
+    command="${command%%:*}"
+    RUNTIME=go
+    ;;
+  start:go:sqlite | run:go:sqlite)
+    command="${command%%:*}"
+    RUNTIME=go DATABASE=sqlite
+    ;;
+esac
 case "$command" in
   --help | -h | help)
     usage

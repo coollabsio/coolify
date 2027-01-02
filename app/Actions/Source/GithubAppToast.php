@@ -2,6 +2,7 @@
 
 namespace App\Actions\Source;
 
+use App\Exceptions\GithubAppException;
 use Throwable;
 
 /**
@@ -18,7 +19,7 @@ final class GithubAppToast
     {
         $message = $e->getMessage();
 
-        return str_contains($message, 'DECODER routines::unsupported') || str_contains($message, 'parse your key')
+        return str_contains($message, 'DECODER routines::unsupported') || str_contains($message, 'parse your key') || $message === GithubAppException::INVALID_KEY
             ? self::UNSUPPORTED_KEY
             : null;
     }

@@ -23,6 +23,7 @@ use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
 use App\Models\SwarmDocker;
+use App\Models\Team;
 use App\Models\User;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -270,6 +271,27 @@ class AccessResolver
         }
 
         return $uuids;
+    }
+
+    /**
+     * True when a member of the team can change the resource, but not the whole team.
+     */
+    public function hasLimitedWriter(Model $resource): bool
+    {
+        $location = $this->locate($resource);
+        if ($location === null) {
+            return false;
+        }
+        [$teamId, $projectId, $environmentId, $resourceUuid] = $location;
+
+        return (Team::query()->find($teamId)?->members()->get() ?? collect())->contains(function (User $member) use ($teamId, $projectId, $environmentId, $resourceUuid): bool {
+            $grants = self::grantsOfMembership($member->pivot);
+            $layer = $grants === null ? null : $this->cachedLayer($teamId, $grants);
+
+            return $layer !== null
+                && $layer->allows(AccessLevel::Write, $projectId, $environmentId, $resourceUuid)
+                && ! $layer->allows(AccessLevel::Write);
+        });
     }
 
     /**

@@ -12,13 +12,12 @@
     // server, which answers with the page. The charts load their series from `urls.data` at once, on a new time range,
     // and every 5 s (ranges up to one hour) or 60 s while live refresh is on.
     import { router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import LiveToggle from '@/components/analytics/LiveToggle.svelte';
     import MetricChartCard from '@/components/charts/MetricChartCard.svelte';
     import { formatNumber, formatPercent, formatRate } from '@/components/charts/format';
+    import { cpuColor, intervalOptions, metricsLoader, ramColor } from '@/components/charts/metricsLoader.svelte';
     import type { ChartSeries, MetricPoint } from '@/components/charts/types';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
-    import { requestJson } from '@/components/server/api';
     import type { ServerLayoutData } from '@/components/server/types';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
@@ -28,6 +27,8 @@
     import Listbox from '@/components/ui/Listbox.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
+    import { formState } from '@/lib/formState.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     type MetricsData = {
         cpuSeries: MetricPoint[] | null;
@@ -48,32 +49,13 @@
     } = $props();
 
     const chartId = 'server';
-    // layouts/base.blade.php cpuColor and ramColor.
-    const cpuColor = '#1e90ff';
-    const ramColor = '#00ced1';
 
-    // svelte-ignore state_referenced_locally
-    let form = $state<ServerMetricsForm>({ ...serverForm });
-    // svelte-ignore state_referenced_locally
-    let snapshot = $state<ServerMetricsForm>({ ...serverForm });
+    const { form, isDirty, isFormDirty, load, markSaved } = formState(() => serverForm);
     let saving = $state(false);
     let toggling = $state(false);
-    let interval = $state(5);
-    let live = $state(true);
     let data = $state<MetricsData | null>(null);
 
-    $effect.pre(() => {
-        const next = serverForm;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-        });
-    });
-
-    const isDirty = (field: keyof ServerMetricsForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
-    const formDirty = $derived((Object.keys(form) as (keyof ServerMetricsForm)[]).some(isDirty));
-    /** Livewire Charts::pollSeconds(). */
-    const pollSeconds = $derived(live ? (interval <= 60 ? 5 : 60) : null);
+    onPropReload('form', () => load());
 
     function post(url: string, payload: Record<string, string | number | null>, done: () => void): Promise<void> {
         return new Promise((resolve) => {
@@ -90,7 +72,7 @@
 
     function save(): Promise<void> {
         const sent = { ...form };
-        snapshot = sent;
+        markSaved();
         saving = true;
         return post(urls.save, sent, () => (saving = false));
     }
@@ -100,23 +82,7 @@
         return post(urls.toggle, {}, () => (toggling = false));
     }
 
-    /**
-     * Livewire Charts::loadData(). The server reads once per refresh period (Livewire pollData()): a throttled poll
-     * keeps the shown data, and a throttled first read or range change tries once more when the period ends.
-     */
-    async function loadData(retryWhenThrottled = true): Promise<void> {
-        const requested = interval;
-        const next = await requestJson<MetricsData | { throttled: true; retryAfter: number }>(`${urls.data}?interval=${requested}`);
-        if (next && 'throttled' in next) {
-            if (retryWhenThrottled) {
-                setTimeout(() => requested === interval && loadData(false), next.retryAfter * 1000);
-            }
-            return;
-        }
-        if (next) {
-            data = next;
-        }
-    }
+    const metrics = metricsLoader<MetricsData>(() => metricsEnabled, (interval) => `${urls.data}?interval=${interval}`, (next) => (data = next));
 
     const series = $derived.by(() => {
         if (!data) {
@@ -133,57 +99,18 @@
             disk: [{ name: 'Disk', color: '#ef4444', data: data.diskSeries ?? [] }],
         } satisfies Record<string, ChartSeries[]>;
     });
-
-    // x-init="$wire.loadData()".
-    $effect(() => {
-        if (metricsEnabled) {
-            untrack(() => loadData());
-        }
-    });
-
-    // wire:poll.{pollSeconds}s="pollData".
-    $effect(() => {
-        const seconds = pollSeconds;
-        if (!metricsEnabled || seconds === null) {
-            return;
-        }
-        const timer = setInterval(() => {
-            if (document.visibilityState === 'visible') {
-                loadData(false);
-            }
-        }, seconds * 1000);
-        return () => clearInterval(timer);
-    });
-
-    /** Livewire updatedInterval() and setInterval(). */
-    function changeInterval(value: unknown): Promise<void> {
-        interval = Number(value);
-        live = interval <= 60;
-        return loadData();
-    }
-
-    const intervalOptions = [
-        { value: 5, label: 'Last 5 minutes' },
-        { value: 10, label: 'Last 10 minutes' },
-        { value: 30, label: 'Last 30 minutes' },
-        { value: 60, label: 'Last hour' },
-        { value: 720, label: 'Last 12 hours' },
-        { value: 10080, label: 'Last week' },
-        { value: 43200, label: 'Last 30 days' },
-    ];
 </script>
 
 <ServerLayout {serverLayout} activeMenu="metrics">
     <div class="application-settings-form flex w-full flex-col gap-6">
         {#if metricsEnabled}
             <form onsubmit={(event) => { event.preventDefault(); save(); }} class="contents">
-                <UnsavedBar dirty={formDirty} {saving} onsave={save} />
+                <UnsavedBar dirty={isFormDirty()} {saving} onsave={save} />
 
                 <SettingsSection id="server-metrics-overview-section" title="Metrics" helper="Inspect recent CPU and memory usage reported by Sentinel.">
                     {#snippet actions()}
                         <div class="flex items-center gap-2">
-                            <!-- Livewire updatedLive(): turning live on refreshes at once. -->
-                            <LiveToggle bind:live storageKey="server-metrics-live" onchange={(value) => value && loadData()} />
+                            <LiveToggle bind:live={metrics.live} storageKey="server-metrics-live" onchange={metrics.onLiveChange} />
                             <Button authDisabled={!canUpdate} disabled={!canUpdate} loading={toggling} onclick={toggleMetrics}>
                                 Disable metrics
                             </Button>
@@ -203,7 +130,7 @@
                     </div>
 
                     <div class="mt-4 max-w-xs">
-                        <Listbox id="interval" label="Time range" value={interval} options={intervalOptions} onchange={changeInterval} />
+                        <Listbox id="interval" label="Time range" value={metrics.interval} options={intervalOptions} onchange={metrics.changeInterval} />
                     </div>
                     <p class="mt-3 text-xs leading-5 text-neutral-500 dark:text-fg-dim">
                         Ranges up to one hour refresh live every five seconds. Longer ranges load once; turn on live refresh to update them every minute.

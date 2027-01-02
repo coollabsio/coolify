@@ -463,8 +463,10 @@ class ServerTransferImporter
             $warnings = array_merge($warnings, $this->importWarnings);
 
             $metadata = $server->server_metadata ?? [];
+            // An archive until the claim, so a stop before it leaves no second manager of the server. Without
+            // transferred_at, the source waits for the claim.
             $metadata['transfer'] = [
-                'status' => 'imported',
+                'status' => 'transferred',
                 'export_id' => data_get($bundle, 'export_id'),
                 'source_instance_url' => data_get($bundle, 'source_instance.url'),
                 'imported_at' => now()->toIso8601String(),
@@ -497,16 +499,19 @@ class ServerTransferImporter
             if ($server) {
                 try {
                     $result['claim'] = app(ServerTransferClaimer::class)->claim($server);
-                    $result['claimed'] = true;
-                    // Same check as the Validate button. A running proxy and Docker are kept as they are.
-                    ValidateAndInstallServerJob::dispatch($server);
-                    $this->startFinishChecklist($server);
-                    $result['server_url'] = rtrim((string) (instanceSettings()->fqdn ?: config('app.url')), '/').'/server/'.$server->uuid;
                 } catch (Throwable $e) {
-                    $result['claimed'] = false;
-                    $result['claim'] = null;
-                    $result['warnings'][] = 'Server imported, but automatic claim failed: '.$e->getMessage();
+                    // The source still manages the server, so the import stays as an archive: it runs nothing on the
+                    // host, its deletion keeps the containers and volumes, and the next transfer replaces it.
+                    app(ServerTransferClaimer::class)->markTransferred($server, targetInstanceUrl: data_get($server->server_metadata, 'transfer.source_instance_url'));
+                    $result['warnings'][] = 'Server imported, but automatic claim failed: '.userErrorMessage($e);
+
+                    return $result;
                 }
+                $result['claimed'] = true;
+                // Same check as the Validate button. A running proxy and Docker are kept as they are.
+                ValidateAndInstallServerJob::dispatch($server);
+                $this->startFinishChecklist($server);
+                $result['server_url'] = rtrim((string) (instanceSettings()->fqdn ?: config('app.url')), '/').'/server/'.$server->uuid;
             }
         }
 
@@ -733,6 +738,8 @@ class ServerTransferImporter
             'digitalocean_droplet_id' => data_get($payload, 'digitalocean_droplet_id'),
             'hostinger_virtual_machine_id' => data_get($payload, 'hostinger_virtual_machine_id'),
             'proxy_error_page' => data_get($payload, 'proxy_error_page'),
+            // The proxy keeps running, and its default redirect file depends on the version.
+            'detected_traefik_version' => data_get($payload, 'detected_traefik_version'),
             'swarm_cluster' => data_get($payload, 'swarm_cluster'),
         ]);
         $server->uuid = $uuid;
@@ -790,7 +797,7 @@ class ServerTransferImporter
             // Imported servers start not validated; claim will rebind sentinel.
             $server->settings->is_reachable = false;
             $server->settings->is_usable = false;
-            $server->settings->force_disabled = false;
+            $server->settings->force_disabled = true; // Until the claim.
             $server->settings->is_sentinel_enabled = false;
             $server->settings->save();
         }
@@ -1997,6 +2004,9 @@ class ServerTransferImporter
             'access_token' => data_get($payload, 'access_token'),
             'refresh_token' => data_get($payload, 'refresh_token'),
             'expires_at' => data_get($payload, 'expires_at'),
+            'clone_access_token' => data_get($payload, 'clone_access_token'),
+            'clone_refresh_token' => data_get($payload, 'clone_refresh_token'),
+            'clone_expires_at' => data_get($payload, 'clone_expires_at'),
             'redirect_uri' => data_get($payload, 'redirect_uri'),
             'group_name' => data_get($payload, 'group_name'),
             'public_key' => data_get($payload, 'public_key'),
@@ -2411,6 +2421,14 @@ class ServerTransferImporter
             $uuid = $preserveUuids && filled(data_get($previewPayload, 'uuid'))
                 ? (string) data_get($previewPayload, 'uuid')
                 : new_public_id();
+
+            // A deleted application, for example of the archive that this import replaces, leaves its previews behind.
+            $orphans = ApplicationPreview::withTrashed()
+                ->where(fn ($query) => $query->where('uuid', $uuid)->when(data_get($previewPayload, 'fqdn'), fn ($query, $fqdn) => $query->orWhere('fqdn', $fqdn)))
+                ->whereDoesntHave('application', fn ($query) => $query->withTrashed())
+                ->pluck('id');
+            LocalPersistentVolume::query()->where('resource_type', ApplicationPreview::class)->whereIn('resource_id', $orphans)->delete();
+            ApplicationPreview::withTrashed()->whereKey($orphans)->forceDelete();
 
             $preview = ApplicationPreview::withTrashed()->where('uuid', $uuid)->first();
             if ($preview && ! $this->previewBelongsToTeam($preview, $teamId)) {

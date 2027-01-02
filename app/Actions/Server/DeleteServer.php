@@ -7,6 +7,7 @@ use App\Models\CloudProviderToken;
 use App\Models\Server;
 use App\Models\Service;
 use App\Models\Team;
+use App\Notifications\Server\CloudServerDeletionFailed;
 use App\Notifications\Server\HetznerDeletionFailed;
 use App\Services\DigitalOceanService;
 use App\Services\HetznerService;
@@ -233,6 +234,8 @@ class DeleteServer
                 'team_id' => $teamId,
             ]);
 
+            $this->notifyFailure('Vultr', (string) $vultrInstanceId, $teamId, $e);
+
             throw $e;
         }
     }
@@ -272,6 +275,8 @@ class DeleteServer
                 'digitalocean_droplet_id' => $digitalOceanDropletId,
                 'team_id' => $teamId,
             ]);
+
+            $this->notifyFailure('DigitalOcean', (string) $digitalOceanDropletId, $teamId, $e);
 
             throw $e;
         }
@@ -319,7 +324,17 @@ class DeleteServer
                 'team_id' => $teamId,
             ]);
 
+            $this->notifyFailure('Hostinger', (string) $hostingerVirtualMachineId, $teamId, $e);
+
             throw $e;
         }
+    }
+
+    /**
+     * The server stays in the trash, and cleanup:stucked-resources deletes it from there. So the team must know that the cloud server can still run.
+     */
+    private function notifyFailure(string $provider, string $cloudServerId, int $teamId, \Throwable $e): void
+    {
+        Team::find($teamId)?->notify(new CloudServerDeletionFailed($provider, $cloudServerId, $teamId, remove_iip($e->getMessage())));
     }
 }

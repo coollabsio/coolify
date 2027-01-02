@@ -9,6 +9,7 @@ use App\Models\Environment;
 use App\Models\Project;
 use App\Models\Service;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Str;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
@@ -40,8 +41,13 @@ class SearchResources extends Tool
             return $this->mcpError($request, 'query argument is required.');
         }
 
+        if (mb_strlen($query) > 255) {
+            return $this->mcpError($request, 'query must not exceed 255 characters.');
+        }
+
         $needle = trim($query);
-        $like = '%'.strtolower($needle).'%';
+        $pattern = static fn (string $text): string => '%'.strtr(strtolower($text), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+        $like = $pattern($needle);
         $limit = max(1, min(50, (int) ($request->get('limit') ?? 25)));
 
         $types = $request->get('types');
@@ -66,9 +72,9 @@ class SearchResources extends Tool
         if (in_array('project', $typesList, true)) {
             Project::where('team_id', $teamId)
                 ->where(function ($q) use ($like, $needle) {
-                    $q->whereRaw('LOWER(name) LIKE ?', [$like])
+                    $q->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like])
                         ->orWhere('uuid', $needle)
-                        ->orWhereRaw('LOWER(COALESCE(description, \'\')) LIKE ?', [$like]);
+                        ->orWhereRaw("LOWER(COALESCE(description, '')) LIKE ? ESCAPE '!'", [$like]);
                 })
                 ->limit($limit)
                 ->get()
@@ -83,9 +89,9 @@ class SearchResources extends Tool
         if (in_array('server', $typesList, true)) {
             $this->visibleServers($request, $teamId)
                 ->where(function ($q) use ($like, $needle) {
-                    $q->whereRaw('LOWER(name) LIKE ?', [$like])
+                    $q->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like])
                         ->orWhere('uuid', $needle)
-                        ->orWhereRaw('LOWER(ip) LIKE ?', [$like]);
+                        ->orWhereRaw("LOWER(ip) LIKE ? ESCAPE '!'", [$like]);
                 })
                 ->limit($limit)
                 ->get()
@@ -99,13 +105,21 @@ class SearchResources extends Tool
         }
 
         if (in_array('application', $typesList, true)) {
+            // The address can have credentials, which a search must not find. They come right after a slash, so the
+            // query part after the last slash finds each candidate, and the filter compares the shown address.
+            $repositoryMatches = Application::ownedByCurrentTeamAPI($teamId)
+                ->whereRaw("LOWER(COALESCE(git_repository, '')) LIKE ? ESCAPE '!'", [$pattern(Str::afterLast($needle, '/'))])
+                ->toBase()
+                ->pluck('git_repository', 'applications.id')
+                ->filter(fn (string $repository) => Str::contains((string) gitUrlWithoutCredentials($repository), $needle, ignoreCase: true))
+                ->keys();
             Application::ownedByCurrentTeamAPI($teamId)
                 ->with(['environment.project:id,uuid,name,team_id'])
-                ->where(function ($q) use ($like, $needle) {
-                    $q->whereRaw('LOWER(name) LIKE ?', [$like])
+                ->where(function ($q) use ($like, $needle, $repositoryMatches) {
+                    $q->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like])
                         ->orWhere('uuid', $needle)
-                        ->orWhereRaw('LOWER(COALESCE(fqdn, \'\')) LIKE ?', [$like])
-                        ->orWhereRaw('LOWER(COALESCE(git_repository, \'\')) LIKE ?', [$like]);
+                        ->orWhereRaw("LOWER(COALESCE(fqdn, '')) LIKE ? ESCAPE '!'", [$like])
+                        ->orWhereIn('id', $repositoryMatches);
                 })
                 ->limit($limit)
                 ->get()
@@ -125,7 +139,7 @@ class SearchResources extends Tool
             Service::whereHas('environment.project', fn ($q) => $q->where('team_id', $teamId))
                 ->with(['environment.project:id,uuid,name,team_id'])
                 ->where(function ($q) use ($like, $needle) {
-                    $q->whereRaw('LOWER(name) LIKE ?', [$like])
+                    $q->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like])
                         ->orWhere('uuid', $needle);
                 })
                 ->limit($limit)
@@ -153,7 +167,7 @@ class SearchResources extends Tool
                     $rows = $modelClass::query()
                         ->whereIn('environment_id', $envIds)
                         ->where(function ($q) use ($like, $needle) {
-                            $q->whereRaw('LOWER(name) LIKE ?', [$like])
+                            $q->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like])
                                 ->orWhere('uuid', $needle);
                         })
                         ->limit($limit)

@@ -26,6 +26,7 @@ use App\Models\ServiceDatabase;
 use App\Services\FileDownloadStorageService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -35,6 +36,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
+use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Throwable;
 
@@ -556,7 +558,10 @@ class VolumeBackupController extends Controller
                 'delete_s3_archives' => $deleteS3,
             ]);
         } catch (Throwable $exception) {
-            return response()->json(['message' => 'Could not delete the backup schedule: '.$exception->getMessage()], 500);
+            // As in the API: a backup still runs, or its archives cannot be deleted now.
+            $refused = $exception instanceof RuntimeException && ! $exception instanceof QueryException;
+
+            return response()->json(['message' => 'Could not delete the backup schedule: '.userErrorMessage($exception)], $refused ? 409 : 500);
         }
 
         $index = $resolved->type === 'application' ? 'project.application.backup.index' : 'project.service.volume-backups.index';

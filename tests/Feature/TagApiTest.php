@@ -152,13 +152,13 @@ describe('PATCH /api/v1/tags/{uuid}', function () {
 
         $response = $this->withHeaders(tagApiAuthHeaders($this->bearerToken))
             ->patchJson("/api/v1/tags/{$tag->uuid}", [
-                'name' => 'New Name',
+                'name' => 'New-Name',
             ]);
 
         $response->assertOk()
-            ->assertJsonFragment(['uuid' => $tag->uuid, 'name' => 'new name']);
+            ->assertJsonFragment(['uuid' => $tag->uuid, 'name' => 'new-name']);
 
-        expect($tag->fresh()->name)->toBe('new name');
+        expect($tag->fresh()->name)->toBe('new-name');
     });
 
     test('does not rename tags from another team', function () {
@@ -690,7 +690,9 @@ describe('Cross-resource tag isolation', function () {
 
 describe('New team tags through a resource', function () {
     beforeEach(function () {
-        Tag::create(['name' => 'production', 'team_id' => $this->team->id]);
+        $tag = Tag::create(['name' => 'production', 'team_id' => $this->team->id]);
+        $source = Application::factory()->create(['environment_id' => $this->environment->id]);
+        $source->tags()->attach($tag);
 
         // Write on the project, not on the whole team: may tag its resources, may not create team tags.
         $this->projectWriter = User::factory()->create();
@@ -700,6 +702,39 @@ describe('New team tags through a resource', function () {
         $token = $this->projectWriter->createToken('project-writer', ['read', 'write'], null, $this->team->id);
         $token->accessToken->forceFill(['scopes' => [['scope' => 'project', 'uuid' => $this->project->uuid]]])->save();
         $this->projectWriterToken = $token->plainTextToken;
+    });
+
+    test('hidden and missing tags give the same denial before any link is added', function () {
+        $other = Team::factory()->create();
+        $other->members()->attach($this->projectWriter->id, ['role' => 'owner']);
+        Tag::create(['name' => 'foreign', 'team_id' => $other->id]);
+        $hidden = Tag::create(['name' => 'hidden', 'team_id' => $this->team->id]);
+        $project = Project::factory()->create(['team_id' => $this->team->id]);
+        $environment = Environment::factory()->create(['project_id' => $project->id]);
+        Application::factory()->create(['environment_id' => $environment->id])->tags()->attach($hidden);
+
+        $url = "/api/v1/applications/{$this->application->uuid}/tags";
+        $this->withToken($this->projectWriterToken);
+        $denied = ['message' => 'You are not authorized to perform this action.', 'error' => 'Unauthorized'];
+        foreach (['missing', 'foreign', 'hidden'] as $name) {
+            $this->postJson($url, ['tag_names' => ['production', $name]])->assertForbidden()->assertExactJson($denied);
+        }
+        expect($this->application->tags()->count())->toBe(0);
+    });
+
+    test('a hidden tag cannot be selected when creating an application', function () {
+        Tag::create(['name' => 'hidden', 'team_id' => $this->team->id]);
+        $this->withToken($this->projectWriterToken)->postJson('/api/v1/applications/public', [
+            'project_uuid' => $this->project->uuid,
+            'environment_uuid' => $this->environment->uuid,
+            'server_uuid' => $this->server->uuid,
+            'git_repository' => 'https://gitlab.com/coolify/test-static-app',
+            'git_branch' => 'main',
+            'build_pack' => 'static',
+            'ports_exposes' => '80',
+            'autogenerate_domain' => false,
+            'tags' => ['hidden'],
+        ])->assertForbidden();
     });
 
     test('member without team-wide write attaches an existing team tag', function () {
@@ -772,7 +807,26 @@ describe('New team tags through a resource', function () {
             ->assertForbidden();
 
         expect(Tag::where('team_id', $this->team->id)->pluck('name')->all())->toBe(['production'])
-            ->and(Application::count())->toBe(1)
+            ->and(Application::count())->toBe(2)
             ->and(Service::count())->toBe(0);
     });
+});
+
+test('only visible legacy names can contain spaces', function () {
+    $legacy = Tag::create(['team_id' => $this->team->id, 'name' => 'old name']);
+    $url = "/api/v1/applications/{$this->application->uuid}/tags";
+    $this->withToken($this->bearerToken)->postJson($url, ['tag_name' => 'old name'])->assertCreated();
+    expect($this->application->tags()->first()->id)->toBe($legacy->id);
+    $this->postJson($url, ['tag_name' => "new\tname"])->assertUnprocessable()
+        ->assertJsonPath('errors.tag_name.0', 'A tag name cannot contain spaces.');
+});
+
+test('team tag names cannot contain spaces', function () {
+    $this->withToken($this->bearerToken)->postJson('/api/v1/tags', ['name' => 'new name'])
+        ->assertUnprocessable()->assertJsonPath('errors.name.0', 'A tag name cannot contain spaces.');
+});
+
+test('attachment rejects a new name over 255 characters', function () {
+    $this->withToken($this->bearerToken)->postJson("/api/v1/applications/{$this->application->uuid}/tags", ['tag_name' => str_repeat('a', 256)])
+        ->assertUnprocessable()->assertJsonPath('errors.tag_name.0', 'A tag name cannot exceed 255 characters.');
 });

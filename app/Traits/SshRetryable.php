@@ -2,6 +2,7 @@
 
 namespace App\Traits;
 
+use App\Exceptions\RemoteCommandException;
 use Illuminate\Support\Facades\Log;
 
 trait SshRetryable
@@ -157,7 +158,7 @@ trait SshRetryable
             if (empty($lastErrorMessage) || trim($lastErrorMessage) === '') {
                 $contextInfo = isset($context['server']) ? " to server {$context['server']}" : '';
                 $attemptInfo = $attempt > 0 ? ' after '.($attempt + 1).' attempts' : '';
-                throw new \RuntimeException("SSH connection failed{$contextInfo}{$attemptInfo}", $lastError->getCode());
+                throw new RemoteCommandException("SSH connection failed{$contextInfo}{$attemptInfo}", $lastError->getCode());
             }
             throw $lastError;
         }

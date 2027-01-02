@@ -13,6 +13,7 @@ use App\Actions\Service\RestartService;
 use App\Actions\Service\StartService;
 use App\Actions\Service\StopService;
 use App\Exceptions\ComposeRejectedException;
+use App\Exceptions\RemoteCommandException;
 use App\Http\Controllers\Controller;
 use App\Jobs\DeleteResourceJob;
 use App\Jobs\ServerStorageSaveJob;
@@ -184,12 +185,11 @@ class ServicesController extends Controller
     }
 
     /**
-     * Applies the urls of a service that the request creates. Rejected urls throw the error response, so the
-     * transaction of the creation rolls back and no part of the service stays.
+     * Throw on rejection so the transaction rolls back the service and all earlier URL changes.
      *
      * @throws HttpResponseException
      */
-    private function applyNewServiceUrls(Service $service, Request $request, string $teamId): void
+    private function applyRequestedServiceUrls(Service $service, Request $request, string $teamId): void
     {
         if (! $request->has('urls') || ! is_array($request->urls)) {
             return;
@@ -553,9 +553,9 @@ class ServicesController extends Controller
             ], 422);
         }
 
-        $return = $this->validateTagsParameter($request);
-        if ($return instanceof JsonResponse) {
-            return $return;
+        $tags = $this->resolveTags($request->input('tags') ?? [], $teamId, 'tags');
+        if ($tags instanceof JsonResponse) {
+            return $tags;
         }
 
         if (filled($request->type) && filled($request->docker_compose_raw)) {
@@ -657,13 +657,13 @@ class ServicesController extends Controller
                         connectToDockerNetwork: $request->boolean('connect_to_docker_network'),
                         name: $request->name,
                     );
-                    $this->applyNewServiceUrls($service, $request, $teamId);
+                    $this->applyRequestedServiceUrls($service, $request, $teamId);
 
                     return $service;
                 });
 
-                if ($request->has('tags')) {
-                    $this->attachTagsToResource($service, $request->tags, $teamId);
+                if ($tags !== []) {
+                    $this->attachTagsToResource($service, $tags, $teamId);
                 }
 
                 app(ResourceDnsRecords::class)->queueAutomaticRecords($service, []);
@@ -833,7 +833,7 @@ class ServicesController extends Controller
                     $service->save();
                     $service->parse(isNew: true);
                     $service->ensureDockerComposeAccepted();
-                    $this->applyNewServiceUrls($service, $request, $teamId);
+                    $this->applyRequestedServiceUrls($service, $request, $teamId);
                 });
             } catch (ComposeRejectedException $e) {
                 return response()->json([
@@ -844,8 +844,8 @@ class ServicesController extends Controller
                 ], 422);
             }
 
-            if ($request->has('tags')) {
-                $this->attachTagsToResource($service, $request->tags, $teamId);
+            if ($tags !== []) {
+                $this->attachTagsToResource($service, $tags, $teamId);
             }
 
             app(ResourceDnsRecords::class)->queueAutomaticRecords($service, []);
@@ -1405,12 +1405,13 @@ class ServicesController extends Controller
         $previousDnsHostnames = $this->serviceApplicationDnsHostnames($service);
         $isComposeChanged = $service->isDirty('docker_compose_raw');
         try {
-            DB::transaction(function () use ($service, $isComposeChanged) {
+            DB::transaction(function () use ($service, $isComposeChanged, $request, $teamId) {
                 $service->save();
                 $service->parse();
                 if ($isComposeChanged) {
                     $service->ensureDockerComposeAccepted();
                 }
+                $this->applyRequestedServiceUrls($service, $request, $teamId);
             });
         } catch (ComposeRejectedException $e) {
             return response()->json([
@@ -1421,28 +1422,8 @@ class ServicesController extends Controller
             ], 422);
         }
 
-        $urlResult = null;
-        if ($request->has('urls') && is_array($request->urls)) {
-            $urlResult = $this->applyServiceUrls($service, $request->urls, $teamId, $request->boolean('force_domain_override'));
-        }
-        // URLs of some containers can be saved before a later container fails, so release before any error response.
         $this->queueReleaseOfRemovedServiceHostnames($service, $previousDnsHostnames, (int) $teamId);
         app(ResourceDnsRecords::class)->queueAutomaticRecords($service, array_merge(...array_values($previousDnsHostnames)));
-        if ($urlResult !== null) {
-            if (isset($urlResult['errors'])) {
-                return response()->json([
-                    'message' => 'Validation failed.',
-                    'errors' => $urlResult['errors'],
-                ], 422);
-            }
-            if (isset($urlResult['conflicts'])) {
-                return response()->json([
-                    'message' => 'Domain conflicts detected. Use force_domain_override=true to proceed.',
-                    'conflicts' => $urlResult['conflicts'],
-                    'warning' => $urlResult['warning'],
-                ], 409);
-            }
-        }
 
         if ($request->instant_deploy) {
             StartService::dispatch($service);
@@ -2279,6 +2260,7 @@ class ServicesController extends Controller
                 response: 400,
                 ref: '#/components/responses/400',
             ),
+            new OA\Response(response: 502, description: 'The server did not answer, or a command on it failed.'),
             new OA\Response(
                 response: 404,
                 ref: '#/components/responses/404',
@@ -2305,7 +2287,11 @@ class ServicesController extends Controller
         if ($reason = $service->startUnavailableReason()) {
             return response()->json(['message' => $reason], 400);
         }
-        $activity = StartService::run($service, true);
+        try {
+            $activity = StartService::run($service, true);
+        } catch (RemoteCommandException $e) {
+            return response()->json(['message' => $e->getMessage()], 502);
+        }
 
         auditLog('api.service.deployed', [
             'team_id' => $teamId,
@@ -2475,6 +2461,7 @@ class ServicesController extends Controller
                 response: 400,
                 ref: '#/components/responses/400',
             ),
+            new OA\Response(response: 502, description: 'The server did not answer, or a command on it failed.'),
             new OA\Response(
                 response: 404,
                 ref: '#/components/responses/404',
@@ -2502,7 +2489,11 @@ class ServicesController extends Controller
             return response()->json(['message' => 'There is a deployment in progress.'], 400);
         }
         $pullLatest = $request->boolean('latest');
-        $activity = RestartService::run($service, $pullLatest);
+        try {
+            $activity = RestartService::run($service, $pullLatest);
+        } catch (RemoteCommandException $e) {
+            return response()->json(['message' => $e->getMessage()], 502);
+        }
 
         auditLog('api.service.restarted', [
             'team_id' => $teamId,
@@ -3487,6 +3478,7 @@ class ServicesController extends Controller
             new OA\Response(response: 400, ref: '#/components/responses/400'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
             new OA\Response(response: 422, ref: '#/components/responses/422'),
+            new OA\Response(response: 403, description: 'The caller cannot update this resource or create a tag for this team.'),
         ]
     )]
     public function create_tag(Request $request): JsonResponse

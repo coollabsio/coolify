@@ -7,6 +7,7 @@ use App\Models\Tag;
 use App\Models\Team;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 
 trait HandlesTagsApi
@@ -85,17 +86,11 @@ trait HandlesTagsApi
             ], 422);
         }
 
-        $tagNames = $this->normalizeTagNames($request->has('tag_names') ? $request->tag_names : [$request->tag_name]);
-        $invalidTags = array_filter($tagNames, fn (string $tagName): bool => mb_strlen($tagName) < 2);
-        if (! empty($invalidTags)) {
-            return response()->json([
-                'message' => 'Validation failed.',
-                'errors' => ['tag_name' => ['Each tag name must be at least 2 characters after sanitization.']],
-            ], 422);
+        $tags = $this->resolveTags($request->input('tag_names', [$request->tag_name]), $teamId, 'tag_name');
+        if ($tags instanceof JsonResponse) {
+            return $tags;
         }
-
-        $this->authorizeNewTags($tagNames, $teamId);
-        $this->attachTagsToResource($resource, $tagNames, $teamId);
+        $this->attachTagsToResource($resource, $tags, $teamId);
 
         return response()->json($resource->refresh()->tags->map(TagsController::serializeTag(...)))->setStatusCode(201);
     }
@@ -129,64 +124,49 @@ trait HandlesTagsApi
         return response()->json(['message' => 'Tag removed.']);
     }
 
-    protected function attachTagsToResource($resource, array $tagNames, int|string $teamId): void
+    /** @param array<string, int|null> $tags Visible tag IDs by name, or null for authorized new names. */
+    protected function attachTagsToResource($resource, array $tags, int|string $teamId): void
     {
-        foreach ($this->normalizeTagNames($tagNames) as $tagName) {
-            if (mb_strlen($tagName) < 2) {
+        foreach ($tags as $name => $id) {
+            $id ??= Tag::query()->createOrFirst(['team_id' => $teamId, 'name' => (string) $name])->id;
+            DB::table('taggables')->insertOrIgnore([
+                'tag_id' => $id,
+                'taggable_id' => $resource->getKey(),
+                'taggable_type' => $resource->getMorphClass(),
+            ]);
+        }
+    }
+
+    private function resolveTags(array $names, int|string $teamId, string $field): array|JsonResponse
+    {
+        $names = $this->normalizeTagNames($names);
+        if ($names === []) {
+            return [];
+        }
+
+        $visible = Tag::visibleInTeam(auth()->user(), $teamId)->whereIn('name', $names)->pluck('id', 'name')->all();
+        $new = array_diff($names, array_keys($visible));
+        foreach ($names as $name) {
+            // Attach has always required two characters, even for an existing tag.
+            if (isset($visible[$name]) && ($field === 'tags' || mb_strlen($name) >= 2)) {
                 continue;
             }
-
-            $tag = Tag::query()->createOrFirst([
-                'team_id' => $teamId,
-                'name' => $tagName,
-            ]);
-
-            $resource->tags()->syncWithoutDetaching([$tag->id]);
+            if ($error = TagsController::invalidTagName($name)) {
+                return response()->json(['message' => 'Validation failed.', 'errors' => [$field => [$error]]], 422);
+            }
         }
-    }
-
-    protected function validateTagsParameter(Request $request): ?JsonResponse
-    {
-        if (! $request->has('tags')) {
-            return null;
+        if ($new !== []) {
+            $this->authorize('create', [Tag::class, Team::findOrFail($teamId)]);
         }
 
-        $tagNames = $this->normalizeTagNames($request->input('tags', []));
-        $invalidTags = array_filter($tagNames, fn (string $tagName): bool => mb_strlen($tagName) < 2);
-        if (! empty($invalidTags)) {
-            return response()->json([
-                'message' => 'Validation failed.',
-                'errors' => ['tags' => ['Each tag name must be at least 2 characters after sanitization.']],
-            ], 422);
-        }
-
-        $request->merge(['tags' => $tagNames]);
-        $this->authorizeNewTags($tagNames, getTeamIdFromToken());
-
-        return null;
-    }
-
-    /**
-     * Attaching an existing team tag needs only access to the resource. A new name creates a team tag, which needs
-     * team-wide write.
-     */
-    protected function authorizeNewTags(array $tagNames, int|string|null $teamId): void
-    {
-        if ($tagNames === []) {
-            return;
-        }
-
-        $existingTagNames = Tag::query()->where('team_id', $teamId)->whereIn('name', $tagNames)->pluck('name')->all();
-        if (array_diff($tagNames, $existingTagNames) !== []) {
-            $this->authorize('create', [Tag::class, Team::find($teamId)]);
-        }
+        return array_replace(array_fill_keys($names, null), $visible);
     }
 
     protected function normalizeTagNames(array $tagNames): array
     {
         return collect($tagNames)
             ->map(fn ($tagName): string => strtolower(trim(strip_tags((string) $tagName))))
-            ->unique()
+            ->uniqueStrict()
             ->values()
             ->all();
     }

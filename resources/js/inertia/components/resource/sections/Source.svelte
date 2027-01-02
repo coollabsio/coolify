@@ -1,7 +1,6 @@
 <script lang="ts">
     // livewire/project/application/source.blade.php (Sections\SourceSection): the repository, branch, and commit of
     // a git-based application, its SSH host keys, HTTPS credentials, deploy key, and Git source.
-    import { untrack } from 'svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
@@ -17,6 +16,8 @@
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import GitIcon from '../GitIcon.svelte';
     import { sectionRequest, type SectionResource } from '../section';
+    import { formState } from '@/lib/formState.svelte';
+    import { onPropReload } from '@/lib/propReload';
 
     type SourceForm = {
         gitRepository: string;
@@ -48,27 +49,16 @@
         };
     } = $props();
 
-    // svelte-ignore state_referenced_locally
-    let form = $state<SourceForm>({ ...sectionProps.form });
-    // svelte-ignore state_referenced_locally
-    let snapshot = $state<SourceForm>({ ...sectionProps.form });
+    const { form, snapshot, isDirty, isFormDirty, load } = formState(() => sectionProps.form);
     let errors = $state<Record<string, string>>({});
     let busy = $state<string | null>(null);
     let editManually = $state(false);
     /** The keys that the Git host sends now (Livewire $fetchedHostKeys), until the user accepts or declines them. */
     let fetched = $state<{ lines: string[]; fingerprints: { host: string; type: string; fingerprint: string }[] }>({ lines: [], fingerprints: [] });
 
-    $effect.pre(() => {
-        const next = sectionProps.form;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-        });
-    });
+    onPropReload('sectionProps', () => load());
 
     const canUpdate = $derived(sectionProps.canUpdate);
-    const isDirty = (field: keyof SourceForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
-    const formDirty = $derived((Object.keys(form) as (keyof SourceForm)[]).some(isDirty));
 
     async function run(action: string, data: Record<string, unknown> = {}, layout = false): Promise<boolean> {
         busy = action;
@@ -102,7 +92,7 @@
 
 <div class="application-settings-form flex flex-col gap-6">
     <form onsubmit={(event) => { event.preventDefault(); submit(); }} class="flex flex-col gap-6">
-        <UnsavedBar dirty={formDirty} saving={busy === 'submit'} onsave={submit} />
+        <UnsavedBar dirty={isFormDirty()} saving={busy === 'submit'} onsave={submit} />
 
         <SettingsSection title="Repository" description="Configure the Git repository, branch, and commit Coolify deploys.">
             {#snippet actions()}

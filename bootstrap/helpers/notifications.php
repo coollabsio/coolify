@@ -1,5 +1,6 @@
 <?php
 
+use App\Exceptions\NoEmailSettingsException;
 use App\Models\Team;
 use App\Notifications\Internal\GeneralNotification;
 use Illuminate\Mail\Message;
@@ -139,7 +140,7 @@ function send_user_an_email(MailMessage $mail, string $email, ?string $cc = null
     $settings = instanceSettings();
     $type = set_transanctional_email_settings($settings);
     if (blank($type)) {
-        throw new Exception('No email settings found.');
+        throw new NoEmailSettingsException;
     }
     if ($cc) {
         Mail::send(

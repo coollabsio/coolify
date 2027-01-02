@@ -127,8 +127,9 @@ class ServerDestinationsController extends Controller
         // @can('update', $server) shows the dialog.
         $this->authorize('update', $server);
 
-        $serverId = is_scalar($request->input('serverId')) ? (string) $request->input('serverId') : '';
-        $selectedServer = $serverId === (string) $server->id ? $server : Server::isUsable()->whereKey($serverId)->first();
+        // PostgreSQL refuses an ID that is not a bigint.
+        $serverId = filter_var($request->input('serverId'), FILTER_VALIDATE_INT, FILTER_NULL_ON_FAILURE);
+        $selectedServer = $serverId === $server->id ? $server : Server::isUsable()->whereKey($serverId)->first();
         if (! $selectedServer) {
             return $this->answer($request, $server_uuid, 'Server not found.');
         }

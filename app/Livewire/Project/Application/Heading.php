@@ -175,7 +175,16 @@ class Heading extends Component
 
         $diff = $this->application->pendingDeploymentConfigurationDiff();
 
-        $this->restartPlan = ['builds' => $diff->requiresBuild(), 'reasons' => $diff->buildReasons()];
+        $outdatedImageReason = $diff->requiresBuild() ? null : $this->application->outdatedImageReason(
+            $this->application->restartCommit() ?? ($this->application->git_commit_sha ?: 'HEAD'),
+            $this->application->destination->server->id,
+        );
+
+        $this->restartPlan = [
+            'builds' => $diff->requiresBuild() || $outdatedImageReason !== null,
+            'reasons' => $diff->buildReasons(),
+            'outdatedImageReason' => $outdatedImageReason,
+        ];
     }
 
     #[Computed]

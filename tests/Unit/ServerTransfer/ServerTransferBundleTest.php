@@ -217,3 +217,97 @@ test('validate accepts backup storages with a public endpoint', function () {
 
     expect(ServerTransferBundle::validate($bundle)['errors'])->toBe([]);
 });
+
+function bundleTestWithResource(string $kind, array $resource): array
+{
+    $bundle = bundleTestMinimalBundle();
+    $bundle['projects'] = [['environments' => [[$kind => [$resource]]]]];
+
+    return $bundle;
+}
+
+test('validate rejects Compose files that the API does not accept', function (string $kind, string $field, mixed $compose) {
+    $result = ServerTransferBundle::validate(bundleTestWithResource($kind, ['attributes' => [$field => $compose]]));
+
+    expect($result['valid'])->toBeFalse()
+        ->and($result['errors'])->toHaveCount(1)
+        ->and($result['errors'][0])->toContain("projects.0.environments.0.{$kind}.0.attributes.{$field}");
+})->with(['applications', 'services'])
+    ->with(['docker_compose_raw', 'docker_compose'])
+    ->with([
+        'service name' => ["services:\n  'web;x':\n    image: nginx\n"],
+        'volume target' => ["services:\n  web:\n    image: nginx\n    volumes:\n      - 'data:/data;x'\n"],
+        'network name' => ["services:\n  web:\n    image: nginx\nnetworks:\n  'net;x': {}\n"],
+        'no services' => ['version: 3'],
+        'invalid YAML' => ['services: [web'],
+        'not a string' => [['services' => ['web' => ['image' => 'nginx']]]],
+    ]);
+
+test('validate rejects application values that the API does not accept', function (string $field, mixed $value) {
+    $result = ServerTransferBundle::validate(bundleTestWithResource('applications', ['attributes' => [$field => $value]]));
+
+    expect($result['valid'])->toBeFalse()
+        ->and(implode(' ', $result['errors']))->toContain("projects.0.environments.0.applications.0.attributes.{$field}");
+})->with([
+    'base directory' => ['base_directory', '/app;x'],
+    'base directory with a substitution' => ['base_directory', '/$(x)'],
+    'base directory as array' => ['base_directory', ['/app']],
+    'publish directory' => ['publish_directory', "/dist\nRUN x"],
+    'Dockerfile location' => ['dockerfile_location', '/Dockerfile;x'],
+    'Compose location' => ['docker_compose_location', '/docker-compose.yml;x'],
+    'Compose location with a space' => ['docker_compose_location', '/docker-compose.yml x'],
+    'branch' => ['git_branch', 'main;x'],
+    'branch as array' => ['git_branch', ['main']],
+    'commit' => ['git_commit_sha', 'HEAD;x'],
+    'commit that starts with a hyphen' => ['git_commit_sha', '--x'],
+    'build target' => ['dockerfile_target_build', 'prod;x'],
+    'image name' => ['docker_registry_image_name', 'nginx;x'],
+    'image tag' => ['docker_registry_image_tag', 'latest;x'],
+    'run options' => ['custom_docker_run_options', '--cap-add NET_ADMIN;x'],
+    'Compose start command' => ['docker_compose_custom_start_command', 'docker compose up -d;x'],
+    'Compose build command' => ['docker_compose_custom_build_command', 'docker compose build `x`'],
+    'pre-deployment container' => ['pre_deployment_command_container', 'web;x'],
+    'post-deployment container' => ['post_deployment_command_container', 'web x'],
+]);
+
+test('validate rejects unsafe container names and preview image tags of an application', function (array $application, string $path) {
+    $result = ServerTransferBundle::validate(bundleTestWithResource('applications', $application));
+
+    expect($result['valid'])->toBeFalse()
+        ->and(implode(' ', $result['errors']))->toContain("projects.0.environments.0.applications.0.{$path}");
+})->with([
+    'custom name' => [['settings' => ['custom_internal_name' => 'web;x']], 'settings.custom_internal_name'],
+    'name prefix' => [['settings' => ['custom_container_name_prefix' => 'web x']], 'settings.custom_container_name_prefix'],
+    'name prefix over 30 characters' => [['settings' => ['custom_container_name_prefix' => str_repeat('a', 31)]], 'settings.custom_container_name_prefix'],
+    'preview image tag' => [['previews' => [['docker_registry_image_tag' => 'pr-1;x']]], 'previews.0.docker_registry_image_tag'],
+]);
+
+test('validate accepts the application and service values that Coolify stores', function (string $kind, array $resource) {
+    expect(ServerTransferBundle::validate(bundleTestWithResource($kind, $resource))['errors'])->toBe([]);
+})->with([
+    'default application' => ['applications', ['attributes' => [
+        'base_directory' => '/', 'publish_directory' => null, 'dockerfile_location' => '/Dockerfile', 'docker_compose_location' => '/docker-compose.yaml',
+        'git_branch' => 'main', 'git_commit_sha' => 'HEAD', 'docker_compose_raw' => null, 'docker_compose' => null,
+    ], 'settings' => ['custom_internal_name' => null, 'custom_container_name_prefix' => null], 'previews' => [['docker_registry_image_tag' => null]]]],
+    'empty values' => ['applications', ['attributes' => array_fill_keys([
+        'base_directory', 'publish_directory', 'dockerfile_location', 'docker_compose_location', 'git_branch', 'git_commit_sha', 'dockerfile_target_build',
+        'docker_registry_image_name', 'docker_registry_image_tag', 'custom_docker_run_options', 'docker_compose_custom_start_command',
+        'docker_compose_custom_build_command', 'pre_deployment_command_container', 'post_deployment_command_container', 'docker_compose_raw', 'docker_compose',
+    ], '')]],
+    'custom application' => ['applications', ['attributes' => [
+        'base_directory' => '/apps/web', 'publish_directory' => '/dist', 'dockerfile_location' => '/docker/Dockerfile.prod', 'docker_compose_location' => '/deploy/compose.prod.yml',
+        'git_branch' => 'feature/new-page_2', 'git_commit_sha' => '0123456789abcdef0123456789abcdef01234567', 'dockerfile_target_build' => 'production',
+        'docker_registry_image_name' => 'ghcr.io/example/app', 'docker_registry_image_tag' => 'v1.2.3',
+        'custom_docker_run_options' => '--cap-add=SYS_ADMIN --device=/dev/fuse:/dev/fuse', 'docker_compose_custom_start_command' => 'docker compose -f ./compose.yml up -d',
+        'docker_compose_custom_build_command' => 'docker compose build --pull', 'pre_deployment_command_container' => 'web', 'post_deployment_command_container' => 'web-1',
+    ], 'settings' => ['custom_internal_name' => 'my-app', 'custom_container_name_prefix' => 'shop'], 'previews' => [['docker_registry_image_tag' => 'pr-1']]]],
+    'longest name prefix and a longer custom name' => ['applications', ['settings' => ['custom_container_name_prefix' => str_repeat('a', 30), 'custom_internal_name' => str_repeat('b', 31)]]],
+    // Applications from before the check of the UI can have directories without the leading slash.
+    'publish directory without a leading slash' => ['applications', ['attributes' => ['publish_directory' => 'dist']]],
+    // Build commands from before the check of the UI stay valid, also there.
+    'older build command' => ['applications', ['attributes' => ['build_command' => 'npm ci; npm run build']]],
+    'service' => ['services', ['attributes' => [
+        'docker_compose_raw' => "services:\n  web:\n    image: 'nginx:\${TAG:-latest}'\n    environment:\n      - 'URL=\${SERVICE_URL_WEB}'\n    volumes:\n      - 'data:/data'\n      - './conf:/etc/conf:ro'\n",
+        'docker_compose' => "services:\n  web:\n    image: nginx\n    networks:\n      abc123: null\nnetworks:\n  abc123:\n    name: abc123\n    external: true\nvolumes:\n  abc123_data:\n    name: abc123_data\n",
+    ]]],
+]);

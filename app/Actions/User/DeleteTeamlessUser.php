@@ -27,6 +27,6 @@ class DeleteTeamlessUser
         UserChangelogRead::query()->where('user_id', $user->id)->delete();
         DB::table('password_reset_tokens')->where('email', $user->email)->delete();
         $user->delete();
-        DB::table('sessions')->where('user_id', $user->id)->delete();
+        EndUserSessions::run($user->id);
     }
 }

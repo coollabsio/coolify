@@ -6,7 +6,7 @@ CHANNEL="${1:-}"
 VERSION="${2:-}"
 CDN_REPOSITORY=coollabsio/coollabs-cdn
 CDN_URL=https://cdn.coollabs.io
-FILES=releases.json,docker-compose.yml,docker-compose.prod.yml,.env.production,install.sh,upgrade.sh,upgrade-postgres.sh,patch.sh,service-templates-latest.json
+FILES=releases.json,docker-compose.yml,docker-compose.prod.yml,docker-compose.sqlite.yml,.env.production,install.sh,upgrade.sh,upgrade-postgres.sh,patch.sh,service-templates-latest.json
 WORK_DIR="$(mktemp -d)"
 
 BOLD=$'\033[1m' BLUE=$'\033[34m' GREEN=$'\033[32m' RED=$'\033[31m' RESET=$'\033[0m'

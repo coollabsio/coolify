@@ -9,6 +9,7 @@ use App\Models\GitlabApp;
 use App\Models\Project;
 use App\Rules\ValidGitBranch;
 use App\Support\ValidationPatterns;
+use App\Traits\HasRepositoryDetection;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
@@ -17,6 +18,7 @@ use Livewire\Component;
 class GitlabPrivateRepository extends Component
 {
     use AuthorizesRequests;
+    use HasRepositoryDetection;
 
     public $current_step = 'gitlab_apps';
 
@@ -128,6 +130,7 @@ class GitlabPrivateRepository extends Component
 
     public function loadBranches()
     {
+        $this->resetRepositoryDetection();
         $repo = $this->repositories->where('id', $this->selected_project_id)->first();
         $this->selected_repository_path = data_get($repo, 'path_with_namespace', $this->selected_repository_path);
         $this->branches = collect();
@@ -141,10 +144,28 @@ class GitlabPrivateRepository extends Component
         } catch (\Throwable $e) {
             return $this->dispatch('error', $e->getMessage());
         }
+
+        if ($this->branches->isNotEmpty()) {
+            $this->js('$wire.detectRepository()');
+        }
+    }
+
+    protected function applicationForDetection(): Application
+    {
+        return $this->unsavedApplicationForDetection(
+            $this->selected_repository_path,
+            $this->selected_branch_name,
+            $this->getGitlabApp(),
+        );
     }
 
     public function submit()
     {
+        if ($this->usesConfigFile()) {
+            $this->previewConfigFile();
+
+            return;
+        }
         try {
             $this->base_directory = ValidationPatterns::normalizeDirectoryPath($this->base_directory);
             $this->publish_directory = filled($this->publish_directory) ? ValidationPatterns::normalizeDirectoryPath($this->publish_directory) : null;
@@ -155,12 +176,15 @@ class GitlabPrivateRepository extends Component
                 'docker_compose_location' => $this->docker_compose_location,
                 'base_directory' => $this->base_directory,
                 'publish_directory' => $this->publish_directory,
+                'build_pack' => $this->build_pack,
+                'port' => $this->port,
             ], [
                 'selected_repository_path' => 'required|string',
                 'selected_branch_name' => ['required', 'string', new ValidGitBranch],
                 'docker_compose_location' => ValidationPatterns::filePathRules(),
                 'base_directory' => ValidationPatterns::directoryPathRules(),
                 'publish_directory' => ValidationPatterns::directoryPathRules(),
+                ...ValidationPatterns::newGitApplicationRules(),
             ]);
 
             if ($validator->fails()) {
@@ -198,6 +222,9 @@ class GitlabPrivateRepository extends Component
             if ($this->build_pack === 'dockerfile' || $this->build_pack === 'dockerimage') {
                 $application_init['health_check_enabled'] = false;
             }
+            if ($this->build_pack === 'dockerfile' && $dockerfileLocation = $this->selectedDockerfileLocation()) {
+                $application_init['dockerfile_location'] = $dockerfileLocation;
+            }
             if ($this->build_pack === 'dockercompose') {
                 $application_init['docker_compose_location'] = $this->docker_compose_location;
             }
@@ -207,6 +234,8 @@ class GitlabPrivateRepository extends Component
                 $this->is_static,
                 fn (Application $application): string => generate_application_name($this->selected_repository_path, $this->selected_branch_name, $application->uuid),
             );
+
+            $this->importDetectedEnvironmentVariables($application);
 
             return redirect()->route('project.application.configuration', [
                 'application_uuid' => $application->uuid,

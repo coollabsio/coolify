@@ -45,6 +45,8 @@ class RunDatabaseImport
                 default => 'file',
             },
             'replace_existing' => $source->replaceExisting,
+            'postgres_database' => $source->postgresDatabase,
+            'create_database' => $source->createDatabase,
             ...($source->type === 's3' ? ['storage_id' => (int) $source->s3StorageUuid] : []),
         ]);
 

@@ -18,7 +18,7 @@
     let { serverFunctional, serverUrl, database, backup, isBackupBeforeUpdateEnabled, urls, executions }: {
         serverFunctional: boolean;
         serverUrl: string;
-        database: { name: string; uuid: string; user: string; description: string | null } | null;
+        database: { name: string; uuid: string; user: string | null; description: string | null } | null;
         backup: BackupScheduleProps | null;
         isBackupBeforeUpdateEnabled: boolean;
         urls: BackupPageUrls;
@@ -92,7 +92,9 @@
                             <div class="lg:col-span-2">
                                 <Input label="UUID" readonly value={database.uuid} />
                             </div>
-                            <Input label="User" readonly value={database.user} />
+                            {#if database.user !== null}
+                                <Input label="User" readonly value={database.user} />
+                            {/if}
                         </div>
                     </SettingsSection>
                 </form>
