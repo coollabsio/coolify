@@ -61,6 +61,14 @@ func (s *Server) caddy(minor int) bool {
 // SupportsArgon2id is Server::caddySupportsArgon2idBasicAuth().
 func (s *Server) SupportsArgon2id() bool { return s.CaddyArgon2id }
 
+// CheckBasicAuthUsername is caddyBasicAuthUsernameError(). Caddy reads "{$" as an environment variable, also in quotes.
+func (s *Server) CheckBasicAuthUsername(name string) error {
+	if s.ProxyType != "CADDY" || !strings.Contains(name, "{$") {
+		return nil
+	}
+	return apiwrite.InvalidField("http_basic_auth_username", "The Caddy proxy does not support a username for HTTP basic authentication that contains {$.")
+}
+
 // Application is an application with its settings and its place. The settings
 // and the application can be unsaved.
 type Application struct {

@@ -326,6 +326,12 @@ func (e *applicationEditor) fill() error {
 	if err != nil {
 		return err
 	}
+	if e.flag("isHttpBasicAuthEnabled") {
+		if err := e.server.CheckBasicAuthUsername(e.values.Text("httpBasicAuthUsername")); err != nil {
+			reply, _ := apiwrite.Failure(err)
+			return webauth.Refusal(replyText(reply))
+		}
+	}
 	if e.values.Get("httpBasicAuthHashAlgorithm") == "argon2id" && !e.server.SupportsArgon2id() {
 		return webauth.Refusal("Argon2id needs a server that runs the Caddy proxy, version 2.11 or newer.")
 	}

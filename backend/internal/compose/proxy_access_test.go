@@ -83,6 +83,9 @@ func TestCaddyUserWithADot(t *testing.T) {
 		{"dots at both ends", ".demo.", `caddy_0.basic_auth.{$COOLIFY_NO_VALUE}=".demo." "`},
 		{"equals sign", "a=b", `caddy_0.basic_auth.{$COOLIFY_NO_VALUE}="a=b" "`},
 		{"quote", `a. "b`, `caddy_0.basic_auth.{$COOLIFY_NO_VALUE}="a. \"b" "`},
+		{"braces", "{a} b", `caddy_0.basic_auth.{$COOLIFY_NO_VALUE}="\{a\} b" "`},
+		{"closing brace with a dot", "a.}", `caddy_0.basic_auth.{$COOLIFY_NO_VALUE}="a.}" "`},
+		{"backslash at the end", `demo\`, `caddy_0.basic_auth.{$COOLIFY_NO_VALUE}="demo\{$COOLIFY_NO_VALUE\"}" "`},
 		{"empty", "", `caddy_0.basic_auth.{$COOLIFY_NO_VALUE}="" "`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

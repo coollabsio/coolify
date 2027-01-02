@@ -50,10 +50,20 @@ func (s *BasicAuthSettings) Hash(traefik, caddy bool) (*BasicAuth, error) {
 // stops on an empty part. So such a username goes into the value, and Caddy replaces the key, an unset variable, with
 // nothing.
 func caddyUser(name string) string {
-	if name == "" || strings.ContainsAny(name, ".=") {
-		return `{$COOLIFY_NO_VALUE}="` + strings.ReplaceAll(name, `"`, `\"`) + `" `
+	endsWithBackslash := strings.HasSuffix(name, `\`)
+	if name != "" && !endsWithBackslash && !strings.ContainsAny(name, ".={") {
+		return name + "="
 	}
-	return name + "="
+	// Caddy reads "{text}" as a placeholder. Old versions keep the backslash before "}" in a name without "{".
+	if strings.Contains(name, "{") {
+		name = strings.NewReplacer("{", `\{`, "}", `\}`).Replace(name)
+	}
+	if endsWithBackslash {
+		// caddy-docker-proxy drops a backslash before the closing quote. The quote in the name of this unset variable
+		// makes it write the value between backticks, which keep the backslash.
+		name += `{$COOLIFY_NO_VALUE"}`
+	}
+	return `{$COOLIFY_NO_VALUE}="` + strings.ReplaceAll(name, `"`, `\"`) + `" `
 }
 
 // bcryptHash is password_hash(), which uses the first 72 bytes and the prefix $2y$.

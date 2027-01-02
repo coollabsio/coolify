@@ -361,6 +361,11 @@ func (r *creation) build() (*apiwrite.Record, error) {
 	if r.kind.clones() && compositions {
 		in.Set("ports_exposes", "80")
 	}
+	if in.Boolean("is_http_basic_auth_enabled", false) {
+		if err := r.server.CheckBasicAuthUsername(in.Text("http_basic_auth_username")); err != nil {
+			return nil, err
+		}
+	}
 	if err := checkData(r.c, in, r.server, ""); err != nil {
 		return nil, err
 	}

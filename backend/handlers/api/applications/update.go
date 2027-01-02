@@ -159,6 +159,15 @@ func (u *change) checkFields() error {
 		}
 		in.Set("dockerfile", text)
 	}
+	if (in.Has("http_basic_auth_username") || in.Has("is_http_basic_auth_enabled")) && in.Boolean("is_http_basic_auth_enabled", apiwrite.Bool(app.Get("is_http_basic_auth_enabled"))) {
+		name := app.Text("http_basic_auth_username")
+		if in.Has("http_basic_auth_username") {
+			name = in.Text("http_basic_auth_username")
+		}
+		if err := app.Server.CheckBasicAuthUsername(name); err != nil {
+			return err
+		}
+	}
 	if err := checkData(u.c, in, app.Server, app.UUID()); err != nil {
 		return err
 	}

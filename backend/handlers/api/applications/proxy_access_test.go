@@ -35,6 +35,7 @@ func TestComposeProxyAccess(t *testing.T) {
      is_ssh_host_key_check_disabled boolean,is_ssh_host_key_check_enforced boolean,is_swarm_manager boolean,
      is_swarm_worker boolean,server_role text,is_build_server boolean);
  CREATE TEMP TABLE standalone_dockers(id bigint,server_id bigint,network text);
+ CREATE TEMP TABLE swarm_dockers(id bigint,server_id bigint,network text);
  CREATE TEMP TABLE additional_destinations(id bigint,server_id bigint,application_id bigint);
  CREATE TEMP TABLE applications(id bigint,uuid text,environment_id bigint,destination_type text,destination_id bigint,
      name text,build_pack text,compose_parsing_version text,
@@ -197,4 +198,47 @@ func TestComposeProxyAccess(t *testing.T) {
 			}
 		})
 	}
+	t.Run("caddyUsername", func(t *testing.T) {
+		const name = "a{$HOME}"
+		if _, err := db.Exec(`UPDATE servers SET proxy='{"type":"CADDY"}'`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec("UPDATE applications SET is_http_basic_auth_enabled=true,http_basic_auth_username='demo',http_basic_auth_password=null"); err != nil {
+			t.Fatal(err)
+		}
+		text, _ := json.Marshal(name)
+		fields := `"http_basic_auth_username":` + string(text)
+		for method, body := range map[string]string{
+			"PATCH": fields, "POST": create + `"is_http_basic_auth_enabled":true,"http_basic_auth_password":"test",` + fields,
+		} {
+			found := errorsOf(t, method, "/api/v1/applications/app", body)
+			if _, ok := found[username]; !ok || len(found) != 1 {
+				t.Errorf("%s has the errors %v", method, found)
+			}
+		}
+		if _, err := db.Exec("UPDATE applications SET is_http_basic_auth_enabled=false,http_basic_auth_username=$1", name); err != nil {
+			t.Fatal(err)
+		}
+		turnOn := `"is_http_basic_auth_enabled":true,"http_basic_auth_password":"test"`
+		if _, ok := errorsOf(t, "PATCH", "/api/v1/applications/app", turnOn)[username]; !ok {
+			t.Error("turned on with a stored username that Caddy cannot use")
+		}
+		r := httptest.NewRequest("PATCH", "/api/v1/applications/app", strings.NewReader(`{"is_http_basic_auth_enabled":true,"http_basic_auth_username":"{a}\\","http_basic_auth_password":"test"}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.SetPathValue("uuid", "app")
+		w := httptest.NewRecorder()
+		if service.Handle(Update)(w, r, principal); w.Code != 200 {
+			t.Errorf("braces and a backslash at the end: want 200, got %d %s", w.Code, w.Body)
+		}
+		if _, err := db.Exec(`UPDATE servers SET proxy='{"type":"TRAEFIK"}'`); err != nil {
+			t.Fatal(err)
+		}
+		r = httptest.NewRequest("PATCH", "/api/v1/applications/app", strings.NewReader("{"+turnOn+","+fields+"}"))
+		r.Header.Set("Content-Type", "application/json")
+		r.SetPathValue("uuid", "app")
+		w = httptest.NewRecorder()
+		if service.Handle(Update)(w, r, principal); w.Code != 200 {
+			t.Errorf("Traefik: want 200, got %d %s", w.Code, w.Body)
+		}
+	})
 }
