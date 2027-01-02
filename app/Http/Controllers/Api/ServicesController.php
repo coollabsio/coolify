@@ -3,6 +3,11 @@
 namespace App\Http\Controllers\Api;
 
 use App\Actions\CoolifyTask\RunRemoteProcess;
+use App\Actions\EnvironmentVariable\DeleteEnvironmentVariable;
+use App\Actions\EnvironmentVariable\UpdateEnvironmentVariable;
+use App\Actions\ResourceStorage\DeletePersistentVolume;
+use App\Actions\ResourceStorage\FileStorageMount;
+use App\Actions\ResourceStorage\UpdatePersistentVolume;
 use App\Actions\Service\CreateServiceFromCompose;
 use App\Actions\Service\RestartService;
 use App\Actions\Service\StartService;
@@ -914,10 +919,10 @@ class ServicesController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'UUID is required.'], 404);
         }
-        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->uuid)->first();
+        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->route('uuid'))->first();
         if (! $service) {
             return response()->json(['message' => 'Service not found.'], 404);
         }
@@ -1037,7 +1042,7 @@ class ServicesController extends Controller
         if (! $subServiceName) {
             return response()->json(['message' => 'Sub service name is required.'], 400);
         }
-        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->uuid)->first();
+        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->route('uuid'))->first();
         if (! $service) {
             return response()->json(['message' => 'Service not found.'], 404);
         }
@@ -1122,10 +1127,10 @@ class ServicesController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'UUID is required.'], 404);
         }
-        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->uuid)->first();
+        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->route('uuid'))->first();
         if (! $service) {
             return response()->json(['message' => 'Service not found.'], 404);
         }
@@ -1289,7 +1294,7 @@ class ServicesController extends Controller
             return $return;
         }
 
-        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->uuid)->first();
+        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->route('uuid'))->first();
         if (! $service) {
             return response()->json(['message' => 'Service not found.'], 404);
         }
@@ -1510,7 +1515,7 @@ class ServicesController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->uuid)->first();
+        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->route('uuid'))->first();
         if (! $service) {
             return response()->json(['message' => 'Service not found.'], 404);
         }
@@ -1649,6 +1654,13 @@ class ServicesController extends Controller
             return response()->json(['message' => 'Environment variable not found.'], 404);
         }
 
+        if ($request->has('value') && ($error = UpdateEnvironmentVariable::requiredValueError($env, $request->value))) {
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors' => ['value' => [$error]],
+            ], 422);
+        }
+
         if ($request->has('value')) {
             $env->value = $request->value;
         }
@@ -1784,7 +1796,7 @@ class ServicesController extends Controller
             return response()->json(['message' => 'Bulk data is required.'], 400);
         }
 
-        $updatedEnvs = collect();
+        $items = [];
         foreach ($bulk_data as $item) {
             $item = Arr::only($item, ['key', 'value', 'is_literal', 'is_multiline', 'is_shown_once', 'comment', 'compose_services']);
             if (array_key_exists('key', $item)) {
@@ -1808,13 +1820,32 @@ class ServicesController extends Controller
                 ], 422);
             }
             $key = str($item['key'])->trim()->replace(' ', '_')->value;
-            $env = $service->environment_variables()->updateOrCreate(
-                ['key' => $key],
-                $item
-            );
-
-            $updatedEnvs->push($this->removeSensitiveData($env));
+            if (array_key_exists('value', $item)) {
+                $existing = $service->environment_variables()->where('key', $key)->first();
+                if ($existing && ($error = UpdateEnvironmentVariable::requiredValueError($existing, $item['value']))) {
+                    return response()->json([
+                        'message' => 'Validation failed.',
+                        'errors' => ['value' => [$error]],
+                    ], 422);
+                }
+            }
+            $items[] = $item;
         }
+
+        $updatedEnvs = DB::transaction(function () use ($service, $items): Collection {
+            $updatedEnvs = collect();
+            foreach ($items as $item) {
+                $key = str($item['key'])->trim()->replace(' ', '_')->value;
+                $env = $service->environment_variables()->updateOrCreate(
+                    ['key' => $key],
+                    $item
+                );
+
+                $updatedEnvs->push($this->removeSensitiveData($env));
+            }
+
+            return $updatedEnvs;
+        }, attempts: 3);
 
         auditLog('api.service.env_bulk_upserted', [
             'team_id' => $teamId,
@@ -2047,7 +2078,10 @@ class ServicesController extends Controller
 
         $envKey = $env->key;
         $envUuid = $env->uuid;
-        $env->forceDelete();
+        [$type, $message] = DeleteEnvironmentVariable::run($env, $service->type());
+        if ($type === 'error') {
+            return response()->json(['message' => $message], 422);
+        }
 
         auditLog('api.service.env_deleted', [
             'team_id' => $teamId,
@@ -2142,7 +2176,7 @@ class ServicesController extends Controller
         if (! $uuid) {
             return response()->json(['message' => 'UUID is required.'], 400);
         }
-        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->uuid)->first();
+        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->route('uuid'))->first();
         if (! $service) {
             return response()->json(['message' => 'Service not found.'], 404);
         }
@@ -2190,7 +2224,7 @@ class ServicesController extends Controller
         if (! $uuid) {
             return response()->json(['message' => 'UUID is required.'], 400);
         }
-        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->uuid)->first();
+        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->route('uuid'))->first();
         if (! $service) {
             return response()->json(['message' => 'Service not found.'], 404);
         }
@@ -2261,7 +2295,7 @@ class ServicesController extends Controller
         if (! $uuid) {
             return response()->json(['message' => 'UUID is required.'], 400);
         }
-        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->uuid)->first();
+        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->route('uuid'))->first();
         if (! $service) {
             return response()->json(['message' => 'Service not found.'], 404);
         }
@@ -2361,7 +2395,7 @@ class ServicesController extends Controller
         if (! $uuid) {
             return response()->json(['message' => 'UUID is required.'], 400);
         }
-        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->uuid)->first();
+        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->route('uuid'))->first();
         if (! $service) {
             return response()->json(['message' => 'Service not found.'], 404);
         }
@@ -2460,7 +2494,7 @@ class ServicesController extends Controller
         if (! $uuid) {
             return response()->json(['message' => 'UUID is required.'], 400);
         }
-        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->uuid)->first();
+        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->route('uuid'))->first();
         if (! $service) {
             return response()->json(['message' => 'Service not found.'], 404);
         }
@@ -2646,7 +2680,7 @@ class ServicesController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->uuid)->first();
+        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->route('uuid'))->first();
 
         if (! $service) {
             return response()->json([
@@ -2747,7 +2781,7 @@ class ServicesController extends Controller
             return $return;
         }
 
-        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->uuid)->first();
+        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->route('uuid'))->first();
         if (! $service) {
             return response()->json(['message' => 'Service not found.'], 404);
         }
@@ -3107,10 +3141,12 @@ class ServicesController extends Controller
         $lookupValue = $storageUuid ?? $storageId;
 
         $storage = null;
+        $storageOwner = null;
         if ($request->type === 'persistent') {
             foreach ($service->applications as $app) {
                 $storage = $app->persistentStorages->where($lookupField, $lookupValue)->first();
                 if ($storage) {
+                    $storageOwner = $app;
                     break;
                 }
             }
@@ -3118,6 +3154,7 @@ class ServicesController extends Controller
                 foreach ($service->databases as $db) {
                     $storage = $db->persistentStorages->where($lookupField, $lookupValue)->first();
                     if ($storage) {
+                        $storageOwner = $db;
                         break;
                     }
                 }
@@ -3126,6 +3163,7 @@ class ServicesController extends Controller
             foreach ($service->applications as $app) {
                 $storage = $app->fileStorages->where($lookupField, $lookupValue)->first();
                 if ($storage) {
+                    $storageOwner = $app;
                     break;
                 }
             }
@@ -3133,6 +3171,7 @@ class ServicesController extends Controller
                 foreach ($service->databases as $db) {
                     $storage = $db->fileStorages->where($lookupField, $lookupValue)->first();
                     if ($storage) {
+                        $storageOwner = $db;
                         break;
                     }
                 }
@@ -3144,6 +3183,8 @@ class ServicesController extends Controller
                 'message' => 'Storage not found.',
             ], 404);
         }
+
+        $storage->setRelation('resource', $storageOwner);
 
         if ($storage instanceof LocalFileVolume && $storage->is_detached_from_compose) {
             return response()->json([
@@ -3177,8 +3218,41 @@ class ServicesController extends Controller
             }
         }
 
+        $fileMountPath = null;
+        if (! $isReadOnly && $request->type === 'persistent' && $request->has('name') && $request->name !== $storage->name) {
+            if ($reason = UpdatePersistentVolume::renameBlockedReason($storage)) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['name' => [$reason]],
+                ], 422);
+            }
+        }
+
+        if (! $isReadOnly && $request->type === 'file' && $request->has('mount_path') && $request->mount_path !== $storage->mount_path) {
+            try {
+                $fileMountPath = validateFileMountPath((string) $request->mount_path, $storage->is_host_file ? 'host file destination path' : 'file storage path');
+            } catch (\Throwable $e) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['mount_path' => [$e->getMessage()]],
+                ], 422);
+            }
+        }
+
         if (! $isReadOnly && ($forbidden = $this->contentChangeForbiddenResponse($request, $storage))) {
             return $forbidden;
+        }
+
+        if (! $isReadOnly && $request->type === 'file' && $request->has('content') && $request->input('content') !== $storage->content) {
+            $contentError = $storage->is_directory
+                ? 'Directory mounts do not have file content.'
+                : FileStorageMount::editBlockedReason($storage);
+            if ($contentError) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['content' => [$contentError]],
+                ], 422);
+            }
         }
 
         // Always allowed
@@ -3197,7 +3271,7 @@ class ServicesController extends Controller
                 }
             } else {
                 if ($request->has('mount_path')) {
-                    $storage->mount_path = $request->mount_path;
+                    $storage->mount_path = $fileMountPath ?? $request->mount_path;
                 }
                 if ($request->has('content')) {
                     $storage->content = $request->content;
@@ -3265,7 +3339,7 @@ class ServicesController extends Controller
             return invalidTokenResponse();
         }
 
-        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->uuid)->first();
+        $service = Service::whereRelation('environment.project.team', 'id', $teamId)->whereUuid($request->route('uuid'))->first();
         if (! $service) {
             return response()->json(['message' => 'Service not found.'], 404);
         }
@@ -3310,7 +3384,11 @@ class ServicesController extends Controller
             return response()->json(['message' => 'Storage not found.'], 404);
         }
 
-        if ($storage->shouldBeReadOnlyInUI()) {
+        if ($storage instanceof LocalPersistentVolume) {
+            if ($reason = DeletePersistentVolume::blockedReason($storage->resource, $storage)) {
+                return response()->json(['message' => $reason], 422);
+            }
+        } elseif ($storage->shouldBeReadOnlyInUI()) {
             return response()->json([
                 'message' => 'This storage is read-only (managed by docker-compose or service definition) and cannot be deleted.',
             ], 422);

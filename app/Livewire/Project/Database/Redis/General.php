@@ -138,7 +138,7 @@ class General extends Component
     public function submit()
     {
         try {
-            $this->authorize('manageEnvironment', $this->database);
+            $this->authorize('update', $this->database);
 
             if ($this->portsMappings) {
                 $this->portsMappings = str($this->portsMappings)->replace(' ', '')->trim()->toString();

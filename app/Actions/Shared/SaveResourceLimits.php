@@ -48,6 +48,28 @@ class SaveResourceLimits
     ];
 
     /**
+     * The same rules as RULES for the snake_case fields of an API request, which may send only some fields.
+     * Memory also accepts the other Docker formats that older API clients send: a byte count, a decimal value, and
+     * `-1` for unlimited swap.
+     *
+     * @return array<string, mixed>
+     */
+    public static function apiRules(): array
+    {
+        $memory = 'regex:/^\d+(\.\d+)?([kKmMgG]?[bB]?)$/';
+
+        return [
+            'limits_memory' => ['sometimes', 'string', $memory],
+            'limits_memory_swap' => ['sometimes', 'string', 'regex:/^(-1|\d+(\.\d+)?([kKmMgG]?[bB]?))$/'],
+            'limits_memory_swappiness' => ['sometimes', 'integer', 'min:0', 'max:100'],
+            'limits_memory_reservation' => ['sometimes', 'string', $memory],
+            'limits_cpus' => ['sometimes', 'string', 'regex:/^\d*\.?\d+$/'],
+            'limits_cpuset' => ['sometimes', 'nullable', 'string', 'regex:/^\d+([,-]\d+)*$/'],
+            'limits_cpu_shares' => ['sometimes', 'integer', 'min:0'],
+        ];
+    }
+
+    /**
      * The form fields of the resource (the Livewire properties after mount()).
      *
      * @return array{limitsCpus: mixed, limitsCpuset: mixed, limitsCpuShares: mixed, limitsMemory: mixed, limitsMemorySwap: mixed, limitsMemorySwappiness: mixed, limitsMemoryReservation: mixed}

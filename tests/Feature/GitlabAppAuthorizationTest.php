@@ -81,8 +81,7 @@ describe('GitLab App authorization', function () {
         $this->actingAs($this->owner);
         session(['currentTeam' => $this->team]);
 
-        $component = Livewire::withQueryParams(['gitlab_app_uuid' => $systemWideSource->uuid])
-            ->test(Change::class)
+        $component = Livewire::test(Change::class, ['gitlab_app_uuid' => $systemWideSource->uuid])
             ->assertSet('clientSecretInput', null)
             ->assertSet('webhookToken', null);
 
@@ -95,8 +94,7 @@ describe('GitLab App authorization', function () {
         $this->actingAs($this->member);
         session(['currentTeam' => $this->team]);
 
-        Livewire::withQueryParams(['gitlab_app_uuid' => $this->gitlabApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitlab_app_uuid' => $this->gitlabApp->uuid])
             ->set('isSystemWide', true)
             ->call('instantSave')
             ->assertDispatched('error');
@@ -109,8 +107,7 @@ describe('GitLab App authorization', function () {
         $this->actingAs($this->owner);
         session(['currentTeam' => $this->team]);
 
-        Livewire::withQueryParams(['gitlab_app_uuid' => $this->gitlabApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitlab_app_uuid' => $this->gitlabApp->uuid])
             ->set('isSystemWide', true)
             ->call('instantSave')
             ->assertDispatched('success');
@@ -138,15 +135,13 @@ describe('GitLab App authorization', function () {
         $this->actingAs($this->owner);
         session(['currentTeam' => $this->team]);
 
-        Livewire::withQueryParams(['gitlab_app_uuid' => $this->gitlabApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitlab_app_uuid' => $this->gitlabApp->uuid])
             ->set('privateKeyId', $foreignKey->id)
             ->call('submit');
 
         expect($this->gitlabApp->refresh()->private_key_id)->toBeNull();
 
-        Livewire::withQueryParams(['gitlab_app_uuid' => $this->gitlabApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitlab_app_uuid' => $this->gitlabApp->uuid])
             ->set('privateKeyId', $ownKey->id)
             ->call('submit')
             ->assertHasNoErrors();
@@ -159,8 +154,7 @@ describe('GitLab App authorization', function () {
         $this->actingAs($this->owner);
         session(['currentTeam' => $this->team]);
 
-        Livewire::withQueryParams(['gitlab_app_uuid' => $this->gitlabApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitlab_app_uuid' => $this->gitlabApp->uuid])
             ->set('htmlUrl', $url)
             ->set('apiUrl', $url.'/api/v4')
             ->set('isSystemWide', true)
@@ -202,8 +196,7 @@ describe('GitLab App authorization', function () {
 
         $gitlabAppId = $this->gitlabApp->id;
 
-        Livewire::withQueryParams(['gitlab_app_uuid' => $this->gitlabApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['gitlab_app_uuid' => $this->gitlabApp->uuid])
             ->call('delete')
             ->assertRedirect(route('source.all'));
 

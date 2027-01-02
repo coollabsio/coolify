@@ -654,8 +654,10 @@ function parseServiceEnvironmentVariable(string $key): array
 function applyServiceApplicationPrerequisites(Service $service): void
 {
     try {
-        // Extract service name from service name (format: "servicename-uuid")
-        $serviceName = str($service->name)->beforeLast('-')->value();
+        // The template key is the prerequisite name; a custom service name does not carry it.
+        $serviceName = filled($service->service_type)
+            ? $service->service_type
+            : str($service->name)->beforeLast('-')->value();
 
         // Apply gzip disabling if needed
         if (array_key_exists($serviceName, NEEDS_TO_DISABLE_GZIP)) {

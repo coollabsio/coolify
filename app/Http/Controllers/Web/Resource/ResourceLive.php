@@ -190,7 +190,7 @@ final class ResourceLive
 
     /**
      * ConfigurationChecker::redactHiddenChanges(): members never see environment values, Compose content, commands,
-     * or configuration.
+     * configuration, or the repository address, which can hold credentials.
      *
      * @param  array<int, array<string, mixed>>  $changes
      * @return array<int, array<string, mixed>>
@@ -205,7 +205,7 @@ final class ResourceLive
             ->map(function (array $change): array {
                 $key = str((string) data_get($change, 'key'))->afterLast('.')->value();
                 $isHidden = data_get($change, 'section') === 'environment'
-                    || in_array($key, [...Application::COMMAND_AND_CONFIGURATION_ATTRIBUTES, 'docker_compose_raw', 'dockerfile', 'custom_labels'], true);
+                    || in_array($key, [...Application::COMMAND_AND_CONFIGURATION_ATTRIBUTES, 'docker_compose_raw', 'dockerfile', 'custom_labels', 'git_repository'], true);
                 if (! $isHidden) {
                     return $change;
                 }

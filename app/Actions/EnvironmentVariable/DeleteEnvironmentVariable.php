@@ -22,19 +22,31 @@ class DeleteEnvironmentVariable
      */
     public function handle(EnvironmentVariable|SharedEnvironmentVariable $environmentVariable, string $type): array
     {
-        $isSharedVariable = $environmentVariable instanceof SharedEnvironmentVariable;
-        // A Compose variable must keep one row, but an extra copy of it can go.
-        $isDuplicate = ! $isSharedVariable && $environmentVariable->sameKeyVariables()->exists();
-        if (! $isDuplicate && ($type === 'service' || $type === 'application' && $environmentVariable->resourceable?->docker_compose)) {
-            [$isUsed] = $this->isEnvironmentVariableUsedInDockerCompose($environmentVariable->key, $environmentVariable->resourceable?->docker_compose);
-
-            if ($isUsed) {
-                return ['error', "Cannot delete environment variable '{$environmentVariable->key}' <br><br>Please remove it from the Docker Compose file first."];
-            }
+        if ($reason = self::blockedReason($environmentVariable, $type)) {
+            return ['error', $reason];
         }
 
         $environmentVariable->delete();
 
         return ['success', 'Environment variable deleted successfully.'];
+    }
+
+    /**
+     * Why the variable cannot be deleted, or null when it can. The REST API uses the same rule.
+     */
+    public static function blockedReason(EnvironmentVariable|SharedEnvironmentVariable $environmentVariable, string $type): ?string
+    {
+        $isSharedVariable = $environmentVariable instanceof SharedEnvironmentVariable;
+        // A Compose variable must keep one row, but an extra copy of it can go.
+        $isDuplicate = ! $isSharedVariable && $environmentVariable->sameKeyVariables()->exists();
+        if (! $isDuplicate && ($type === 'service' || $type === 'application' && $environmentVariable->resourceable?->docker_compose)) {
+            [$isUsed] = (new self)->isEnvironmentVariableUsedInDockerCompose($environmentVariable->key, $environmentVariable->resourceable?->docker_compose);
+
+            if ($isUsed) {
+                return "Cannot delete environment variable '{$environmentVariable->key}'. Please remove it from the Docker Compose file first.";
+            }
+        }
+
+        return null;
     }
 }

@@ -280,6 +280,17 @@ describe('Server metrics API', function () {
             );
     });
 
+    test('the server is taken from the path and not from the query or the body', function () {
+        $url = '/api/v1/servers/unknown-server/metrics';
+
+        $this->withHeaders(serverMetricsHeaders())
+            ->getJson("{$url}?uuid={$this->server->uuid}")
+            ->assertNotFound();
+        $this->withHeaders(serverMetricsHeaders())
+            ->json('GET', $url, ['uuid' => $this->server->uuid])
+            ->assertNotFound();
+    });
+
     test('token without read ability is rejected', function () {
         $writeToken = $this->user
             ->createToken('server-metrics-write', ['write'])

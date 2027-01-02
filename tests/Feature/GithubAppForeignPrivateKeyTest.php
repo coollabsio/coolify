@@ -48,7 +48,7 @@ beforeEach(function () {
 });
 
 test('a rejected private key of another team is not deleted by a later delete in the same request', function () {
-    Livewire::withQueryParams(['github_app_uuid' => $this->attackerApp->uuid])->test(Change::class)
+    Livewire::test(Change::class, ['github_app_uuid' => $this->attackerApp->uuid])
         ->update(
             calls: [
                 ['method' => 'updateGithubAppName', 'params' => [], 'path' => '', 'metadata' => []],
@@ -62,7 +62,7 @@ test('a rejected private key of another team is not deleted by a later delete in
 });
 
 test('a rejected private key of another team is not saved by a later call in the same request', function () {
-    Livewire::withQueryParams(['github_app_uuid' => $this->attackerApp->uuid])->test(Change::class)
+    Livewire::test(Change::class, ['github_app_uuid' => $this->attackerApp->uuid])
         ->update(
             calls: [
                 ['method' => 'updateGithubAppName', 'params' => [], 'path' => '', 'metadata' => []],

@@ -64,6 +64,7 @@ class CreateComposeService
                 ]);
             }
             $service->parse(isNew: true);
+            $service->ensureDockerComposeAccepted();
             app(ResourceDnsRecords::class)->queueAutomaticRecords($service, []);
 
             // Apply service-specific application prerequisites

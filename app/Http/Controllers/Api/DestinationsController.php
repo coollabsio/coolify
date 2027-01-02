@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Actions\Destination\CreateDockerDestination;
 use App\Actions\Destination\RemoveStandaloneDockerNetwork;
 use App\Http\Controllers\Controller;
 use App\Models\Server;
@@ -14,11 +15,6 @@ use OpenApi\Attributes as OA;
 
 class DestinationsController extends Controller
 {
-    /**
-     * Docker's built-in networks. A destination must not use them.
-     */
-    private const RESERVED_NETWORK_NAMES = ['bridge', 'host', 'none'];
-
     private function transform(StandaloneDocker|SwarmDocker $destination): array
     {
         return [
@@ -229,13 +225,6 @@ class DestinationsController extends Controller
             return response()->json(['message' => 'Validation failed.', 'errors' => $errors], 422);
         }
 
-        if (in_array(strtolower($request->input('network')), self::RESERVED_NETWORK_NAMES, true)) {
-            return response()->json([
-                'message' => 'Validation failed.',
-                'errors' => ['network' => ['The network name is reserved by Docker. Use a different name.']],
-            ], 422);
-        }
-
         $expectedType = $server->isSwarm() ? 'swarm' : 'standalone';
         $type = $request->input('type', $expectedType);
         if ($type !== $expectedType) {
@@ -253,8 +242,16 @@ class DestinationsController extends Controller
         }
 
         // Creating a standalone destination connects the proxy to the network, so it must not be an existing network.
-        if ($class === StandaloneDocker::class && ($response = $this->existingServerNetworkResponse($server, $request->input('network')))) {
-            return $response;
+        $networkProblem = CreateDockerDestination::networkError($server, (string) $request->input('network'), $class === StandaloneDocker::class);
+        if ($networkProblem !== null) {
+            if ($networkProblem['field'] !== null) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => [$networkProblem['field'] => [$networkProblem['message']]],
+                ], $networkProblem['status']);
+            }
+
+            return response()->json(['message' => $networkProblem['message']], $networkProblem['status']);
         }
 
         try {
@@ -281,31 +278,6 @@ class DestinationsController extends Controller
         ]);
 
         return response()->json($this->transform($destination->load('server:id,uuid')), 201);
-    }
-
-    private function existingServerNetworkResponse(Server $server, string $network): ?JsonResponse
-    {
-        if (! $server->isFunctional()) {
-            return response()->json(['message' => 'Server is not functional.'], 400);
-        }
-
-        try {
-            $output = instant_remote_process(["docker network ls --format '{{.Name}}'"], $server);
-        } catch (\Throwable) {
-            return response()->json([
-                'message' => 'Could not read the Docker networks on the server. Check that the server is reachable and try again.',
-            ], 422);
-        }
-
-        $existingNetworks = array_map('trim', explode("\n", (string) $output));
-        if (in_array($network, $existingNetworks, true)) {
-            return response()->json([
-                'message' => 'Validation failed.',
-                'errors' => ['network' => ['A Docker network with this name already exists on the server. Use a new network name.']],
-            ], 422);
-        }
-
-        return null;
     }
 
     private function isUniqueConstraintViolation(QueryException $exception): bool

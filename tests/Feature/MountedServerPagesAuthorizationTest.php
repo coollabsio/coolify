@@ -63,7 +63,7 @@ afterEach(function () {
 
 dataset('mounted server components', [
     'metrics page' => [fn () => [Livewire::test(Charts::class, ['server_uuid' => $this->server->uuid]), 'pollData']],
-    'resources page' => [fn () => [Livewire::withQueryParams(['server_uuid' => $this->server->uuid])->test(Resources::class), 'refreshStatus']],
+    'resources page' => [fn () => [Livewire::test(Resources::class, ['server_uuid' => $this->server->uuid]), 'refreshStatus']],
     'general page' => [fn () => [Livewire::test(Show::class, ['server_uuid' => $this->server->uuid]), 'refresh']],
     'validation listener' => [fn () => [Livewire::test(Show::class, ['server_uuid' => $this->server->uuid]), 'handleServerValidated']],
     'cloudflare tunnel page' => [fn () => [Livewire::test(CloudflareTunnel::class, ['server_uuid' => $this->server->uuid]), 'refresh']],
@@ -108,7 +108,7 @@ it('does not send metrics of the server to a removed member', function () {
 });
 
 it('does not list resources added to the server after the member was removed', function () {
-    $component = Livewire::withQueryParams(['server_uuid' => $this->server->uuid])->test(Resources::class);
+    $component = Livewire::test(Resources::class, ['server_uuid' => $this->server->uuid]);
 
     $this->team->members()->detach($this->user->id);
     $this->actingAs($this->user->fresh());

@@ -739,9 +739,8 @@ describe('GitHub App runner permissions', function () {
     it('shows the runner permissions on the GitHub App permissions tab', function () {
         $this->githubApp->update(['organization_self_hosted_runners' => 'write', 'webhook_events' => ['push']]);
 
-        Livewire::withQueryParams(['github_app_uuid' => $this->githubApp->uuid])
-            ->actingAs($this->owner)
-            ->test(Change::class)
+        Livewire::actingAs($this->owner)
+            ->test(Change::class, ['github_app_uuid' => $this->githubApp->uuid])
             ->set('activeTab', 'permissions')
             ->assertSee('GitHub Actions runners')
             ->assertSee('Not ready for runners')
@@ -752,9 +751,8 @@ describe('GitHub App runner permissions', function () {
     it('survives the confirmation modal refresh after deleting an App', function () {
         $unregistered = GithubApp::create(['name' => 'to-delete', 'organization' => 'acme', 'api_url' => 'https://api.github.com', 'html_url' => 'https://github.com', 'custom_user' => 'git', 'custom_port' => 22, 'team_id' => $this->team->id, 'is_system_wide' => false]);
 
-        Livewire::withQueryParams(['github_app_uuid' => $unregistered->uuid])
-            ->actingAs($this->owner)
-            ->test(Change::class)
+        Livewire::actingAs($this->owner)
+            ->test(Change::class, ['github_app_uuid' => $unregistered->uuid])
             ->call('delete')
             ->assertRedirect(route('source.all'))
             ->call('$refresh')
@@ -820,9 +818,9 @@ describe('new GitHub App purpose', function () {
     it('prefills the registration options from the selected purposes', function (array $query, bool $previews, bool $runners, ?string $organization) {
         $unregistered = GithubApp::create(['name' => 'prefill', 'organization' => $organization, 'api_url' => 'https://api.github.com', 'html_url' => 'https://github.com', 'custom_user' => 'git', 'custom_port' => 22, 'team_id' => $this->team->id, 'is_system_wide' => false]);
 
-        Livewire::withQueryParams(['github_app_uuid' => $unregistered->uuid, ...$query])
+        Livewire::withQueryParams($query)
             ->actingAs($this->owner)
-            ->test(Change::class)
+            ->test(Change::class, ['github_app_uuid' => $unregistered->uuid])
             ->assertSet('preview_deployment_permissions', $previews)
             ->assertSet('github_runners', $runners);
     })->with([

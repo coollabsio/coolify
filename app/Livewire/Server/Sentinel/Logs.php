@@ -15,11 +15,11 @@ class Logs extends Component
 
     public array $parameters = [];
 
-    public function mount(): void
+    public function mount(string $server_uuid): void
     {
         $this->parameters = get_route_parameters();
         try {
-            $this->server = Server::ownedByCurrentTeam()->whereUuid(request()->server_uuid)->firstOrFail();
+            $this->server = Server::ownedByCurrentTeam()->whereUuid($server_uuid)->firstOrFail();
         } catch (\Throwable $e) {
             handleError($e, $this);
 

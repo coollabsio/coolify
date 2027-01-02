@@ -172,8 +172,17 @@ class SaveDatabaseBackupSchedule
             return collect();
         }
 
-        $selectedIds = $backup->selectedS3Storages()->pluck('id')->all();
+        return self::availableS3StorageIdsForTeam($teamId, $backup->selectedS3Storages()->pluck('id')->all());
+    }
 
+    /**
+     * The S3 storages of a team that a schedule can use: the usable ones and the selected ones.
+     *
+     * @param  array<int, int>  $selectedIds
+     * @return Collection<int, int>
+     */
+    public static function availableS3StorageIdsForTeam(int $teamId, array $selectedIds = []): Collection
+    {
         return S3Storage::query()
             ->where('team_id', $teamId)
             ->where(fn (Builder $query) => $query->where('is_usable', true)->orWhereIn('id', $selectedIds))

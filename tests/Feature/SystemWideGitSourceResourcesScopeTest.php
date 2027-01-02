@@ -88,8 +88,7 @@ test('a system wide source lists only the applications of the current team', fun
     $foreignApplication = attachSourceApplication($this->teamA, 'team-a-secret-app', $source);
     $ownApplication = attachSourceApplication($this->teamB, 'team-b-own-app', $source);
 
-    $applications = Livewire::withQueryParams([$queryParameter => $source->uuid])
-        ->test($component)
+    $applications = Livewire::test($component, [$queryParameter => $source->uuid])
         ->assertOk()
         ->get('applications');
 

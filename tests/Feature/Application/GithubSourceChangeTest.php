@@ -57,8 +57,7 @@ describe('GitHub Source Change Component', function () {
             'is_system_wide' => false,
         ]);
 
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->assertSee('Incomplete GitHub App')
             ->call('delete')
             ->assertHasNoErrors()
@@ -83,8 +82,7 @@ describe('GitHub Source Change Component', function () {
         ]);
 
         // Test that the component can mount without errors
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->assertSuccessful()
             ->assertSet('appId', null)
             ->assertSet('installationId', null)
@@ -105,8 +103,7 @@ describe('GitHub Source Change Component', function () {
             'is_system_wide' => false,
         ]);
 
-        $component = Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        $component = Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->assertSuccessful();
 
         $manifestState = $component->get('manifestState');
@@ -271,15 +268,13 @@ describe('GitHub Source Change Component', function () {
             'is_system_wide' => false,
         ]);
 
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->set('privateKeyId', $foreignKey->id)
             ->call($action);
 
         expect($githubApp->refresh()->private_key_id)->toBe($ownKey->id);
 
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->set('privateKeyId', $ownKey->id)
             ->call($action)
             ->assertHasNoErrors();
@@ -298,8 +293,7 @@ describe('GitHub Source Change Component', function () {
             'is_system_wide' => false,
         ]);
 
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->set('apiUrl', '')
             ->set('htmlUrl', 'github.example.com')
             ->call($action)
@@ -405,8 +399,7 @@ describe('GitHub Source Change Component', function () {
             'is_system_wide' => false,
         ]);
 
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->assertSuccessful()
             ->assertSet('webhook_endpoint', 'http://localhost:8000');
     });
@@ -430,8 +423,7 @@ describe('GitHub Source Change Component', function () {
             'is_system_wide' => false,
         ]);
 
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->assertSuccessful()
             ->assertSet('use_custom_webhook_endpoint', false)
             ->set('custom_webhook_endpoint', 'https://staging.example.com')
@@ -468,8 +460,7 @@ describe('GitHub Source Change Component', function () {
             'is_system_wide' => false,
         ]);
 
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->assertSuccessful()
             ->assertSet('appId', 12345)
             ->assertSet('installationId', 67890)
@@ -500,8 +491,7 @@ describe('GitHub Source Change Component', function () {
             'is_system_wide' => false,
         ]);
 
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->assertSuccessful()
             ->set('appId', 12345)
             ->set('installationId', 67890)
@@ -531,8 +521,7 @@ describe('GitHub Source Change Component', function () {
             'is_system_wide' => false,
         ]);
 
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->assertSuccessful()
             ->set('htmlUrl', 'https://github.ghe.com')
             ->set('apiUrl', 'https://github.ghe.com/api/v3')
@@ -555,8 +544,7 @@ describe('GitHub Source Change Component', function () {
             'is_system_wide' => false,
         ]);
 
-        $component = Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        $component = Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->assertSuccessful()
             ->set('htmlUrl', 'github.mycompany.com')
             ->call('submit')
@@ -587,8 +575,7 @@ describe('GitHub Source Change Component', function () {
             'is_system_wide' => false,
         ]);
 
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->assertSuccessful()
             ->set('htmlUrl', 'github.mycompany.com')
             ->assertSet('apiUrl', 'https://ghe-api.mycompany.com/api/v3')
@@ -610,8 +597,7 @@ describe('GitHub Source Change Component', function () {
             'is_system_wide' => false,
         ]);
 
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->assertSuccessful()
             ->set('organization', 'octo/corp')
             ->call('submit')
@@ -630,8 +616,7 @@ describe('GitHub Source Change Component', function () {
         ]);
 
         // Test that validation passes with null values
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->assertSuccessful()
             ->call('submit')
             ->assertHasNoErrors();
@@ -649,8 +634,7 @@ describe('GitHub Source Change Component', function () {
         ]);
 
         // Test that createGithubAppManually redirects instead of updating in place
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->assertSuccessful()
             ->call('createGithubAppManually')
             ->assertRedirect(route('source.github.show', ['github_app_uuid' => $githubApp->uuid]));
@@ -674,8 +658,7 @@ describe('GitHub Source Change Component', function () {
         ]);
 
         // Test that checkPermissions fails with appropriate error
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->assertSuccessful()
             ->call('checkPermissions')
             ->assertDispatched('error', function ($event, $message) {
@@ -699,8 +682,7 @@ describe('GitHub Source Change Component', function () {
         ]);
 
         // Test that checkPermissions fails when private key doesn't exist
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->assertSuccessful()
             ->call('checkPermissions')
             ->assertDispatched('error', function ($event, $message) {
@@ -748,8 +730,7 @@ describe('GitHub Source Change Component', function () {
             'https://api.github.com/app/installations/67890' => Http::response(['permissions' => []]),
         ]);
 
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->assertSuccessful()
             ->assertSet('name', 'test-git-hub-app')
             ->assertSet('contents', null)
@@ -793,8 +774,7 @@ describe('GitHub Source Change Component', function () {
         Http::fake();
 
         Livewire::actingAs($member)
-            ->withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+            ->test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->call('checkPermissions')
             ->assertNotDispatched('success');
 
@@ -830,8 +810,7 @@ describe('GitHub Source Change Component', function () {
             ]),
         ]);
 
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->assertSuccessful()
             ->call('updateGithubAppName')
             ->assertDispatched('success');
@@ -894,8 +873,7 @@ describe('GitHub Source Change Component', function () {
             'is_system_wide' => false,
         ]);
 
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->assertSuccessful()
             ->assertSet('isConnected', true);
     });
@@ -931,8 +909,7 @@ describe('GitHub Source Change Component', function () {
             ]),
         ]);
 
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->assertSuccessful()
             ->call('testConnection')
             ->assertDispatched('success', 'Connection successful! Authenticated as GitHub App: Coolify GitHub App');
@@ -950,8 +927,7 @@ describe('GitHub Source Change Component', function () {
             'is_system_wide' => false,
         ]);
 
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->assertSuccessful()
             ->assertSet('isConnected', false)
             ->call('testConnection')
@@ -1017,7 +993,7 @@ describe('GitHub App name sync after the user switches the session team', functi
             'https://api.github.com/app' => Http::response(['slug' => 'synced-app']),
         ]);
 
-        $this->component = Livewire::withQueryParams(['github_app_uuid' => $this->githubApp->uuid])->test(Change::class);
+        $this->component = Livewire::test(Change::class, ['github_app_uuid' => $this->githubApp->uuid]);
         session(['currentTeam' => $this->otherTeam]);
     });
 
@@ -1057,8 +1033,7 @@ describe('GitHub webhook endpoint options for IPv6 instance addresses', function
             'is_system_wide' => false,
         ]);
 
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(Change::class)
+        Livewire::test(Change::class, ['github_app_uuid' => $githubApp->uuid])
             ->assertSet('ipv4', 'http://203.0.113.10:8000')
             ->assertSet('ipv6', 'http://[2a01:4f8::1]:8000');
     })->with([

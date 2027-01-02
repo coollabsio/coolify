@@ -142,7 +142,7 @@
                                 $projectName = (string) data_get($application, 'environment.project.name');
                                 $environmentName = (string) data_get($application, 'environment.name');
                                 $resourceName = (string) $application->name;
-                                $repoLabel = $application->git_repository.':'.$application->git_branch;
+                                $repoLabel = gitUrlWithoutCredentials($application->git_repository).':'.$application->git_branch;
                                 $searchValue = strtolower(
                                     $projectName.' '.$environmentName.' '.$resourceName.' '.$repoLabel,
                                 );

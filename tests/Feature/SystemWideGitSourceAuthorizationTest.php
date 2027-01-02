@@ -202,8 +202,7 @@ describe('normal team admin', function () {
         $this->actingAs($this->user);
         session(['currentTeam' => $this->team]);
 
-        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-            ->test(GithubChange::class)
+        Livewire::test(GithubChange::class, ['github_app_uuid' => $githubApp->uuid])
             ->set('isSystemWide', true)
             ->call($method)
             ->assertDispatched('error');
@@ -216,8 +215,7 @@ describe('normal team admin', function () {
         $this->actingAs($this->user);
         session(['currentTeam' => $this->team]);
 
-        Livewire::withQueryParams(['gitlab_app_uuid' => $gitlabApp->uuid])
-            ->test(GitlabChange::class)
+        Livewire::test(GitlabChange::class, ['gitlab_app_uuid' => $gitlabApp->uuid])
             ->set('isSystemWide', true)
             ->call($method)
             ->assertDispatched('error');
@@ -232,8 +230,7 @@ describe('normal team admin', function () {
 
         Livewire::test(GithubCreate::class)->assertDontSee('System wide');
         Livewire::test(GitlabCreate::class)->assertDontSee('System wide');
-        Livewire::withQueryParams(['gitlab_app_uuid' => $gitlabApp->uuid])
-            ->test(GitlabChange::class)
+        Livewire::test(GitlabChange::class, ['gitlab_app_uuid' => $gitlabApp->uuid])
             ->assertDontSee('System wide');
     });
 });
@@ -284,8 +281,7 @@ describe('root team admin', function () {
         $this->actingAs($this->user);
         session(['currentTeam' => $this->team]);
 
-        Livewire::withQueryParams(['gitlab_app_uuid' => $gitlabApp->uuid])
-            ->test(GitlabChange::class)
+        Livewire::test(GitlabChange::class, ['gitlab_app_uuid' => $gitlabApp->uuid])
             ->assertSee('System wide')
             ->set('isSystemWide', true)
             ->call('instantSave')
