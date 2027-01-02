@@ -1,16 +1,21 @@
 <?php
 
+use App\Actions\Shared\CloneVolumeDataWithSourceStopped;
 use App\Jobs\ApplicationDeploymentJob;
+use App\Jobs\VolumeCloneJob;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
+use App\Models\LocalPersistentVolume;
 use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Queue\CallQueuedClosure;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
@@ -58,9 +63,9 @@ beforeEach(function () {
     $this->application->settings->update(['is_build_server_enabled' => true]);
     $this->application->environment_variables()->create(['key' => 'FLAGS', 'value' => 'a', 'is_preview' => true, 'is_buildtime' => true]);
 
-    $admin = User::factory()->create();
-    $this->team->members()->attach($admin->id, ['role' => 'admin']);
-    $this->token = $admin->createToken('queued', ['root'], null, $this->team->id)->plainTextToken;
+    $this->admin = User::factory()->create();
+    $this->team->members()->attach($this->admin->id, ['role' => 'admin']);
+    $this->token = $this->admin->createToken('queued', ['root'], null, $this->team->id)->plainTextToken;
     $this->member = User::factory()->create();
     $this->team->members()->attach($this->member->id, ['role' => 'member', 'access' => json_encode([['scope' => 'project', 'uuid' => $project->uuid, 'levels' => ['write']]])]);
 });
@@ -146,6 +151,28 @@ test('a deployment that a member with access to one project queued never builds 
     'no change' => [fn () => null, false],
     'the server changes to deployments only' => [fn () => $this->application->destination->server->settings()->update(['server_role' => 'deployment']), true],
     'an admin turns on build servers' => [fn () => $this->application->settings->update(['is_build_server_enabled' => true]), true],
+]);
+
+test('a clone with volume data starts its source again only with the build settings of the clone', function (?Closure $change, bool $refused) {
+    $this->application->update(['status' => 'running:healthy']);
+    $volume = fn (): LocalPersistentVolume => LocalPersistentVolume::create(['name' => fake()->uuid(), 'mount_path' => '/data', 'resource_id' => $this->application->id, 'resource_type' => $this->application->getMorphClass()]);
+    $server = $this->application->destination->server;
+    Bus::fake();
+    $this->actingAs($this->admin);
+    CloneVolumeDataWithSourceStopped::run($this->application->fresh(), [new VolumeCloneJob('source', 'target', $server, $server, $volume())]);
+    app('auth')->forgetGuards();
+    $change?->call($this, $this->application->fresh());
+
+    // The worker runs the last job of the chain, which starts the source again.
+    $jobs = Bus::dispatched(CallQueuedClosure::class)->sole()->chained;
+    app()->call([unserialize(end($jobs)), 'handle']);
+    $deployment = buildServerQueuedRun(ApplicationDeploymentQueue::sole());
+
+    expect(str_contains((string) $deployment->logs, BUILD_SERVER_QUEUED_REFUSAL))->toBe($refused, (string) $deployment->logs)
+        ->and(str_contains((string) $deployment->logs, 'Found a suitable build server'))->toBe(! $refused, (string) $deployment->logs);
+})->with([
+    'no change' => [null, false],
+    'another build setting' => [fn (Application $application) => $application->update(['dockerfile_target_build' => 'other']), true],
 ]);
 
 test('the settings of a deployment that did not finish are not deployed settings', function (string $status) {
